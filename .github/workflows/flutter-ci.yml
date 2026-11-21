@@ -1,0 +1,23 @@
+name: Flutter analysis
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.0'
+          cache: true
+      - name: Flutter dependencies
+        working-directory: apps/clinic_app
+        run: flutter pub get
+      - name: Dart static analysis
+        working-directory: apps/clinic_app
+        run: flutter analyze

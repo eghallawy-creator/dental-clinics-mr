@@ -6,12 +6,18 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
+  build-and-test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - run: dotnet restore backend/Dental.Api/Dental.Api.csproj
-      - run: dotnet build backend/Dental.Api/Dental.Api.csproj -c Release --no-restore
+      - name: Restore API
+        run: dotnet restore backend/Dental.Api/Dental.Api.csproj
+      - name: Build API
+        run: dotnet build backend/Dental.Api/Dental.Api.csproj -c Release --no-restore
+      - name: Restore tests
+        run: dotnet restore backend/Dental.Api.Tests/Dental.Api.Tests.csproj
+      - name: Test validation rules
+        run: dotnet test backend/Dental.Api.Tests/Dental.Api.Tests.csproj -c Release --no-restore
