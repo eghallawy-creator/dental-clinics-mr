@@ -6,9 +6,10 @@
 - [ ] Verify CI build and widget/API tests.
 - [x] Prototype UI for creating appointments, invoices and payments, plus FDI chart (synthetic/online only).
 - [x] Five active account limit and owner-only deactivation with online token recheck.
-- [ ] MFA, secure onboarding, full device/session revocation and audit coverage.
+- [x] Store the short-lived (30-minute) access token in OS-backed secure storage; revalidate it against /api/v1/me on app startup and clear it on logout/401.
+- [ ] MFA, refresh-token rotation, secure onboarding, full device/session revocation and audit coverage.
 - [x] Executable Drift and PowerSync local-only synthetic SQLite labs (UNENCRYPTED).
-- [ ] Encrypted offline-first clinical store and durable outbox.
+- [ ] Encrypted offline-first clinical store and durable outbox. Secure token storage does NOT encrypt the SQLite clinical database.
 - [x] Prototype UUID retry guards for patients, appointments, invoices, payments, tooth findings.
 - [ ] Real remote sync service, strict clinic scopes, conflicts, consent and LAN bridge.
 - [x] Basic tenant-scoped FDI odontogram and treatment plans.
