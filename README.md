@@ -21,3 +21,26 @@ Planned dental practice management platform for Mauritania: ~200 clinics, five s
 
 ## Limitations
 This is NOT a production EHR. Demo bootstrap and automatic schema creation are Development-only. Production EF migrations, all-user provisioning, five-account enforcement, MFA, device revocation, encrypted offline clinical storage, end-to-end sync, consent, robust accounting, real backup drills, data-retention rules and security review are NOT complete. Never put real patient identities or clinical files here. Inter-clinic sharing is intentionally disabled. No public deployment is configured.
+
+
+## Flutter desktop/mobile prototype
+
+The new Flutter project lives at `apps/clinic_app`. The current UI includes Arabic login, dashboard, patient list, patient registration, dental-visit notes, appointment list and invoice list. It is **online-only**; offline encrypted medical storage is not implemented.
+
+Development setup (with the API running on a reachable test-only network):
+1. Install Flutter stable and the Android/Windows/iOS platform toolchains appropriate for your machine.
+2. In `apps/clinic_app`, run `flutter pub get` and `flutter test`.
+3. Generate platform scaffolds with `flutter create . --platforms=android,ios,windows` (requires appropriate host SDKs).
+4. Launch using `flutter run --dart-define=API_BASE_URL=http://127.0.0.1:5000` on the same development computer. For a physical phone, use a secured reachable test API URL; do not put sensitive data over HTTP or expose the demo server publicly.
+
+## Automated checks
+
+- `.github/workflows/backend-ci.yml`: .NET 10 build.
+- `.github/workflows/flutter-ci.yml`: Flutter static analysis and widget/unit tests.
+- `.github/workflows/api-smoke.yml`: synthetic PostgreSQL integration tests for two clinics, record isolation, financial idempotency, conflict detection, and five-user limit.
+
+See `docs/API.md`, `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, and `docs/ROADMAP.md`.
+
+### Release rule
+
+This branch is proposed as a draft PR for review; it is not a public launch. No merge to `main` or clinical deployment until explicit owner approval and security/legal sign-off.
