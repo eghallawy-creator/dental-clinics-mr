@@ -2,6 +2,24 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dental_clinic_mr/api.dart';
 import 'package:dental_clinic_mr/main.dart';
+import 'package:dental_clinic_mr/session_store.dart';
+
+class MemorySecureKeyValueStore implements SecureKeyValueStore {
+  final Map<String, String> values = {};
+
+  @override
+  Future<String?> read(String key) async => values[key];
+
+  @override
+  Future<void> write(String key, String value) async {
+    values[key] = value;
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    values.remove(key);
+  }
+}
 
 void main() {
   test('FDI numbering validation for permanent and primary teeth', () {
@@ -19,7 +37,10 @@ void main() {
   });
 
   testWidgets('Arabic login and privacy warning are visible', (tester) async {
-    await tester.pumpWidget(const DentalApp());
+    await tester.pumpWidget(DentalApp(
+      sessionStore: DentalSessionStore(storage: MemorySecureKeyValueStore()),
+    ));
+    await tester.pump();
     expect(find.text('منصة عيادات الأسنان'), findsOneWidget);
     expect(find.text('تسجيل الدخول'), findsOneWidget);
     expect(find.byType(TextField), findsNWidgets(3));

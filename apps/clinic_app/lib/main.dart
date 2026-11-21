@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'api.dart';
+import 'session_store.dart';
 import 'odontogram_page.dart';
 import 'offline_demo_page.dart';
 import 'clinic_workflows.dart';
@@ -8,10 +11,15 @@ import 'staff_management_page.dart';
 import 'lab_cases_page.dart';
 import 'synthetic_images_page.dart';
 
-void main() => runApp(const DentalApp());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const DentalApp());
+}
 
 class DentalApp extends StatefulWidget {
-  const DentalApp({super.key});
+  const DentalApp({super.key, this.sessionStore = const DentalSessionStore()});
+
+  final DentalSessionStore sessionStore;
 
   @override
   State<DentalApp> createState() => _DentalAppState();
@@ -36,6 +44,37 @@ class _DentalAppState extends State<DentalApp> {
   List<Map<String, dynamic>> invoices = [];
 
   @override
+  void initState() {
+    super.initState();
+    _restoreSession();
+  }
+
+  Future<void> _restoreSession() async {
+    try {
+      final saved = await widget.sessionStore.read();
+      if (saved == null || !mounted) return;
+      address.text = saved.apiBaseUrl;
+      final client = DentalApi(saved.apiBaseUrl);
+      client.accessToken = saved.accessToken;
+      client.onUnauthorized = () => unawaited(logout());
+      final me = await client.call('GET', '/api/v1/me');
+      if (!mounted) return;
+      setState(() {
+        api = client;
+        role = me['role'] as String;
+        userName = me['name'] as String;
+      });
+      await refresh();
+    } catch (exception) {
+      if (mounted) {
+        setState(() {
+          error = 'تعذر استعادة الجلسة المحفوظة. تحقق من الاتصال بالخادم: $exception';
+        });
+      }
+    }
+  }
+
+  @override
   void dispose() {
     address.dispose();
     email.dispose();
@@ -50,9 +89,14 @@ class _DentalAppState extends State<DentalApp> {
       final result = await client.call('POST', '/api/v1/auth/login', {
         'email': email.text.trim(), 'password': password.text,
       });
-      client.accessToken = result['accessToken'] as String;
-      client.onUnauthorized = () { if (mounted) logout(); };
+      final token = result['accessToken'] as String;
+      client.accessToken = token;
+      client.onUnauthorized = () => unawaited(logout());
       final me = await client.call('GET', '/api/v1/me');
+      await widget.sessionStore.save(
+        apiBaseUrl: client.baseUrl,
+        accessToken: token,
+      );
       if (!mounted) return;
       setState(() {
         api = client;
@@ -90,8 +134,9 @@ class _DentalAppState extends State<DentalApp> {
     if (mounted) messenger.currentState?.showSnackBar(SnackBar(content: Text(text)));
   }
 
-  void logout() {
+  Future<void> logout() async {
     if (!mounted) return;
+    api?.accessToken = null;
     appNavigator.currentState?.popUntil((route) => route.isFirst);
     setState(() {
       api = null;
@@ -102,6 +147,13 @@ class _DentalAppState extends State<DentalApp> {
       invoices = [];
       selected = 0;
     });
+    try {
+      await widget.sessionStore.clear();
+    } catch (_) {
+      if (mounted) {
+        message('تعذر حذف الجلسة من التخزين الآمن. أعد المحاولة قبل تسليم الجهاز.');
+      }
+    }
   }
 
   Future<void> addPatient() async {
