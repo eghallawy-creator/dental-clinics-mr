@@ -280,7 +280,106 @@ expect(409, call("POST", "/api/v1/staff", a, {
     "role": "assistant",
 })[0], "reject sixth active clinic account")
 assert len(call("GET", "/api/v1/staff", a)[1]) == 5
+
+# Scheduling resources: enforce dentist + dental-chair availability per clinic.
+code, chair_a = call("POST", "/api/v1/scheduling/chairs", a,
+                     {"name": "Synthetic Chair A"})
+expect(201, code, "owner creates dental chair in own clinic")
+code, chair_a2 = call("POST", "/api/v1/scheduling/chairs", a,
+                      {"name": "Synthetic Chair A2"})
+expect(201, code, "owner creates second dental chair")
+expect(409, call("POST", "/api/v1/scheduling/chairs", a,
+                 {"name": "Synthetic Chair A"})[0],
+       "duplicate chair name rejected")
+code, chair_b = call("POST", "/api/v1/scheduling/chairs", b,
+                     {"name": "Synthetic Chair B"})
+expect(201, code, "other clinic can create its own chair")
+code, res_a = call("GET", "/api/v1/scheduling/resources", a)
+expect(200, code, "clinic A reads booking resource directory")
+code, res_b = call("GET", "/api/v1/scheduling/resources", b)
+expect(200, code, "clinic B reads its own resource directory")
+dentist_a = next(s["id"] for s in res_a["dentists"]
+                 if s["name"] == "Synthetic User 0")
+assert chair_a["id"] in {c["id"] for c in res_a["chairs"]}
+assert chair_a["id"] not in {c["id"] for c in res_b["chairs"]}
+assert dentist_a not in {s["id"] for s in res_b["dentists"]}
+
+code, patient_c_result = call("POST", "/api/v1/patients", a, {
+    "operationId": str(uuid.uuid4()), "name": "Synthetic Patient C", "phone": ""})
+expect(201, code, "create second patient in clinic A for resource conflicts")
+patient_c = patient_c_result["id"]
+resource_booking = {
+    "operationId": str(uuid.uuid4()), "patientId": patient_a,
+    "startsAt": "2026-12-04T09:00:00Z", "endsAt": "2026-12-04T10:00:00Z",
+    "reason": "Synthetic resource appointment",
+    "dentistId": dentist_a, "chairId": chair_a["id"],
+}
+code, booked_resource = call("POST", "/api/v1/appointments", a, resource_booking)
+expect(201, code, "book dentist and chair together")
+expect(200, call("POST", "/api/v1/appointments", a, resource_booking)[0],
+       "resource assignment identical retry")
+expect(409, call("POST", "/api/v1/appointments", a,
+                 dict(resource_booking, chairId=chair_a2["id"]))[0],
+       "operation ID retry cannot switch dental chair")
+expect(409, call("POST", "/api/v1/appointments", a, {
+    **resource_booking, "operationId": str(uuid.uuid4()),
+    "patientId": patient_c, "chairId": chair_a2["id"],
+    "startsAt": "2026-12-04T09:30:00Z",
+    "endsAt": "2026-12-04T10:00:00Z"})[0],
+    "different patient cannot double-book dentist")
+expect(409, call("POST", "/api/v1/appointments", a, {
+    **resource_booking, "operationId": str(uuid.uuid4()),
+    "patientId": patient_c, "dentistId": None,
+    "startsAt": "2026-12-04T09:30:00Z",
+    "endsAt": "2026-12-04T10:00:00Z"})[0],
+    "different patient cannot double-book dental chair")
+expect(400, call("POST", "/api/v1/appointments", b, {
+    **resource_booking, "operationId": str(uuid.uuid4()),
+    "patientId": patient_b, "startsAt": "2026-12-05T09:00:00Z",
+    "endsAt": "2026-12-05T10:00:00Z"})[0],
+    "clinic B cannot reserve clinic A dentist or chair")
+expect(400, call("POST", "/api/v1/appointments", b, {
+    **resource_booking, "operationId": str(uuid.uuid4()),
+    "patientId": patient_b, "dentistId": None,
+    "startsAt": "2026-12-05T09:00:00Z",
+    "endsAt": "2026-12-05T10:00:00Z"})[0],
+    "clinic B cannot use another clinic's chair")
+expect(201, call("POST", "/api/v1/appointments", a, {
+    **resource_booking, "operationId": str(uuid.uuid4()),
+    "patientId": patient_c, "startsAt": "2026-12-04T10:00:00Z",
+    "endsAt": "2026-12-04T10:30:00Z"})[0],
+    "adjacent dentist and chair appointment allowed")
+code, resource_events = call("GET", "/api/v1/appointments", a)
+expect(200, code, "resource assignment present in clinic schedule")
+assert any(e["id"] == booked_resource["id"] and
+           e["dentistId"] == dentist_a and
+           e["chairId"] == chair_a["id"] and
+           e["chairName"] == "Synthetic Chair A" for e in resource_events)
+expect(200, call("POST", "/api/v1/appointments/" +
+                 booked_resource["id"] + "/cancel", a)[0],
+       "cancel resource appointment frees dentist and chair")
+expect(201, call("POST", "/api/v1/appointments", a, {
+    **resource_booking, "operationId": str(uuid.uuid4()),
+    "patientId": patient_c})[0],
+    "released dentist and chair may be rebooked")
+
+# Two different patients racing to reserve one chair must not both succeed.
+def book_same_chair(patient_id):
+    return call("POST", "/api/v1/appointments", a, {
+        **resource_booking, "operationId": str(uuid.uuid4()),
+        "patientId": patient_id, "dentistId": None,
+        "startsAt": "2026-12-06T12:00:00Z",
+        "endsAt": "2026-12-06T12:30:00Z"})[0]
+with ThreadPoolExecutor(max_workers=2) as pool:
+    statuses = list(pool.map(book_same_chair, [patient_a, patient_c]))
+assert sorted(statuses) == [201, 409], (
+    "Concurrent clinic chair reservations must not both succeed: " + repr(statuses))
+print("PASS: parallel booking for a single chair is serialized")
+
 accountant = login("staff-3@example.invalid")
+expect(403, call("POST", "/api/v1/scheduling/chairs", accountant,
+                 {"name": "Unauthorized Chair"})[0],
+       "accountant cannot provision dental chairs")
 expect(403, call("GET", "/api/v1/patients", accountant)[0], "accountant cannot view patient list")
 expect(403, call("GET", alerts_path, accountant)[0], "accountant cannot read medical alerts")
 code, billing_options=call("GET", "/api/v1/billing/patient-options", accountant)
