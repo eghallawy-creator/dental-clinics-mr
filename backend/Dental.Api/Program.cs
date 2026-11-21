@@ -184,6 +184,7 @@ app.MapPost("/api/v1/payments",async(CreatePayment input,ClaimsPrincipal user,De
     return Results.Created("/api/v1/invoices",new{payment.Id,repeated=false});
 }).RequireAuthorization("billing");
 
+app.MapStaffRoutes();
 app.Run();
 public sealed record Login(string Email,string Password);
 public sealed record CreatePatient(Guid OperationId,string Name,string? Phone);
