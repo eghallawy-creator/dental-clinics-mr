@@ -101,7 +101,7 @@ class _ClinicStaffPageState extends State<ClinicStaffPage> {
     }
   }
 
-  Future<void> deactivate(Map<String,dynamic> member) async {
+  Future<void> deactivateMember(Map<String,dynamic> member) async {
     if(member['role']=='owner')return;
     final confirm = await showDialog<bool>(
       context:context,
@@ -155,7 +155,7 @@ class _ClinicStaffPageState extends State<ClinicStaffPage> {
               ?const Icon(Icons.verified_user_outlined)
               :IconButton(
                 tooltip:'تعطيل',
-                onPressed:()=>deactivate(member),
+                onPressed:()=>deactivateMember(member),
                 icon:const Icon(Icons.person_off_outlined),
               ),
           )),
