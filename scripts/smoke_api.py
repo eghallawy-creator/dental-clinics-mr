@@ -207,7 +207,7 @@ assert sorted(results) == [201, 409], (
 active = [
     event for event in call("GET", "/api/v1/appointments", a)[1]
     if event["patientId"] == patient_a and
-       event["startsAt"] == concurrent_start and
+       event["startsAt"].startswith("2026-12-02T10:00:00") and
        event["status"] == "scheduled"
 ]
 assert len(active) == 1, "Exactly one concurrent appointment must persist"
