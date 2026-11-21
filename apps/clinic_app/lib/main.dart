@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'odontogram_page.dart';
+import 'offline_demo_page.dart';
 
 void main() => runApp(const DentalApp());
 
@@ -271,6 +272,14 @@ class _DentalAppState extends State<DentalApp> {
               onPressed: loading ? null : login,
               icon: const Icon(Icons.login),
               label: Text(loading ? 'اتصال...' : 'تسجيل الدخول'),
+            )),
+            const SizedBox(height: 10),
+            Builder(builder: (routeContext) => OutlinedButton.icon(
+              icon: const Icon(Icons.storage_outlined),
+              onPressed: () => Navigator.of(routeContext).push(MaterialPageRoute(
+                builder: (_) => const OfflineDemoPage(),
+              )),
+              label: const Text('تجربة التخزين دون إنترنت — بيانات FAKE'),
             )),
           ],
         ))),
