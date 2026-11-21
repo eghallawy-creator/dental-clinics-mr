@@ -64,7 +64,7 @@ public static class SyntheticImageEndpoints
         // EXIF/metadata stripping remain future production requirements.
         if (width is < 1 or > 2048 || height is < 1 or > 2048)
             return false;
-        return bytes.AsSpan(bytes.Length-12,4).SequenceEqual([0,0,0,0]) &&
+        return bytes.AsSpan(bytes.Length-12,4).SequenceEqual(new byte[4]) &&
                bytes.AsSpan(bytes.Length-8,4).SequenceEqual("IEND"u8);
     }
 
