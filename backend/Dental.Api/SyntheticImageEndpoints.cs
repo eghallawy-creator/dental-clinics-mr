@@ -12,6 +12,11 @@ namespace Dental.Api;
 public static class SyntheticImageEndpoints
 {
     public const int MaxImageBytes = 256 * 1024;
+    // Strictly allow one independently generated geometric fixture. This API
+    // cannot ingest real patient photographs, even with manual HTTP requests.
+    public const string DemoCaption = "SYNTHETIC TEST PATTERN - NO PATIENT DATA";
+    private const string DemoPngSha256 =
+        "0CA63A48A21B40573A1F67BD5875AD4A1E30775F8E774A99E251D89D14DD0E3E";
 
     private static bool Enabled(IHostEnvironment env, IConfiguration config) =>
         env.IsDevelopment() && config["DENTAL_DEMO_SCHEMA"] == "true";
@@ -28,13 +33,19 @@ public static class SyntheticImageEndpoints
             input.MimeType != "image/png" ||
             string.IsNullOrWhiteSpace(input.Base64Data) ||
             input.Base64Data.Length > 350000 ||
-            (input.Caption?.Length ?? 0) > 120)
+            input.Caption?.Trim() != DemoCaption)
             return false;
         try { bytes = Convert.FromBase64String(input.Base64Data); }
         catch (FormatException) { return false; }
 
         if (!ValidPng(bytes)) { bytes = []; return false; }
         sha256 = Convert.ToHexString(SHA256.HashData(bytes));
+        if (sha256 != DemoPngSha256)
+        {
+            bytes = [];
+            sha256 = "";
+            return false;
+        }
         return true;
     }
 
