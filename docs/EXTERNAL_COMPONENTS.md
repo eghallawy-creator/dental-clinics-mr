@@ -13,12 +13,13 @@ notices, pin versions, and run security and compatibility checks before upgrades
 | powersync-service.zip | Official PowerSync Service image pinned to 1.29.1 in the isolated lab | The supplied source reports service package version 1.29.1. Only the fake-events lab is enabled; no clinic tables or real user credentials are connected. The container port mapping follows the upstream image README. |
 | pgbackrest.zip | Backup/restore runbook and configuration template | Use pgBackRest for PostgreSQL physical backups and WAL. Not installed in the development Compose stack; no active production backup exists. |
 | restic.zip | File-backup runbook | Use Restic for approved file-store/export backup, not for a live PostgreSQL data directory. No repository or secret is configured. |
+| Finbuckle.MultiTenant | Finbuckle.MultiTenant.AspNetCore + EntityFrameworkCore 10.2.0 | Resolves only the signed JWT clinic_id claim, validates it against the Clinic directory, and adds EF Core global tenant filters to 13 clinic-owned entities. The existing ClinicId database column is preserved through a mapped TenantId property. CI and security review remain release gates. |
 
 ## Deliberately deferred
 
 | Source archive | Decision | Reason to defer |
 |---|---|---|
-| Finbuckle.MultiTenant | Do not add its uploaded HEAD package | The supplied HEAD targets .NET 11 while our API targets .NET 10. Older 9.x assets target net8/net9 and need a compatibility/security test before use. Existing API derives clinic identity from a signed clinic_id claim and applies explicit tenant filters; adding a resolver alone would not enforce database isolation. |
+| Finbuckle.MultiTenant source archive | Do not vendor the uploaded HEAD tree | The supplied HEAD targets .NET 11 and references EF Core 11. The app uses the published .NET 10 compatible 10.2.0 packages instead; no upstream source tree was copied. |
 | refine.zip | Use later for the Platform Super Admin web app | The admin API, platform roles, clinic lifecycle and subscription endpoints do not exist yet. Creating a frontend now would be an unconnected shell. Use published Refine packages, not the 83 MB framework source archive. |
 | tusdotnet.zip | Defer upload endpoint | No approved object store, file metadata/ownership model, malware scanning, MIME allowlist or retention workflow exists. Exposing resumable uploads now could create orphaned or unsafe clinical files. |
 | Viewers.zip | Defer OHIF viewer | No DICOMweb/PACS server, DICOM ingestion, de-identification, access policy or radiology workflow is ready. The 124 MB source archive is not copied. |
