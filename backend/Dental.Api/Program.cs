@@ -17,6 +17,7 @@ var config=builder.Configuration;
 var connection=config.GetConnectionString("Default")??throw new InvalidOperationException("Set ConnectionStrings__Default");
 var secret=config["DENTAL_JWT_SECRET"]??throw new InvalidOperationException("Set DENTAL_JWT_SECRET");
 if(Encoding.UTF8.GetByteCount(secret)<32)throw new InvalidOperationException("JWT key too short");
+var dbOptions=new DbContextOptionsBuilder<DentalDb>().UseNpgsql(connection).Options;
 builder.Services.AddMultiTenant<TenantInfo<Guid>, Guid>()
     .WithClaimStrategy("clinic_id")
     .WithStore<ClinicTenantStore>(ServiceLifetime.Scoped);
@@ -73,23 +74,23 @@ app.Use(async (context, next) => {
 });
 app.UseAuthorization();
 if(app.Environment.IsDevelopment()&&config["DENTAL_DEMO_SCHEMA"]=="true"){
-    using var scope=app.Services.CreateScope();
-    await scope.ServiceProvider.GetRequiredService<DentalDb>().Database.EnsureCreatedAsync();
+    // Startup schema bootstrap has no HTTP tenant scope; use a direct context.
+    await using var schemaDb=new DentalDb(dbOptions);
+    await schemaDb.Database.EnsureCreatedAsync();
 }
 if(args.Contains("--bootstrap-demo")){
     if(!app.Environment.IsDevelopment()||config["DENTAL_DEMO_SCHEMA"]!="true")throw new InvalidOperationException("Demo bootstrap only");
     var email=config["DENTAL_BOOTSTRAP_EMAIL"]?.Trim().ToUpperInvariant();
     var pw=config["DENTAL_BOOTSTRAP_PASSWORD"];
     if(string.IsNullOrEmpty(email)||string.IsNullOrEmpty(pw)||pw.Length<12)throw new InvalidOperationException("Set demo credentials");
-    using var scope=app.Services.CreateScope();
-    var db=scope.ServiceProvider.GetRequiredService<DentalDb>();
+    await using var db=new DentalDb(dbOptions);
     if(!await db.Staff.IgnoreQueryFilters().AnyAsync(u=>u.EmailNormalized==email)){
         var clinic=new Clinic{Name="DEMO CLINIC"};
         db.Clinics.Add(clinic);
         await db.SaveChangesAsync(); // Clinic is the unscoped tenant directory root.
         db.TenantInfo=new TenantInfo<Guid>{Id=clinic.Id,Identifier=clinic.Id.ToString("D")};
         var user=new StaffUser{ClinicId=clinic.Id,Name="Demo Owner",EmailNormalized=email,Role=Roles.Owner};
-        var hasher=scope.ServiceProvider.GetRequiredService<IPasswordHasher<StaffUser>>();
+        var hasher=app.Services.GetRequiredService<IPasswordHasher<StaffUser>>();
         user.PasswordHash=hasher.HashPassword(user,pw);
         db.Staff.Add(user);await db.SaveChangesAsync();
     }
