@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'api.dart';
+import 'odontogram_page.dart';
 
 void main() => runApp(const DentalApp());
 
@@ -152,6 +153,22 @@ class _DentalAppState extends State<DentalApp> {
             children: [
               Text(patient['name'].toString(), style: Theme.of(context).textTheme.headlineSmall),
               Text('الهاتف: ' + (patient['phone']?.toString() ?? '')),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.grid_view),
+                label: const Text('مخطط الأسنان وخطة العلاج'),
+                onPressed: () {
+                  Navigator.pop(context);
+                  Navigator.of(this.context).push(MaterialPageRoute(
+                    builder: (_) => OdontogramPage(
+                      api: api!,
+                      patientId: patient['id'].toString(),
+                      patientName: patient['name'].toString(),
+                      canWrite: role == 'owner' || role == 'dentist',
+                    ),
+                  ));
+                },
+              ),
               const SizedBox(height: 16),
               Row(children: [
                 const Expanded(child: Text('الجلسات العلاجية')),
