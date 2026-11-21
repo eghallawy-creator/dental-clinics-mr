@@ -3,6 +3,10 @@ using System.Security.Claims;
 using System.Text;
 using System.Threading.RateLimiting;
 using Dental.Api;
+using Finbuckle.MultiTenant;
+using Finbuckle.MultiTenant.Abstractions;
+using Finbuckle.MultiTenant.AspNetCore.Extensions;
+using Finbuckle.MultiTenant.EntityFrameworkCore.Extensions;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -13,7 +17,10 @@ var config=builder.Configuration;
 var connection=config.GetConnectionString("Default")??throw new InvalidOperationException("Set ConnectionStrings__Default");
 var secret=config["DENTAL_JWT_SECRET"]??throw new InvalidOperationException("Set DENTAL_JWT_SECRET");
 if(Encoding.UTF8.GetByteCount(secret)<32)throw new InvalidOperationException("JWT key too short");
-builder.Services.AddDbContext<DentalDb>(o=>o.UseNpgsql(connection));
+builder.Services.AddMultiTenant<TenantInfo<Guid>, Guid>()
+    .WithClaimStrategy("clinic_id")
+    .WithStore<ClinicTenantStore>(ServiceLifetime.Scoped);
+builder.Services.AddMultiTenantDbContext<DentalDb, Guid>(o=>o.UseNpgsql(connection));
 builder.Services.AddSingleton<IPasswordHasher<StaffUser>,PasswordHasher<StaffUser>>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o=>{
     o.MapInboundClaims=false;
@@ -44,6 +51,8 @@ var app=builder.Build();
 if(!app.Environment.IsDevelopment())app.UseHsts();
 app.UseExceptionHandler();
 app.UseRateLimiter();
+// Resolve the clinic only from the signed JWT claim; never from a client-supplied header/path.
+app.UseMultiTenant<Guid>();
 app.UseAuthentication();
 // Online account and role changes take effect on the very next authorized request.
 // Token signatures alone would otherwise allow a removed staff user to retain access.
@@ -54,7 +63,7 @@ app.Use(async (context, next) => {
         var role = context.User.FindFirst(ClaimTypes.Role)?.Value;
         var db = context.RequestServices.GetRequiredService<DentalDb>();
         var active = await db.Staff.AsNoTracking().AnyAsync(u =>
-            u.Id == staffId && u.ClinicId == clinicId && u.Active && u.Role == role);
+            u.Id == staffId && u.TenantId == clinicId && u.Active && u.Role == role);
         if (!active) {
             context.Response.StatusCode = StatusCodes.Status401Unauthorized;
             return;
@@ -74,12 +83,15 @@ if(args.Contains("--bootstrap-demo")){
     if(string.IsNullOrEmpty(email)||string.IsNullOrEmpty(pw)||pw.Length<12)throw new InvalidOperationException("Set demo credentials");
     using var scope=app.Services.CreateScope();
     var db=scope.ServiceProvider.GetRequiredService<DentalDb>();
-    if(!await db.Staff.AnyAsync(u=>u.EmailNormalized==email)){
+    if(!await db.Staff.IgnoreQueryFilters().AnyAsync(u=>u.EmailNormalized==email)){
         var clinic=new Clinic{Name="DEMO CLINIC"};
+        db.Clinics.Add(clinic);
+        await db.SaveChangesAsync(); // Clinic is the unscoped tenant directory root.
+        db.TenantInfo=new TenantInfo<Guid>{Id=clinic.Id,Identifier=clinic.Id.ToString("D")};
         var user=new StaffUser{ClinicId=clinic.Id,Name="Demo Owner",EmailNormalized=email,Role=Roles.Owner};
         var hasher=scope.ServiceProvider.GetRequiredService<IPasswordHasher<StaffUser>>();
         user.PasswordHash=hasher.HashPassword(user,pw);
-        db.Clinics.Add(clinic);db.Staff.Add(user);await db.SaveChangesAsync();
+        db.Staff.Add(user);await db.SaveChangesAsync();
     }
     return; // bootstrap-only mode: exit instead of keeping the web server alive
 }
@@ -87,20 +99,20 @@ app.MapGet("/health",()=>Results.Ok(new{status="ok",release="prototype"}));
 app.MapPost("/api/v1/auth/login",async(Login input,DentalDb db,IPasswordHasher<StaffUser> hasher,IConfiguration cfg)=>{
     if(string.IsNullOrWhiteSpace(input.Email)||string.IsNullOrWhiteSpace(input.Password))return Results.Unauthorized();
     var email=input.Email.Trim().ToUpperInvariant();
-    var user=await db.Staff.AsNoTracking().FirstOrDefaultAsync(x=>x.EmailNormalized==email&&x.Active);
+    var user=await db.Staff.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(x=>x.EmailNormalized==email&&x.Active);
     if(user==null||hasher.VerifyHashedPassword(user,user.PasswordHash,input.Password)==PasswordVerificationResult.Failed)
         return Results.Unauthorized();
-    return Results.Ok(new{accessToken=Security.Token(user,cfg),expiresInSeconds=1800,clinicId=user.ClinicId,role=user.Role});
+    return Results.Ok(new{accessToken=Security.Token(user,cfg),expiresInSeconds=1800,clinicId=user.TenantId,role=user.Role});
 }).RequireRateLimiting("login");
 app.MapGet("/api/v1/me",async(ClaimsPrincipal user,DentalDb db)=>{
     var tenant=Security.Clinic(user);var actor=Security.Actor(user);
-    var me=await db.Staff.AsNoTracking().Where(x=>x.Id==actor&&x.ClinicId==tenant&&x.Active)
-        .Select(x=>new{x.Id,x.Name,x.Role,x.ClinicId}).FirstOrDefaultAsync();
+    var me=await db.Staff.AsNoTracking().Where(x=>x.Id==actor&&x.TenantId==tenant&&x.Active)
+        .Select(x=>new{x.Id,x.Name,x.Role,ClinicId=x.TenantId}).FirstOrDefaultAsync();
     return me==null?Results.Unauthorized():Results.Ok(me);
 }).RequireAuthorization();
 app.MapGet("/api/v1/patients",async(ClaimsPrincipal user,DentalDb db,string? search,DateTimeOffset? since)=>{
     var clinic=Security.Clinic(user);
-    var query=db.Patients.AsNoTracking().Where(p=>p.ClinicId==clinic);
+    var query=db.Patients.AsNoTracking().Where(p=>p.TenantId==clinic);
     if(since.HasValue)query=query.Where(p=>p.UpdatedAt>=since.Value);
     if(!string.IsNullOrWhiteSpace(search)){
         if(search.Length>100)return Results.BadRequest();
@@ -114,7 +126,7 @@ app.MapGet("/api/v1/patients",async(ClaimsPrincipal user,DentalDb db,string? sea
 }).RequireAuthorization("patients");
 app.MapGet("/api/v1/patients/{id:guid}",async(Guid id,ClaimsPrincipal user,DentalDb db)=>{
     var tenant=Security.Clinic(user);
-    var p=await db.Patients.AsNoTracking().Where(x=>x.ClinicId==tenant&&x.Id==id)
+    var p=await db.Patients.AsNoTracking().Where(x=>x.TenantId==tenant&&x.Id==id)
         .Select(x=>new{x.Id,x.Name,x.Phone,x.Version,x.UpdatedAt}).FirstOrDefaultAsync();
     if(p==null)return Results.NotFound();
     Security.Audit(db,user,"patient.read","patient",id);
@@ -124,7 +136,7 @@ app.MapGet("/api/v1/patients/{id:guid}",async(Guid id,ClaimsPrincipal user,Denta
 app.MapPost("/api/v1/patients",async(CreatePatient input,ClaimsPrincipal user,DentalDb db)=>{
     var tenant=Security.Clinic(user);
     if(input.OperationId==Guid.Empty||!Validation.Name(input.Name)||input.Phone?.Length>40)return Results.BadRequest();
-    var previous=await db.Patients.AsNoTracking().FirstOrDefaultAsync(p=>p.ClinicId==tenant&&p.OperationId==input.OperationId);
+    var previous=await db.Patients.AsNoTracking().FirstOrDefaultAsync(p=>p.TenantId==tenant&&p.OperationId==input.OperationId);
     if(previous!=null){
         if(previous.Name!=input.Name.Trim() || (previous.Phone??"")!=(input.Phone?.Trim()??""))
             return Results.Conflict(new{error="operation_payload_mismatch"});
@@ -137,7 +149,7 @@ app.MapPost("/api/v1/patients",async(CreatePatient input,ClaimsPrincipal user,De
 app.MapPut("/api/v1/patients/{id:guid}",async(Guid id,UpdatePatient input,ClaimsPrincipal user,DentalDb db)=>{
     if(!Validation.Name(input.Name)||input.Phone?.Length>40||input.Version<1)return Results.BadRequest();
     var tenant=Security.Clinic(user);
-    var p=await db.Patients.FirstOrDefaultAsync(x=>x.ClinicId==tenant&&x.Id==id);
+    var p=await db.Patients.FirstOrDefaultAsync(x=>x.TenantId==tenant&&x.Id==id);
     if(p==null)return Results.NotFound();
     if(p.Version!=input.Version)return Results.Conflict(new{error="stale_version"});
     p.Name=input.Name.Trim();p.Phone=input.Phone?.Trim();p.Version++;p.UpdatedAt=DateTimeOffset.UtcNow;
@@ -147,8 +159,8 @@ app.MapPut("/api/v1/patients/{id:guid}",async(Guid id,UpdatePatient input,Claims
 }).RequireAuthorization("patient_write");
 app.MapGet("/api/v1/patients/{id:guid}/visits",async(Guid id,ClaimsPrincipal user,DentalDb db)=>{
     var clinic=Security.Clinic(user);
-    if(!await db.Patients.AnyAsync(p=>p.ClinicId==clinic&&p.Id==id))return Results.NotFound();
-    var visits=await db.Visits.AsNoTracking().Where(v=>v.ClinicId==clinic&&v.PatientId==id)
+    if(!await db.Patients.AnyAsync(p=>p.TenantId==clinic&&p.Id==id))return Results.NotFound();
+    var visits=await db.Visits.AsNoTracking().Where(v=>v.TenantId==clinic&&v.PatientId==id)
         .OrderByDescending(v=>v.OccurredAt).Take(100)
         .Select(v=>new{v.Id,v.PatientId,v.ToothFdi,v.ClinicalNote,v.OccurredAt}).ToListAsync();
     Security.Audit(db,user,"visits.read","patient",id);
@@ -159,7 +171,7 @@ app.MapPost("/api/v1/visits",async(CreateVisit input,ClaimsPrincipal user,Dental
     var clinic=Security.Clinic(user);
     if(string.IsNullOrWhiteSpace(input.Note)||input.Note.Length>4000||
        (input.ToothFdi.HasValue&&!Validation.Tooth(input.ToothFdi.Value)))return Results.BadRequest();
-    if(!await db.Patients.AnyAsync(p=>p.ClinicId==clinic&&p.Id==input.PatientId))return Results.NotFound();
+    if(!await db.Patients.AnyAsync(p=>p.TenantId==clinic&&p.Id==input.PatientId))return Results.NotFound();
     var v=new Visit{ClinicId=clinic,PatientId=input.PatientId,DentistId=Security.Actor(user),
        ClinicalNote=input.Note.Trim(),ToothFdi=input.ToothFdi};
     db.Visits.Add(v);Security.Audit(db,user,"visit.created","visit",v.Id);await db.SaveChangesAsync();
@@ -167,13 +179,13 @@ app.MapPost("/api/v1/visits",async(CreateVisit input,ClaimsPrincipal user,Dental
 }).RequireAuthorization("medical_write");
 app.MapGet("/api/v1/appointments",async(ClaimsPrincipal user,DentalDb db)=>{
     var clinic=Security.Clinic(user);
-    return Results.Ok(await db.Appointments.AsNoTracking().Where(a=>a.ClinicId==clinic)
+    return Results.Ok(await db.Appointments.AsNoTracking().Where(a=>a.TenantId==clinic)
         .OrderBy(a=>a.StartsAt).Take(100).Select(a=>new{
             a.Id,a.PatientId,a.StartsAt,a.EndsAt,a.Reason,a.Status,a.Version,
             a.DentistId,a.ChairId,
-            DentistName=db.Staff.Where(s=>s.ClinicId==clinic&&s.Id==a.DentistId)
+            DentistName=db.Staff.Where(s=>s.TenantId==clinic&&s.Id==a.DentistId)
                 .Select(s=>s.Name).FirstOrDefault(),
-            ChairName=db.DentalChairs.Where(c=>c.ClinicId==clinic&&c.Id==a.ChairId)
+            ChairName=db.DentalChairs.Where(c=>c.TenantId==clinic&&c.Id==a.ChairId)
                 .Select(c=>c.Name).FirstOrDefault()
         }).ToListAsync());
 }).RequireAuthorization("booking");
@@ -182,7 +194,7 @@ app.MapPost("/api/v1/appointments",async(CreateAppointment input,ClaimsPrincipal
     if(input.OperationId==Guid.Empty || input.EndsAt<=input.StartsAt ||
         input.EndsAt-input.StartsAt>TimeSpan.FromHours(12) || input.Reason?.Length>500)
         return Results.BadRequest(new{error="invalid_appointment"});
-    if(!await db.Patients.AnyAsync(p=>p.ClinicId==clinic&&p.Id==input.PatientId))
+    if(!await db.Patients.AnyAsync(p=>p.TenantId==clinic&&p.Id==input.PatientId))
         return Results.NotFound();
     var start=input.StartsAt.ToUniversalTime();
     var end=input.EndsAt.ToUniversalTime();
@@ -194,7 +206,7 @@ app.MapPost("/api/v1/appointments",async(CreateAppointment input,ClaimsPrincipal
     try {
         await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         var existing=await db.Appointments.AsNoTracking().FirstOrDefaultAsync(
-            x=>x.ClinicId==clinic&&x.OperationId==input.OperationId);
+            x=>x.TenantId==clinic&&x.OperationId==input.OperationId);
         if(existing!=null){
             if(existing.PatientId!=input.PatientId || existing.StartsAt!=start ||
                 existing.EndsAt!=end || existing.Reason!=reason ||
@@ -206,26 +218,26 @@ app.MapPost("/api/v1/appointments",async(CreateAppointment input,ClaimsPrincipal
         // Validate the resource belongs to the current clinic and is active;
         // never trust staff/chair IDs supplied by a different clinic.
         if (input.DentistId.HasValue && !await db.Staff.AsNoTracking().AnyAsync(s=>
-            s.ClinicId==clinic && s.Id==input.DentistId &&
+            s.TenantId==clinic && s.Id==input.DentistId &&
             s.Active && s.Role==Roles.Dentist))
             return Results.BadRequest(new{error="invalid_dentist_resource"});
         if (input.ChairId.HasValue && !await db.DentalChairs.AsNoTracking().AnyAsync(c=>
-            c.ClinicId==clinic && c.Id==input.ChairId && c.Active))
+            c.TenantId==clinic && c.Id==input.ChairId && c.Active))
             return Results.BadRequest(new{error="invalid_chair_resource"});
 
         var overlaps=await db.Appointments.AsNoTracking().AnyAsync(x=>
-            x.ClinicId==clinic && x.PatientId==input.PatientId && x.Status=="scheduled" &&
+            x.TenantId==clinic && x.PatientId==input.PatientId && x.Status=="scheduled" &&
             x.StartsAt<end && x.EndsAt>start);
         if(overlaps)
             return Results.Conflict(new{error="patient_appointment_overlap"});
         // The same provider and dental chair cannot serve two patients in
         // overlapping intervals, including concurrent requests from two clients.
         if (input.DentistId.HasValue && await db.Appointments.AsNoTracking().AnyAsync(x=>
-            x.ClinicId==clinic && x.DentistId==input.DentistId &&
+            x.TenantId==clinic && x.DentistId==input.DentistId &&
             x.Status=="scheduled" && x.StartsAt<end && x.EndsAt>start))
             return Results.Conflict(new{error="dentist_appointment_overlap"});
         if (input.ChairId.HasValue && await db.Appointments.AsNoTracking().AnyAsync(x=>
-            x.ClinicId==clinic && x.ChairId==input.ChairId &&
+            x.TenantId==clinic && x.ChairId==input.ChairId &&
             x.Status=="scheduled" && x.StartsAt<end && x.EndsAt>start))
             return Results.Conflict(new{error="chair_appointment_overlap"});
 
@@ -252,7 +264,7 @@ app.MapPost("/api/v1/appointments",async(CreateAppointment input,ClaimsPrincipal
 app.MapPost("/api/v1/appointments/{id:guid}/cancel",async(
     Guid id,ClaimsPrincipal user,DentalDb db)=>{
     var clinic=Security.Clinic(user);
-    var appointment=await db.Appointments.FirstOrDefaultAsync(x=>x.Id==id&&x.ClinicId==clinic);
+    var appointment=await db.Appointments.FirstOrDefaultAsync(x=>x.Id==id&&x.TenantId==clinic);
     if(appointment==null)return Results.NotFound();
     if(appointment.Status=="cancelled")
         return Results.Ok(new{appointment.Id,appointment.Status,appointment.Version,repeated=true});
@@ -268,7 +280,7 @@ app.MapPost("/api/v1/appointments/{id:guid}/cancel",async(
 // Billing-only patient picker: names+IDs without visits, allergies, clinical notes or x-rays.
 app.MapGet("/api/v1/billing/patient-options",async(ClaimsPrincipal user,DentalDb db)=>{
     var clinic=Security.Clinic(user);
-    var result=await db.Patients.AsNoTracking().Where(p=>p.ClinicId==clinic)
+    var result=await db.Patients.AsNoTracking().Where(p=>p.TenantId==clinic)
         .OrderBy(p=>p.Name).Take(100).Select(p=>new{p.Id,p.Name}).ToListAsync();
     Security.Audit(db,user,"billing.patient_options.read","patient_directory",clinic);
     await db.SaveChangesAsync();
@@ -277,20 +289,20 @@ app.MapGet("/api/v1/billing/patient-options",async(ClaimsPrincipal user,DentalDb
 
 app.MapGet("/api/v1/invoices",async(ClaimsPrincipal user,DentalDb db)=>{
     var clinic=Security.Clinic(user);
-    return Results.Ok(await db.Invoices.AsNoTracking().Where(i=>i.ClinicId==clinic).Take(100)
+    return Results.Ok(await db.Invoices.AsNoTracking().Where(i=>i.TenantId==clinic).Take(100)
         .Select(i=>new{i.Id,i.PatientId,i.TotalMru,i.Description,
-            PaidMru=db.Payments.Where(p=>p.ClinicId==clinic&&p.InvoiceId==i.Id).Sum(p=>(decimal?)p.AmountMru)??0m})
+            PaidMru=db.Payments.Where(p=>p.TenantId==clinic&&p.InvoiceId==i.Id).Sum(p=>(decimal?)p.AmountMru)??0m})
         .ToListAsync());
 }).RequireAuthorization("billing");
 app.MapPost("/api/v1/invoices",async(CreateInvoice input,ClaimsPrincipal user,DentalDb db)=>{
     var clinic=Security.Clinic(user);
     if(input.OperationId==Guid.Empty || !Validation.Amount(input.TotalMru) ||
         input.Description?.Length>500)return Results.BadRequest(new{error="invalid_invoice"});
-    if(!await db.Patients.AnyAsync(p=>p.ClinicId==clinic&&p.Id==input.PatientId))
+    if(!await db.Patients.AnyAsync(p=>p.TenantId==clinic&&p.Id==input.PatientId))
         return Results.NotFound();
     var description=input.Description?.Trim()??"";
     var previous=await db.Invoices.AsNoTracking().FirstOrDefaultAsync(
-        i=>i.ClinicId==clinic&&i.OperationId==input.OperationId);
+        i=>i.TenantId==clinic&&i.OperationId==input.OperationId);
     if(previous!=null){
         if(previous.PatientId!=input.PatientId || previous.TotalMru!=input.TotalMru ||
             previous.Description!=description)
@@ -310,7 +322,7 @@ app.MapPost("/api/v1/payments",async(CreatePayment input,ClaimsPrincipal user,De
     if(input.OperationId==Guid.Empty||!Validation.Amount(input.AmountMru)||
        !new[]{"cash","bankily","masrvi","bank_transfer"}.Contains(input.Method))return Results.BadRequest();
     await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
-    var repeat=await db.Payments.AsNoTracking().FirstOrDefaultAsync(p=>p.ClinicId==clinic&&p.OperationId==input.OperationId);
+    var repeat=await db.Payments.AsNoTracking().FirstOrDefaultAsync(p=>p.TenantId==clinic&&p.OperationId==input.OperationId);
     if(repeat!=null){
         if(repeat.InvoiceId!=input.InvoiceId || repeat.AmountMru!=input.AmountMru ||
             repeat.Method!=input.Method)
@@ -318,9 +330,9 @@ app.MapPost("/api/v1/payments",async(CreatePayment input,ClaimsPrincipal user,De
         await tx.CommitAsync();
         return Results.Ok(new{repeat.Id,repeated=true});
     }
-    var invoice=await db.Invoices.AsNoTracking().FirstOrDefaultAsync(i=>i.ClinicId==clinic&&i.Id==input.InvoiceId);
+    var invoice=await db.Invoices.AsNoTracking().FirstOrDefaultAsync(i=>i.TenantId==clinic&&i.Id==input.InvoiceId);
     if(invoice==null)return Results.NotFound();
-    var paid=await db.Payments.Where(p=>p.ClinicId==clinic&&p.InvoiceId==invoice.Id).SumAsync(p=>(decimal?)p.AmountMru)??0m;
+    var paid=await db.Payments.Where(p=>p.TenantId==clinic&&p.InvoiceId==invoice.Id).SumAsync(p=>(decimal?)p.AmountMru)??0m;
     if(paid+input.AmountMru>invoice.TotalMru)return Results.Conflict(new{error="overpayment"});
     var payment=new Payment{ClinicId=clinic,InvoiceId=invoice.Id,OperationId=input.OperationId,
         AmountMru=input.AmountMru,Method=input.Method};
