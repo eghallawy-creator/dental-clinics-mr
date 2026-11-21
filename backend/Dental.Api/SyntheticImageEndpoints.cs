@@ -78,12 +78,12 @@ public static class SyntheticImageEndpoints
         {
             if (!Enabled(env,config)) return Results.NotFound();
             var clinic=Security.Clinic(user);
-            if (!await db.Patients.AnyAsync(p=>p.TenantId==clinic&&p.Id==patientId))
+            if (!await db.Patients.AnyAsync(p=>p.TenantId==clinic.ToString("D")&&p.Id==patientId))
                 return Results.NotFound();
 
             // Never include image bytes in metadata listings.
             var items=await db.SyntheticPatientImages.AsNoTracking()
-                .Where(i=>i.TenantId==clinic&&i.PatientId==patientId)
+                .Where(i=>i.TenantId==clinic.ToString("D")&&i.PatientId==patientId)
                 .OrderByDescending(i=>i.CreatedAt).Take(50)
                 .Select(i=>new{i.Id,i.Caption,i.MimeType,i.ByteLength,i.Sha256Hex,i.CreatedAt})
                 .ToListAsync();
@@ -99,7 +99,7 @@ public static class SyntheticImageEndpoints
             if (!Enabled(env,config)) return Results.NotFound();
             var clinic=Security.Clinic(user);
             var image=await db.SyntheticPatientImages.AsNoTracking()
-                .Where(i=>i.TenantId==clinic&&i.PatientId==patientId&&i.Id==id)
+                .Where(i=>i.TenantId==clinic.ToString("D")&&i.PatientId==patientId&&i.Id==id)
                 .Select(i=>new{i.Id,i.Caption,i.MimeType,i.PngBytes,i.Sha256Hex})
                 .FirstOrDefaultAsync();
             if (image==null) return Results.NotFound();
@@ -119,12 +119,12 @@ public static class SyntheticImageEndpoints
         {
             if (!Enabled(env,config)) return Results.NotFound();
             var clinic=Security.Clinic(user);
-            if (!await db.Patients.AnyAsync(p=>p.TenantId==clinic&&p.Id==patientId))
+            if (!await db.Patients.AnyAsync(p=>p.TenantId==clinic.ToString("D")&&p.Id==patientId))
                 return Results.NotFound();
 
             var caption=input.Caption?.Trim()??"";
             var previous=await db.SyntheticPatientImages.AsNoTracking()
-                .FirstOrDefaultAsync(i=>i.TenantId==clinic&&i.OperationId==input.OperationId);
+                .FirstOrDefaultAsync(i=>i.TenantId==clinic.ToString("D")&&i.OperationId==input.OperationId);
             // A reused operation UUID with changed or malformed data must be
             // a conflict, not silently retried or saved as a different photo.
             if (!TryPrepare(input,out var bytes,out var sha256))
