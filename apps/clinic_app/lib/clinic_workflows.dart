@@ -24,8 +24,10 @@ class ClinicWorkflowDialogs {
         .map((item) => Map<String, dynamic>.from(item as Map)).toList();
     final chairs = (resourceData['chairs'] as List<dynamic>)
         .map((item) => Map<String, dynamic>.from(item as Map)).toList();
-    String dentistId = '';
-    String chairId = '';
+    // Default to real resources whenever configured: prevents silent
+    // double-booking from the main Flutter flow.
+    String dentistId = dentists.isEmpty ? '' : dentists.first['id'].toString();
+    String chairId = chairs.isEmpty ? '' : chairs.first['id'].toString();
     final reason = TextEditingController();
     String patient = patients.first['id'].toString();
     DateTime day = DateTime.now().add(const Duration(days: 1));
@@ -104,8 +106,7 @@ class ClinicWorkflowDialogs {
                       initialValue: dentistId,
                       decoration: const InputDecoration(labelText: 'الطبيب المسؤول'),
                       items: [
-                        const DropdownMenuItem(value: '', child: Text('غير محدد (تجريبي)')),
-                        for (final row in dentists)
+                         for (final row in dentists)
                           DropdownMenuItem<String>(
                             value: row['id'].toString(),
                             child: Text(row['name'].toString(), overflow: TextOverflow.ellipsis),
@@ -121,7 +122,6 @@ class ClinicWorkflowDialogs {
                       initialValue: chairId,
                       decoration: const InputDecoration(labelText: 'كرسي العلاج'),
                       items: [
-                        const DropdownMenuItem(value: '', child: Text('غير محدد (تجريبي)')),
                         for (final row in chairs)
                           DropdownMenuItem<String>(
                             value: row['id'].toString(),
