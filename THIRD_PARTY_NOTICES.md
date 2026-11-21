@@ -99,3 +99,9 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ## No GPL source imported
 
 Apexo, OpenEMR, and ERPNext were studied as references, but no substantial GPL-3.0 code was copied to this branch. Original Dental MR application source remains distinct.
+
+## PowerSync Flutter SDK v2.6.2
+- Source: https://github.com/powersync-ja/powersync.dart/tree/main/packages/powersync
+- Role: apps/clinic_app/lib/powersync_lab.dart
+- License: Apache-2.0. Full license text bundled at third_party/licenses/POWERSYNC_APACHE_2.0.txt.
+- This repository uses the SDK for a local-only generated FAKE data lab. Production synchronization, SQLCipher and multi-tenant remote credentials are not configured.

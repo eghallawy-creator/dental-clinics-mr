@@ -33,9 +33,17 @@ This branch introduces actual imports, executed modules, stored data structures,
 - .github/workflows/odontogram-web-ci.yml builds the real React library integration.
 
 ## Intentionally NOT copied
-GPL sources such as Apexo, OpenEMR or ERPNext are not vendored into the product; studying their workflows does not give blanket permission to copy their source into a potentially closed-source commercial app. FHIR servers, PowerSync and OHIF require architectural decisions, deployments and testing; they are not claimed as integrated.
+GPL sources such as Apexo, OpenEMR or ERPNext are not vendored into the product; studying their workflows does not give blanket permission to copy their source into a potentially closed-source commercial app. Remote PowerSync service, production FHIR exchange and OHIF require architectural decisions, deployment and tests. The PowerSync SDK itself is now integrated for synthetic local-only data.
 
 ## Hard release blockers
 Do not enter real patient data. We still lack security review, encrypted local medical storage, safe offline sync, a consent-and-sharing model, production PostgreSQL migrations, backup restore verification, clinical review, signed device apps, and Mauritanian privacy/legal approvals.
 
 The Development-only EnsureCreated path **does not update existing databases**. Use a fresh CI database for tests. Plan versioned migrations before persistent use.
+
+## Core daily clinic workflows (subsequent branch)
+- Real PowerSyncDatabase and Table.localOnly example: apps/clinic_app/lib/powersync_lab.dart. Tests and offline lab UI exercise local fake-data persistence; no remote service or medical encryption.
+- Bookings, MRU invoices and part-payments: apps/clinic_app/lib/clinic_workflows.dart, exposed in the existing Flutter appointment/invoice tabs.
+- Backend clinic isolation, operation UUID/payload checks, billing-only patient name/ID list: backend/Dental.Api/Program.cs.
+- Owner-only staff deactivation and online token revocation: backend/Dental.Api/StaffEndpoints.cs, Program.cs.
+- New smoke tests in scripts/smoke_api.py cover retries, isolation and account deactivation.
+- Schema change: Appointment and Invoice have new OperationId fields and unique indexes. Existing databases require migrations; development EnsureCreated is NOT a migration.

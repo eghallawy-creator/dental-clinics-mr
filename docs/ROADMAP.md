@@ -4,11 +4,15 @@
 - [x] Flutter Arabic responsive prototype (requires server connection).
 - [x] Patient creation, visits, appointment/invoice read models and payment API.
 - [ ] Verify CI build and widget/API tests.
-- [ ] Full UI for creating appointments, invoices, payments, detailed dental chart.
-- [ ] Enforce five active accounts per clinic and secure enrollment.
-- [ ] Encrypted offline-first SQLite and local outbox on each device.
-- [ ] Real sync with idempotency, conflict detection and optional LAN bridge.
-- [ ] Images, clinical attachments, treatment plans, odontogram and stock management.
+- [x] Prototype UI for creating appointments, invoices and payments, plus FDI chart (synthetic/online only).
+- [x] Five active account limit and owner-only deactivation with online token recheck.
+- [ ] MFA, secure onboarding, full device/session revocation and audit coverage.
+- [x] Executable Drift and PowerSync local-only synthetic SQLite labs (UNENCRYPTED).
+- [ ] Encrypted offline-first clinical store and durable outbox.
+- [x] Prototype UUID retry guards for patients, appointments, invoices, payments, tooth findings.
+- [ ] Real remote sync service, strict clinic scopes, conflicts, consent and LAN bridge.
+- [x] Basic tenant-scoped FDI odontogram and treatment plans.
+- [ ] Images, clinical attachments and stock management.
 - [ ] Robust accounting ledger with payments, refunds and reconciliation.
 - [ ] Explicit consent and audited cross-clinic sharing after legal clearance.
 - [ ] Production migrations, security audit, backup/restore, monitoring.

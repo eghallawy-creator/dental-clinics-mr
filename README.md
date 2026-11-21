@@ -60,3 +60,12 @@ This branch is proposed as a draft PR for review; it is not a public launch. No 
 - See `docs/OSS_INTEGRATION.md` and `THIRD_PARTY_NOTICES.md` for exact implementation status and license conditions.
 
 All of these components remain research/development modules, NOT a clinical deployment. The application does not yet meet the offline encrypted health-data or consent-based exchange requirements.
+
+
+## Essential workflow additions (current stacked feature branch)
+- Flutter appointment booking, new MRU invoices and partial payments: apps/clinic_app/lib/clinic_workflows.dart.
+- API operation UUID retries for bookings/invoices/payments, with mismatched retries rejected to avoid accidental duplicates.
+- Accountant-only patient picker returns patient names and IDs without clinical notes.
+- Staff account deactivation takes effect on the next authenticated online request.
+- PowerSync Dart SDK integrated in apps/clinic_app/lib/powersync_lab.dart as local-only generated FAKE records. The production sync server is NOT connected.
+- See docs/ESSENTIAL_PRIORITIES.md for roadmap and release blockers.
