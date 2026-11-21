@@ -171,6 +171,34 @@ expect(200, call("POST", "/api/v1/appointments", a, appt)[0], "appointment idemp
 expect(409, call("POST", "/api/v1/appointments", a,
     dict(appt, reason="Conflicting reason"))[0], "reject conflicting appointment retry")
 expect(200, call("GET", "/api/v1/appointments", a)[0], "list appointments")
+scheduled = call("GET", "/api/v1/appointments", a)[1][0]
+assert scheduled["status"] == "scheduled"
+
+expect(409, call("POST", "/api/v1/appointments", a, {
+    **appt, "operationId": str(uuid.uuid4()),
+    "startsAt": "2026-12-01T09:15:00Z",
+    "endsAt": "2026-12-01T09:45:00Z"
+})[0], "same patient cannot have overlapping appointment")
+expect(201, call("POST", "/api/v1/appointments", a, {
+    **appt, "operationId": str(uuid.uuid4()),
+    "startsAt": "2026-12-01T09:30:00Z",
+    "endsAt": "2026-12-01T10:00:00Z"
+})[0], "adjacent patient appointments are allowed")
+expect(201, call("POST", "/api/v1/appointments", a, {
+    **appt, "operationId": str(uuid.uuid4()),
+    "startsAt": "2026-12-01T10:00:00Z",
+    "endsAt": "2026-12-01T10:30:00Z"
+})[0], "later appointment permitted")
+expect(404, call("POST", "/api/v1/appointments/" + scheduled["id"] + "/cancel", b)[0],
+       "other clinic cannot cancel appointment")
+expect(200, call("POST", "/api/v1/appointments/" + scheduled["id"] + "/cancel", a)[0],
+       "owner cancels synthetic appointment")
+expect(200, call("POST", "/api/v1/appointments/" + scheduled["id"] + "/cancel", a)[0],
+       "appointment cancellation is idempotent")
+expect(201, call("POST", "/api/v1/appointments", a, {
+    **appt, "operationId": str(uuid.uuid4())
+})[0], "cancelled slot can be rebooked")
+
 invoice_draft = {
     "operationId": str(uuid.uuid4()),
     "patientId": patient_a, "totalMru": 200, "description": "Synthetic treatment"
