@@ -13,13 +13,15 @@ class DemoPatient {
 }
 
 class LocalDemoStore {
+  LocalDemoStore({Directory? testDirectory}) : _testDirectory = testDirectory;
+  final Directory? _testDirectory;
   Database? _database;
   Future<void> init() async {
     if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
       sqfliteFfiInit();
       databaseFactory = databaseFactoryFfi;
     }
-    final folder = await getApplicationSupportDirectory();
+    final folder = _testDirectory ?? await getApplicationSupportDirectory();
     await folder.create(recursive: true);
     final file = path.join(folder.path, 'synthetic-demo.sqlite');
     _database = await databaseFactory.openDatabase(file, options: OpenDatabaseOptions(
