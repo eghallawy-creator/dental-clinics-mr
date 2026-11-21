@@ -186,6 +186,7 @@ app.MapPost("/api/v1/payments",async(CreatePayment input,ClaimsPrincipal user,De
 
 app.MapStaffRoutes();
 app.MapClinicalModules();
+app.MapFhirPreview();
 app.Run();
 public sealed record Login(string Email,string Password);
 public sealed record CreatePatient(Guid OperationId,string Name,string? Phone);

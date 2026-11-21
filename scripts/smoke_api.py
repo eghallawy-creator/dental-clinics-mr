@@ -77,6 +77,13 @@ expect(200, call("GET", "/api/v1/patients/" + patient_a + "/visits", a)[0], "rea
 expect(404, call("GET", "/api/v1/patients/" + patient_a + "/visits", b)[0], "cross-tenant visit isolation")
 
 
+# Firely .NET SDK: FHIR R4 Patient serialization, development + same-clinic only.
+code, fhir = call("GET", "/api/v1/patients/" + patient_a + "/fhir-preview", a)
+expect(200, code, "authenticated FHIR R4 patient preview")
+assert fhir["resourceType"] == "Patient" and fhir["id"] == patient_a
+expect(404, call("GET", "/api/v1/patients/" + patient_a + "/fhir-preview", b)[0],
+       "cross-clinic FHIR preview denied")
+
 # Dental chart and treatment-plan integration (inspired by open dental EHR workflows).
 finding = {
     "operationId": str(uuid.uuid4()), "toothFdi": 36,
