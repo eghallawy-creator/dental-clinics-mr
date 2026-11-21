@@ -118,8 +118,6 @@ public static class SyntheticImageEndpoints
             DentalDb db, IHostEnvironment env, IConfiguration config) =>
         {
             if (!Enabled(env,config)) return Results.NotFound();
-            if (!TryPrepare(input,out var bytes,out var sha256))
-                return Results.BadRequest(new{error="invalid_synthetic_png"});
             var clinic=Security.Clinic(user);
             if (!await db.Patients.AnyAsync(p=>p.ClinicId==clinic&&p.Id==patientId))
                 return Results.NotFound();
@@ -127,6 +125,12 @@ public static class SyntheticImageEndpoints
             var caption=input.Caption?.Trim()??"";
             var previous=await db.SyntheticPatientImages.AsNoTracking()
                 .FirstOrDefaultAsync(i=>i.ClinicId==clinic&&i.OperationId==input.OperationId);
+            // A reused operation UUID with changed or malformed data must be
+            // a conflict, not silently retried or saved as a different photo.
+            if (!TryPrepare(input,out var bytes,out var sha256))
+                return previous==null
+                    ? Results.BadRequest(new{error="invalid_synthetic_png"})
+                    : Results.Conflict(new{error="operation_payload_mismatch"});
             if (previous!=null)
             {
                 if (previous.PatientId!=patientId || previous.Sha256Hex!=sha256 ||
