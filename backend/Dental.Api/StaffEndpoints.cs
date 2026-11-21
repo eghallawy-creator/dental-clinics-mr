@@ -72,6 +72,24 @@ public static class StaffEndpoints
             return Results.Created("/api/v1/staff", new { user.Id, user.Name, user.Role });
         }).RequireAuthorization(policy => policy.RequireRole(Roles.Owner));
 
+        // Owner can immediately disable another account. The JWT handler
+        // checks Active against the database on EVERY authenticated request.
+        endpoints.MapPost("/api/v1/staff/{staffId:guid}/deactivate", async (
+            Guid staffId, ClaimsPrincipal principal, DentalDb db) =>
+        {
+            var clinic = Security.Clinic(principal);
+            if(staffId==Security.Actor(principal))
+                return Results.Conflict(new {error="owner_cannot_deactivate_self"});
+            var staff = await db.Staff.FirstOrDefaultAsync(u=>
+                u.Id==staffId && u.ClinicId==clinic);
+            if(staff==null)return Results.NotFound();
+            if(!staff.Active)return Results.NoContent();
+            staff.Active=false;
+            Security.Audit(db,principal,"staff.deactivated","staff",staff.Id);
+            await db.SaveChangesAsync();
+            return Results.NoContent();
+        }).RequireAuthorization(policy => policy.RequireRole(Roles.Owner));
+
         return endpoints;
     }
 }

@@ -199,6 +199,29 @@ expect(409, call("POST", "/api/v1/staff", a, {
     "role": "assistant",
 })[0], "reject sixth active clinic account")
 assert len(call("GET", "/api/v1/staff", a)[1]) == 5
+# A previously issued token must be rejected after account deactivation.
+receptionist = login("staff-2@example.invalid")
+expect(200, call("GET", "/api/v1/patients", receptionist)[0],
+       "active receptionist can read patients")
+staff_id = next(u["id"] for u in call("GET", "/api/v1/staff", a)[1]
+                if u["role"] == "reception")
+expect(409, call("POST", "/api/v1/staff/" +
+    call("GET", "/api/v1/me", a)[1]["id"] + "/deactivate", a)[0],
+    "owner cannot deactivate self")
+expect(403, call("POST", "/api/v1/staff/" + staff_id + "/deactivate",
+    receptionist)[0], "non-owner cannot deactivate staff")
+expect(404, call("POST", "/api/v1/staff/" + staff_id + "/deactivate",
+    b)[0], "owner of another clinic cannot deactivate staff")
+expect(204, call("POST", "/api/v1/staff/" + staff_id + "/deactivate", a)[0],
+    "owner disables staff")
+expect(401, call("GET", "/api/v1/patients", receptionist)[0],
+    "disabled account token revoked on next request")
+expect(401, call("POST", "/api/v1/auth/login", data={
+    "email": "staff-2@example.invalid",
+    "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"],
+})[0], "disabled staff cannot log in again")
+expect(204, call("POST", "/api/v1/staff/" + staff_id + "/deactivate", a)[0],
+    "owner repeat deactivation is idempotent")
 accountant = login("staff-3@example.invalid")
 expect(403, call("GET", "/api/v1/patients", accountant)[0], "accountant cannot view patient list")
 expect(403, call("GET", alerts_path, accountant)[0], "accountant cannot see medical alerts")

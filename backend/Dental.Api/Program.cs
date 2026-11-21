@@ -24,6 +24,26 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         IssuerSigningKey=new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret)),
         ValidateLifetime=true,ClockSkew=TimeSpan.FromSeconds(30),
         RoleClaimType=ClaimTypes.Role,NameClaimType="sub"};
+    // A signed JWT must not grant access after the account was disabled.
+    // Also reject tokens when the employee's clinic or role has changed.
+    o.Events=new JwtBearerEvents {
+        OnTokenValidated=async context=>{
+            var user=context.Principal;
+            var actorId=user?.FindFirst("sub")?.Value;
+            var clinicId=user?.FindFirst("clinic_id")?.Value;
+            var role=user?.FindFirst(ClaimTypes.Role)?.Value;
+            if(!Guid.TryParse(actorId,out var id) ||
+               !Guid.TryParse(clinicId,out var tenant) ||
+               string.IsNullOrWhiteSpace(role)){
+                context.Fail("Invalid user identity");
+                return;
+            }
+            var db=context.HttpContext.RequestServices.GetRequiredService<DentalDb>();
+            if(!await db.Staff.AsNoTracking().AnyAsync(u=>
+                u.Id==id && u.ClinicId==tenant && u.Role==role && u.Active))
+                context.Fail("Staff account disabled or changed");
+        }
+    };
 });
 builder.Services.AddAuthorization(o=>{
     o.AddPolicy("patients",p=>p.RequireRole(Roles.Owner,Roles.Dentist,Roles.Assistant,Roles.Reception));
