@@ -12,7 +12,8 @@
 - [x] Prototype UUID retry guards for patients, appointments, invoices, payments, tooth findings.
 - [ ] Real remote sync service, strict clinic scopes, conflicts, consent and LAN bridge.
 - [x] Basic tenant-scoped FDI odontogram and treatment plans.
-- [ ] Images, clinical attachments and stock management.
+- [x] Development-only synthetic PNG gallery with clinic-scoped reads, hash guard and audit (FAKE pattern only).
+- [ ] Real clinical images, DICOM attachments, secure object storage and stock management.
 - [ ] Robust accounting ledger with payments, refunds and reconciliation.
 - [ ] Explicit consent and audited cross-clinic sharing after legal clearance.
 - [ ] Production migrations, security audit, backup/restore, monitoring.
