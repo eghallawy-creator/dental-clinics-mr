@@ -76,6 +76,50 @@ expect(201, call("POST", "/api/v1/visits", a, {
 expect(200, call("GET", "/api/v1/patients/" + patient_a + "/visits", a)[0], "read own visits")
 expect(404, call("GET", "/api/v1/patients/" + patient_a + "/visits", b)[0], "cross-tenant visit isolation")
 
+
+# Dental chart and treatment-plan integration (inspired by open dental EHR workflows).
+finding = {
+    "operationId": str(uuid.uuid4()), "toothFdi": 36,
+    "surface": "all", "condition": "caries", "note": "SYNTHETIC FINDING"
+}
+finding_path = "/api/v1/patients/" + patient_a + "/tooth-findings"
+expect(201, call("POST", finding_path, a, finding)[0], "append tooth finding")
+expect(200, call("POST", finding_path, a, finding)[0], "tooth finding idempotent retry")
+expect(200, call("GET", finding_path, a)[0], "read tooth findings")
+expect(404, call("GET", finding_path, b)[0], "other clinic tooth chart denied")
+expect(404, call("POST", finding_path, b, {
+    "operationId": str(uuid.uuid4()), "toothFdi": 36,
+    "surface": "all", "condition": "caries", "note": "NOT ALLOWED"
+})[0], "other clinic cannot write patient tooth chart")
+expect(400, call("POST", finding_path, a, {
+    "operationId": str(uuid.uuid4()), "toothFdi": 99,
+    "surface": "all", "condition": "caries", "note": "INVALID"
+})[0], "invalid FDI tooth rejected")
+plan_path = "/api/v1/patients/" + patient_a + "/treatment-plan"
+plan_input = {
+    "operationId": str(uuid.uuid4()), "toothFdi": 36,
+    "procedureName": "FAKE RESTORATION", "feeMru": 450
+}
+code, plan = call("POST", plan_path, a, plan_input)
+expect(201, code, "add treatment plan item")
+expect(200, call("POST", plan_path, a, plan_input)[0], "treatment plan retry idempotent")
+expect(200, call("GET", plan_path, a)[0], "list treatment plan")
+expect(404, call("GET", plan_path, b)[0], "plan isolated from another clinic")
+expect(404, call("POST", plan_path, b, {
+    "operationId": str(uuid.uuid4()), "toothFdi": 36,
+    "procedureName": "FORBIDDEN", "feeMru": 50
+})[0], "other clinic cannot create plan item")
+plan_id = plan["id"]
+expect(200, call("PUT", "/api/v1/treatment-plan/" + plan_id + "/status", a, {
+    "status": "accepted", "version": 1
+})[0], "doctor changes treatment status")
+expect(409, call("PUT", "/api/v1/treatment-plan/" + plan_id + "/status", a, {
+    "status": "completed", "version": 1
+})[0], "stale treatment update rejected")
+expect(404, call("PUT", "/api/v1/treatment-plan/" + plan_id + "/status", b, {
+    "status": "completed", "version": 2
+})[0], "cross-clinic treatment update denied")
+
 expect(201, call("POST", "/api/v1/appointments", a, {
     "patientId": patient_a, "startsAt": "2026-12-01T09:00:00Z",
     "endsAt": "2026-12-01T09:30:00Z", "reason": "Synthetic appointment",
