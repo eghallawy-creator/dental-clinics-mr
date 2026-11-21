@@ -391,13 +391,13 @@ class _DentalAppState extends State<DentalApp> {
         title: const Text('عيادات الأسنان MR'),
         actions: [
           if (role == 'owner')
-            IconButton(
+            Builder(builder: (navContext) => IconButton(
               tooltip: 'إدارة حسابات العيادة',
               icon: const Icon(Icons.manage_accounts_outlined),
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+              onPressed: () => Navigator.of(navContext).push(MaterialPageRoute(
                 builder: (_) => ClinicStaffPage(api: api!),
               )),
-            ),
+            )),
           IconButton(onPressed: refresh, tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
           IconButton(onPressed: logout, tooltip: 'خروج', icon: const Icon(Icons.logout)),
         ],
