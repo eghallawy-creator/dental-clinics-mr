@@ -1,0 +1,28 @@
+# Based on uploaded Apache-2.0 PowerSync Service config grammar.
+# Only a SEPARATE fake_events table; no dental clinic database connections.
+replication:
+  connections:
+    - type: postgresql
+      uri: !env PS_LAB_PG_URI
+      sslmode: disable
+storage:
+  type: mongodb
+  uri: !env PS_LAB_MONGO_URI
+port: 8080
+sync_config:
+  content: |
+    config:
+      edition: 3
+    streams:
+      synthetic_events:
+        auto_subscribe: true
+        queries:
+          - SELECT id, fake_label, created_at FROM fake_events
+client_auth:
+  supabase: true
+  supabase_jwt_secret: !env PS_LAB_JWT_SECRET
+  audience: ["authenticated"]
+system:
+  logging:
+    level: info
+    format: text
