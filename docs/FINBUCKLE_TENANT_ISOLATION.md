@@ -1,36 +1,40 @@
 # Finbuckle tenant isolation — implementation notes
 
-Status: **draft feature branch, synthetic/API CI required; not production-approved.**
+Status: **draft feature branch; CI and security review are release gates.**
 
-## Package selection
+## Package and API compatibility
 
-The user-supplied `Finbuckle.MultiTenant-HEAD` source archive identifies itself
-as a .NET 11 development line and references Microsoft EF Core 11.0.0. Our API
-targets .NET 10, so the HEAD source was **not copied or built into this app**.
+The user-supplied Finbuckle HEAD archive was not copied into this app: its
+source/API shape and target framework do not match the published package chosen
+for our .NET 10 backend.
 
-Instead the API references the published .NET 10 compatible packages:
+The API references the published .NET 10 packages:
 
 - `Finbuckle.MultiTenant.AspNetCore 10.2.0`
 - `Finbuckle.MultiTenant.EntityFrameworkCore 10.2.0`
 
-The EF Core design and test providers are aligned to 10.0.15. Npgsql EF Core
-10.0.4 supports EF Core 10.0.x. The package uses Apache-2.0; its license text is
-included at `third_party/licenses/FINBUCKLE_APACHE_2.0.txt`.
+Finbuckle 10.2 uses the non-generic API: `TenantInfo`, `IMultiTenantStore<TenantInfo>`
+and `MultiTenantDbContext`. Its tenant identifier is a string. The API also
+aligns EF Core Design and the InMemory test provider to 10.0.15; Npgsql EF Core
+10.0.4 supports EF Core 10.0.x.
 
-Upstream NuGet metadata states the Open Source Maintenance Fee introduced for
-the .NET 11 line does not apply to v10. Recheck licensing before any major
-upgrade; this note is not legal advice.
+The package is Apache-2.0; the full license text is included at
+`third_party/licenses/FINBUCKLE_APACHE_2.0.txt`. Upstream documentation states
+the .NET 11/v11+ Open Source Maintenance Fee does not apply to v10. Recheck
+current terms before any major upgrade; this note is not legal advice.
 
 ## How request tenant identity is established
 
 1. The API's default JWT Bearer authentication scheme validates the signed
    access token.
 2. Finbuckle's ClaimStrategy reads only the signed `clinic_id` claim. The
-   middleware is placed before `UseAuthentication`; ClaimStrategy invokes the
-   configured authentication handler to inspect the bearer token.
-3. `ClinicTenantStore` parses the GUID and confirms the corresponding row
+   `UseMultiTenant()` middleware is placed before `UseAuthentication()`, as
+   required by Finbuckle. ClaimStrategy obtains the principal through the
+   configured authentication handler.
+3. `ClinicTenantStore` parses the GUID claim and confirms that the clinic row
    exists in the authoritative, unscoped `Clinics` directory.
-4. Finbuckle binds the resolved tenant to the request-scoped `DentalDb`.
+4. Finbuckle binds the resolved tenant to the request-scoped `DentalDb` via
+   `IMultiTenantContextAccessor`.
 5. The existing online staff check still verifies that `sub`, `clinic_id`,
    active status and role match a current Staff row before the request proceeds.
 
@@ -38,28 +42,33 @@ No request header, query string or URL path can select a different clinic.
 The clinic directory is read-only through this resolver; tenant lifecycle
 operations remain the responsibility of the clinic domain.
 
-## Database compatibility
+## Database compatibility: string tenant key over existing UUID column
 
-The existing schema uses a `ClinicId` column on each clinic-owned table.
-Finbuckle's EF Core filter expects a property named `TenantId`.
+Finbuckle 10.2 uses a string `TenantInfo.Id` and a string `TenantId` property.
+The existing PostgreSQL schema stores `ClinicId` as UUID.
 
-To avoid adding or renaming production columns in this step:
+To avoid a second tenant column or a schema rename:
 
-- Each clinic-owned EF entity now has a mapped `TenantId` property.
-- EF maps that property to the existing PostgreSQL column name `ClinicId`.
-- A `[NotMapped]` `ClinicId` alias preserves existing object-initializer and
-  application-level compatibility.
+- Each clinic-owned EF entity has a mapped string `TenantId` property.
+- A narrowly scoped EF `ValueConverter<string, Guid>` stores the canonical
+  GUID string as a PostgreSQL UUID in the existing `ClinicId` column.
+- The Finbuckle query filter compares string tenant IDs; EF converts the value
+  to UUID when translating SQL against the existing column.
+- A `[NotMapped]` Guid `ClinicId` alias preserves existing application
+  object-initializers and JSON contracts.
 - `TenantId` is hidden from JSON responses.
 - All EF predicates and indexes use the mapped `TenantId` property.
 - The Finbuckle global query filter is applied to StaffUser, Patient, Visit,
   DentalChair, Appointment, Invoice, Payment, AuditEvent, MedicalAlert,
   ToothFinding, TreatmentPlanItem, LabCase and SyntheticPatientImage.
-- `Clinic` is the shared tenant directory root and is explicitly not
-  tenant-filtered.
+- `Clinic` is the shared tenant directory root and is explicitly
+  `IsNotMultiTenant()`.
 
-The existing physical `ClinicId` column is retained. This feature does not
-rename it or add a second tenant column. This is not a substitute for a future
-reviewed baseline migration and schema-drift check.
+The physical PostgreSQL `ClinicId` UUID column is retained. This step adds no
+new tenant column and does not rename the existing column. The converter must
+be verified by the PostgreSQL API smoke tests before it is considered safe.
+This is not a substitute for a future reviewed baseline migration and
+schema-drift check.
 
 ## Deliberate query-filter bypasses
 
@@ -78,26 +87,29 @@ Every such exception requires security review and an automated test.
 
 - EF InMemory tests seed two synthetic clinics and prove that reads return only
   the current tenant.
-- An unresolved tenant returns zero clinic-owned rows while the Clinic
+- A valid but unknown tenant sees zero clinic-owned rows while the Clinic
   directory remains visible to the resolver.
 - New records are stamped with the current tenant; mismatched tenant writes
   are rejected.
 - Store tests verify that only existing Clinic directory rows resolve.
-- Existing PostgreSQL API smoke tests already exercise cross-clinic access
-  denial across patients, visits, billing, images, alerts, odontogram, plans,
-  laboratory orders, appointments, scheduling resources, staff and audit.
+- Existing PostgreSQL API smoke tests exercise cross-clinic access denial
+  across patients, visits, billing, lab, images, alerts, odontogram, treatment
+  plans, appointments, scheduling resources, staff and audit.
 
-GitHub Actions must pass on this branch before this work is considered tested.
+GitHub Actions must pass on the latest head of this PR before this work is
+considered tested.
 
 ## Remaining security/release gates
 
 - Review every `IgnoreQueryFilters()` and any raw SQL, Dapper or external query
   that can bypass EF filters.
-- Test the actual PostgreSQL SQL emitted by EF, not only EF InMemory behavior.
+- Verify that the string-to-Guid value converter emits and reads PostgreSQL
+  UUIDs correctly for every tenant-owned table.
+- Test actual PostgreSQL SQL and plans, not only EF InMemory behavior.
 - Run cross-tenant penetration tests and verify composite foreign-key integrity
   for PatientId/InvoiceId/AppointmentId references.
 - Add a reviewed migration baseline and schema-drift tests before production.
-- Verify tenant-scoped background jobs and any future worker/service accounts.
-- Review clinic deletion, suspension, backups/restores and data-retention rules.
+- Verify tenant-scoped background jobs and future worker/service accounts.
+- Review clinic deletion, suspension, backups/restores and retention rules.
 - No real patient data, production deployment or merge to `main` without
   explicit owner approval.
