@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'odontogram_page.dart';
 import 'offline_demo_page.dart';
+import 'clinic_workflows.dart';
 
 void main() => runApp(const DentalApp());
 
@@ -245,6 +246,46 @@ class _DentalAppState extends State<DentalApp> {
     }
   }
 
+
+  Future<void> newAppointment() async {
+    if (api == null) return;
+    if (patients.isEmpty) {
+      message('سجّل مريضًا أولًا قبل الحجز.');
+      return;
+    }
+    final ok = await ClinicWorkflowDialogs.appointment(context, api!, patients);
+    if (ok) { message('تم حفظ الموعد'); await refresh(); }
+  }
+
+  Future<void> newInvoice() async {
+    if (api == null) return;
+    try {
+      // Billing receives only an authorized ID/name directory, not medical notes.
+      final options = await api!.list('/api/v1/billing/patient-options');
+      if (!mounted) return;
+      if (options.isEmpty) {
+        message('لا يوجد مرضى مسجلون في العيادة.');
+        return;
+      }
+      final ok = await ClinicWorkflowDialogs.invoice(context, api!, options);
+      if (ok) { message('تم حفظ الفاتورة'); await refresh(); }
+    } catch (_) {
+      message('تعذر تحميل قائمة مرضى العيادة للمحاسبة.');
+    }
+  }
+
+  Future<void> recordPayment(Map<String, dynamic> invoice) async {
+    if (api == null) return;
+    final ok = await ClinicWorkflowDialogs.payment(context, api!, invoice);
+    if (ok) { message('تم تسجيل الدفعة'); await refresh(); }
+  }
+
+  double balance(Map<String, dynamic> invoice) {
+    final total = (invoice['totalMru'] as num?)?.toDouble() ?? 0;
+    final paid = (invoice['paidMru'] as num?)?.toDouble() ?? 0;
+    return total - paid;
+  }
+
   Widget loginPage() => Scaffold(
     body: Center(child: SingleChildScrollView(
       padding: const EdgeInsets.all(20),
@@ -337,7 +378,8 @@ class _DentalAppState extends State<DentalApp> {
   ]);
 
   Widget appointmentsPage() => Column(children: [
-    sectionHeader('المواعيد', appointments.length.toString() + ' موعد', null),
+    sectionHeader('المواعيد', appointments.length.toString() + ' موعد',
+      role == 'owner' || role == 'dentist' || role == 'reception' ? newAppointment : null),
     const SizedBox(height: 12),
     Expanded(child: appointments.isEmpty ? const Center(child: Text('لا توجد مواعيد')) : ListView.builder(
       itemCount: appointments.length,
@@ -350,15 +392,26 @@ class _DentalAppState extends State<DentalApp> {
   ]);
 
   Widget invoicesPage() => Column(children: [
-    sectionHeader('الفواتير', invoices.length.toString() + ' فاتورة', null),
+    sectionHeader('الفواتير', invoices.length.toString() + ' فاتورة',
+      role == 'owner' || role == 'accountant' || role == 'reception' ? newInvoice : null),
     const SizedBox(height: 12),
     Expanded(child: invoices.isEmpty ? const Center(child: Text('لا توجد فواتير')) : ListView.builder(
       itemCount: invoices.length,
       itemBuilder: (context, i) => Card(child: ListTile(
         leading: const Icon(Icons.receipt_long_outlined),
         title: Text(invoices[i]['description']?.toString() ?? 'فاتورة'),
-        subtitle: Text('المدفوع: ' + (invoices[i]['paidMru']?.toString() ?? '0') + ' MRU'),
-        trailing: Text((invoices[i]['totalMru']?.toString() ?? '0') + ' MRU'),
+        subtitle: Text(
+          'الإجمالي: ' + invoices[i]['totalMru'].toString() + ' MRU\n' +
+          'المدفوع: ' + invoices[i]['paidMru'].toString() + ' MRU\n' +
+          'المتبقي: ' + balance(invoices[i]).toStringAsFixed(2) + ' MRU',
+        ),
+        trailing: balance(invoices[i]) > 0
+          ? IconButton(
+              tooltip: 'تحصيل دفعة',
+              icon: const Icon(Icons.payments_outlined),
+              onPressed: () => recordPayment(invoices[i]),
+            )
+          : const Icon(Icons.check_circle_outline, color: Colors.green),
       )),
     )),
   ]);
