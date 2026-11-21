@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Dental.Api;
 
 // Tenant-private medical alerts (allergies, conditions, medicines, clinical risks).
-// All operations MUST check patient.ClinicId == signed JWT tenant; never accept a clinic ID in JSON.
+// All operations MUST check patient.TenantId == signed JWT tenant; never accept a clinic ID in JSON.
 public static class MedicalAlertEndpoints
 {
     public static readonly string[] Categories = ["allergy","condition","medication","dental_risk"];
@@ -25,10 +25,10 @@ public static class MedicalAlertEndpoints
             Guid patientId, ClaimsPrincipal user, DentalDb db) =>
         {
             var clinicId = Security.Clinic(user);
-            if (!await db.Patients.AnyAsync(p=>p.ClinicId==clinicId && p.Id==patientId))
+            if (!await db.Patients.AnyAsync(p=>p.TenantId==clinicId.ToString("D") && p.Id==patientId))
                 return Results.NotFound();
             var result=await db.MedicalAlerts.AsNoTracking()
-                .Where(a=>a.ClinicId==clinicId && a.PatientId==patientId)
+                .Where(a=>a.TenantId==clinicId.ToString("D") && a.PatientId==patientId)
                 .OrderByDescending(a=>a.Status=="active")
                 .ThenByDescending(a=>a.RecordedAt)
                 .Take(100)
@@ -44,10 +44,10 @@ public static class MedicalAlertEndpoints
         {
             var clinicId=Security.Clinic(user);
             if(!Validate(input))return Results.BadRequest(new{error="invalid_alert"});
-            if(!await db.Patients.AnyAsync(p=>p.ClinicId==clinicId&&p.Id==patientId))
+            if(!await db.Patients.AnyAsync(p=>p.TenantId==clinicId.ToString("D")&&p.Id==patientId))
                 return Results.NotFound();
             var old=await db.MedicalAlerts.AsNoTracking().FirstOrDefaultAsync(a=>
-                a.ClinicId==clinicId && a.OperationId==input.OperationId);
+                a.TenantId==clinicId.ToString("D") && a.OperationId==input.OperationId);
             if(old != null)
             {
                 // Reusing the operation UUID with a different allergy, medicine or
@@ -76,7 +76,7 @@ public static class MedicalAlertEndpoints
             if(!Statuses.Contains(input.Status)||input.Version<1)
                 return Results.BadRequest(new{error="invalid_status"});
             var clinicId=Security.Clinic(user);
-            var alert=await db.MedicalAlerts.FirstOrDefaultAsync(a=>a.Id==id&&a.ClinicId==clinicId);
+            var alert=await db.MedicalAlerts.FirstOrDefaultAsync(a=>a.Id==id&&a.TenantId==clinicId.ToString("D"));
             if(alert==null)return Results.NotFound();
             if(alert.Version!=input.Version)return Results.Conflict(new{error="stale_version"});
             alert.Status=input.Status;
