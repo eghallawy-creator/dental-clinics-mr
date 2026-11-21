@@ -84,6 +84,40 @@ assert fhir["resourceType"] == "Patient" and fhir["id"] == patient_a
 expect(404, call("GET", "/api/v1/patients/" + patient_a + "/fhir-preview", b)[0],
        "cross-clinic FHIR preview denied")
 
+# Clinical safety alerts: allergies/medications must be visible only to clinical users.
+alerts_path = "/api/v1/patients/" + patient_a + "/medical-alerts"
+new_alert = {
+    "operationId": str(uuid.uuid4()),
+    "category": "allergy", "name": "FAKE PENICILLIN ALLERGY",
+    "details": "SYNTHETIC TEST - NEVER REAL HEALTH DATA",
+    "severity": "severe",
+}
+status, alert = call("POST", alerts_path, a, new_alert)
+expect(201, status, "create synthetic allergy alert")
+alert_id = alert["id"]
+expect(200, call("POST", alerts_path, a, new_alert)[0], "allergy alert idempotent retry")
+code, alerts = call("GET", alerts_path, a)
+expect(200, code, "doctor reads synthetic medical alerts")
+assert any(row["id"] == alert_id and row["status"] == "active" for row in alerts)
+expect(404, call("GET", alerts_path, b)[0], "cross-clinic allergy read prohibited")
+expect(404, call("POST", alerts_path, b, {
+    "operationId": str(uuid.uuid4()), "category": "allergy",
+    "name": "CANNOT WRITE", "severity": "severe"
+})[0], "cross-clinic allergy creation prohibited")
+expect(400, call("POST", alerts_path, a, {
+    "operationId": str(uuid.uuid4()), "category": "random",
+    "name": "INVALID", "severity": "severe"
+})[0], "unexpected alert category rejected")
+expect(200, call("PUT", "/api/v1/medical-alerts/" + alert_id + "/status", a, {
+    "status": "resolved", "version": 1
+})[0], "clinician resolves synthetic alert")
+expect(409, call("PUT", "/api/v1/medical-alerts/" + alert_id + "/status", a, {
+    "status": "active", "version": 1
+})[0], "stale clinical alert update rejected")
+expect(404, call("PUT", "/api/v1/medical-alerts/" + alert_id + "/status", b, {
+    "status": "active", "version": 2
+})[0], "other clinic cannot modify medical alerts")
+
 # Dental chart and treatment-plan integration (inspired by open dental EHR workflows).
 finding = {
     "operationId": str(uuid.uuid4()), "toothFdi": 36,
@@ -167,6 +201,7 @@ expect(409, call("POST", "/api/v1/staff", a, {
 assert len(call("GET", "/api/v1/staff", a)[1]) == 5
 accountant = login("staff-3@example.invalid")
 expect(403, call("GET", "/api/v1/patients", accountant)[0], "accountant cannot view patient list")
+expect(403, call("GET", alerts_path, accountant)[0], "accountant cannot see medical alerts")
 expect(403, call("POST", "/api/v1/staff", accountant, {
     "name": "Unauthorized", "email": "bad@example.invalid",
     "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"], "role": "assistant",
