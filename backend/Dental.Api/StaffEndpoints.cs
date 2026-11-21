@@ -20,9 +20,9 @@ public static class StaffEndpoints
         {
             var tenant = Security.Clinic(principal);
             var staff = await db.Staff.AsNoTracking()
-                .Where(u => u.ClinicId == tenant && u.Active)
+                .Where(u => u.TenantId == tenant && u.Active)
                 .OrderBy(u => u.Name)
-                .Select(u => new { u.Id, u.Name, u.Role, u.ClinicId })
+                .Select(u => new { u.Id, u.Name, u.Role, ClinicId = u.TenantId })
                 .ToListAsync();
             return Results.Ok(staff);
         }).RequireAuthorization(policy => policy.RequireRole(Roles.Owner));
@@ -50,7 +50,7 @@ public static class StaffEndpoints
             await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
             var clinic = await db.Clinics.SingleOrDefaultAsync(c => c.Id == tenant);
             if (clinic == null) return Results.NotFound();
-            var activeCount = await db.Staff.CountAsync(u => u.ClinicId == tenant && u.Active);
+            var activeCount = await db.Staff.CountAsync(u => u.TenantId == tenant && u.Active);
             if (activeCount >= clinic.MaxUsers)
                 return Results.Conflict(new { error = "clinic_user_limit_reached", limit = clinic.MaxUsers });
             if (await db.Staff.AnyAsync(u => u.EmailNormalized == normalized))
@@ -79,7 +79,7 @@ public static class StaffEndpoints
             if(id==Security.Actor(principal))
                 return Results.Conflict(new{error="cannot_deactivate_own_account"});
             var user=await db.Staff.FirstOrDefaultAsync(
-                u=>u.ClinicId==clinic&&u.Id==id);
+                u=>u.TenantId==clinic&&u.Id==id);
             if(user==null)return Results.NotFound();
             if(!user.Active)return Results.NoContent();
             user.Active=false;
