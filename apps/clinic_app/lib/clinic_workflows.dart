@@ -17,6 +17,15 @@ class ClinicWorkflowDialogs {
   static Future<bool> appointment(
     BuildContext context, DentalApi api, List<Map<String, dynamic>> patients) async {
     if (patients.isEmpty) return false;
+    // Booking-safe resource names/IDs only; no clinical record leaves the clinic.
+    final resourceData = Map<String, dynamic>.from(
+        await api.call('GET', '/api/v1/scheduling/resources') as Map);
+    final dentists = (resourceData['dentists'] as List<dynamic>)
+        .map((item) => Map<String, dynamic>.from(item as Map)).toList();
+    final chairs = (resourceData['chairs'] as List<dynamic>)
+        .map((item) => Map<String, dynamic>.from(item as Map)).toList();
+    String dentistId = '';
+    String chairId = '';
     final reason = TextEditingController();
     String patient = patients.first['id'].toString();
     DateTime day = DateTime.now().add(const Duration(days: 1));
@@ -90,6 +99,42 @@ class ClinicWorkflowDialogs {
                         redraw(() => duration = value ?? 30),
                   ),
                   const SizedBox(height: 8),
+                  if (dentists.isNotEmpty) ...[
+                    DropdownButtonFormField<String>(
+                      initialValue: dentistId,
+                      decoration: const InputDecoration(labelText: 'الطبيب المسؤول'),
+                      items: [
+                        const DropdownMenuItem(value: '', child: Text('غير محدد (تجريبي)')),
+                        for (final row in dentists)
+                          DropdownMenuItem<String>(
+                            value: row['id'].toString(),
+                            child: Text(row['name'].toString(), overflow: TextOverflow.ellipsis),
+                          ),
+                      ],
+                      onChanged: sending ? null : (value) =>
+                          redraw(() => dentistId = value ?? ''),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  if (chairs.isNotEmpty) ...[
+                    DropdownButtonFormField<String>(
+                      initialValue: chairId,
+                      decoration: const InputDecoration(labelText: 'كرسي العلاج'),
+                      items: [
+                        const DropdownMenuItem(value: '', child: Text('غير محدد (تجريبي)')),
+                        for (final row in chairs)
+                          DropdownMenuItem<String>(
+                            value: row['id'].toString(),
+                            child: Text(row['name'].toString(), overflow: TextOverflow.ellipsis),
+                          ),
+                      ],
+                      onChanged: sending ? null : (value) =>
+                          redraw(() => chairId = value ?? ''),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  if (dentists.isEmpty || chairs.isEmpty)
+                    const Text('تنبيه: بعض موارد العيادة غير مهيأة. الحجوزات بدون موارد لا تحمي من جميع التعارضات.'),
                   TextField(controller: reason, maxLength: 500,
                       decoration: const InputDecoration(labelText: 'سبب الموعد')),
                   if (error != null)
@@ -113,6 +158,8 @@ class ClinicWorkflowDialogs {
                       'startsAt': start.toUtc().toIso8601String(),
                       'endsAt': start.add(Duration(minutes: duration)).toUtc().toIso8601String(),
                       'reason': reason.text.trim(),
+                      'dentistId': dentistId.isEmpty ? null : dentistId,
+                      'chairId': chairId.isEmpty ? null : chairId,
                     });
                     if (dialogContext.mounted) Navigator.pop(dialogContext, true);
                   } catch (_) {
