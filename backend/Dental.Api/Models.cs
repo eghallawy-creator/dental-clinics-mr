@@ -1,0 +1,105 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace Dental.Api;
+public static class Roles {
+    public const string Owner="owner", Dentist="dentist", Assistant="assistant", Reception="reception", Accountant="accountant";
+}
+public sealed class Clinic {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    public string Name {get;set;}="";
+    public int MaxUsers {get;set;}=5;
+    public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
+}
+public sealed class StaffUser {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    public Guid ClinicId {get;set;}
+    public string Name {get;set;}="";
+    public string EmailNormalized {get;set;}="";
+    public string PasswordHash {get;set;}="";
+    public string Role {get;set;}=Roles.Owner;
+    public bool Active {get;set;}=true;
+}
+public sealed class Patient {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    public Guid ClinicId {get;set;}
+    public Guid OperationId {get;set;}
+    public string Name {get;set;}="";
+    public string? Phone {get;set;}
+    public int Version {get;set;}=1;
+    public DateTimeOffset UpdatedAt {get;set;}=DateTimeOffset.UtcNow;
+}
+public sealed class Visit {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    public Guid ClinicId {get;set;}
+    public Guid PatientId {get;set;}
+    public Guid DentistId {get;set;}
+    public int? ToothFdi {get;set;}
+    public string ClinicalNote {get;set;}="";
+    public DateTimeOffset OccurredAt {get;set;}=DateTimeOffset.UtcNow;
+}
+public sealed class Appointment {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    public Guid ClinicId {get;set;}
+    public Guid PatientId {get;set;}
+    public DateTimeOffset StartsAt {get;set;}
+    public DateTimeOffset EndsAt {get;set;}
+    public string Reason {get;set;}="";
+}
+public sealed class Invoice {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    public Guid ClinicId {get;set;}
+    public Guid PatientId {get;set;}
+    public decimal TotalMru {get;set;}
+    public string Description {get;set;}="";
+}
+public sealed class Payment {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    public Guid ClinicId {get;set;}
+    public Guid InvoiceId {get;set;}
+    public Guid OperationId {get;set;}
+    public decimal AmountMru {get;set;}
+    public string Method {get;set;}="cash";
+}
+public sealed class AuditEvent {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    public Guid ClinicId {get;set;}
+    public Guid ActorId {get;set;}
+    public string Action {get;set;}="";
+    public string Subject {get;set;}="";
+    public Guid SubjectId {get;set;}
+    public DateTimeOffset Timestamp {get;set;}=DateTimeOffset.UtcNow;
+}
+public sealed class DentalDb(DbContextOptions<DentalDb> options):DbContext(options) {
+    public DbSet<Clinic> Clinics=>Set<Clinic>();
+    public DbSet<StaffUser> Staff=>Set<StaffUser>();
+    public DbSet<Patient> Patients=>Set<Patient>();
+    public DbSet<Visit> Visits=>Set<Visit>();
+    public DbSet<Appointment> Appointments=>Set<Appointment>();
+    public DbSet<Invoice> Invoices=>Set<Invoice>();
+    public DbSet<Payment> Payments=>Set<Payment>();
+    public DbSet<AuditEvent> Audit=>Set<AuditEvent>();
+    protected override void OnModelCreating(ModelBuilder b) {
+        b.Entity<Clinic>().HasKey(x=>x.Id);
+        b.Entity<StaffUser>().HasKey(x=>x.Id);
+        b.Entity<StaffUser>().HasIndex(x=>x.EmailNormalized).IsUnique();
+        b.Entity<StaffUser>().HasIndex(x=>new{x.ClinicId,x.Role});
+        b.Entity<Patient>().HasKey(x=>x.Id);
+        b.Entity<Patient>().HasIndex(x=>new{x.ClinicId,x.OperationId}).IsUnique();
+        b.Entity<Patient>().HasIndex(x=>new{x.ClinicId,x.UpdatedAt});
+        b.Entity<Patient>().Property(x=>x.Version).IsConcurrencyToken();
+        b.Entity<Visit>().HasKey(x=>x.Id);
+        b.Entity<Visit>().HasIndex(x=>new{x.ClinicId,x.PatientId});
+        b.Entity<Visit>().Property(x=>x.ClinicalNote).HasMaxLength(4000);
+        b.Entity<Appointment>().HasKey(x=>x.Id);
+        b.Entity<Appointment>().HasIndex(x=>new{x.ClinicId,x.StartsAt});
+        b.Entity<Invoice>().HasKey(x=>x.Id);
+        b.Entity<Invoice>().Property(x=>x.TotalMru).HasPrecision(18,2);
+        b.Entity<Invoice>().HasIndex(x=>new{x.ClinicId,x.PatientId});
+        b.Entity<Payment>().HasKey(x=>x.Id);
+        b.Entity<Payment>().Property(x=>x.AmountMru).HasPrecision(18,2);
+        b.Entity<Payment>().HasIndex(x=>new{x.ClinicId,x.OperationId}).IsUnique();
+        b.Entity<Payment>().HasIndex(x=>new{x.ClinicId,x.InvoiceId});
+        b.Entity<AuditEvent>().HasKey(x=>x.Id);
+        b.Entity<AuditEvent>().HasIndex(x=>new{x.ClinicId,x.Timestamp});
+    }
+}

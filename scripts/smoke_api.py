@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Black-box API smoke test with synthetic data only (no external packages)."""
+import json
+import os
+import uuid
+import urllib.error
+import urllib.request
+
+base = os.environ.get("DENTAL_TEST_BASE", "http://127.0.0.1:5000")
+
+def call(method, path, token=None, data=None):
+    headers = {"Accept": "application/json"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    raw = None
+    if data is not None:
+        raw = json.dumps(data).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    request = urllib.request.Request(base + path, data=raw, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            payload = response.read()
+            return response.status, json.loads(payload) if payload else None
+    except urllib.error.HTTPError as e:
+        payload = e.read()
+        return e.code, json.loads(payload) if payload else None
+
+def expect(code, actual, label):
+    assert code == actual, f"{label}: expected {code}, got {actual}"
+    print("PASS:", label)
+
+def login(email):
+    status, result = call("POST", "/api/v1/auth/login", data={
+        "email": email, "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"],
+    })
+    expect(200, status, "login " + email)
+    return result["accessToken"]
+
+expect(200, call("GET", "/health")[0], "health")
+expect(401, call("GET", "/api/v1/patients")[0], "anonymous patient list denied")
+expect(401, call("POST", "/api/v1/auth/login", data={
+    "email": "clinic-a@example.invalid", "password": "wrongpassword",
+})[0], "invalid password denied")
+
+a = login("clinic-a@example.invalid")
+b = login("clinic-b@example.invalid")
+assert call("GET", "/api/v1/me", a)[1]["clinicId"] != call("GET", "/api/v1/me", b)[1]["clinicId"]
+
+op_id = str(uuid.uuid4())
+data = {"operationId": op_id, "name": "Synthetic Patient A", "phone": "0000"}
+status, result = call("POST", "/api/v1/patients", a, data)
+expect(201, status, "create patient in clinic A")
+patient_a = result["id"]
+expect(200, call("POST", "/api/v1/patients", a, data)[0], "patient idempotent retry")
+expect(200, call("GET", "/api/v1/patients/" + patient_a, a)[0], "clinic A reads own patient")
+expect(404, call("GET", "/api/v1/patients/" + patient_a, b)[0], "clinic B cannot read patient A")
+expect(404, call("POST", "/api/v1/visits", b, {
+    "patientId": patient_a, "toothFdi": 36, "note": "Should not be accepted",
+})[0], "clinic B cannot create visit on patient A")
+expect(404, call("POST", "/api/v1/invoices", b, {
+    "patientId": patient_a, "description": "Forbidden", "totalMru": 100,
+})[0], "clinic B cannot invoice patient A")
+
+status, result = call("POST", "/api/v1/patients", b, {
+    "operationId": str(uuid.uuid4()), "name": "Synthetic Patient B", "phone": "",
+})
+expect(201, status, "create patient in clinic B")
+patient_b = result["id"]
+expect(404, call("GET", "/api/v1/patients/" + patient_b, a)[0], "clinic A cannot read patient B")
+assert len(call("GET", "/api/v1/patients", a)[1]) == 1
+assert len(call("GET", "/api/v1/patients", b)[1]) == 1
+
+expect(201, call("POST", "/api/v1/visits", a, {
+    "patientId": patient_a, "toothFdi": 36, "note": "Synthetic note",
+})[0], "new clinical visit")
+expect(200, call("GET", "/api/v1/patients/" + patient_a + "/visits", a)[0], "read own visits")
+expect(404, call("GET", "/api/v1/patients/" + patient_a + "/visits", b)[0], "cross-tenant visit isolation")
+
+expect(201, call("POST", "/api/v1/appointments", a, {
+    "patientId": patient_a, "startsAt": "2026-12-01T09:00:00Z",
+    "endsAt": "2026-12-01T09:30:00Z", "reason": "Synthetic appointment",
+})[0], "create appointment")
+expect(200, call("GET", "/api/v1/appointments", a)[0], "list appointments")
+expect(201, call("POST", "/api/v1/invoices", a, {
+    "patientId": patient_a, "totalMru": 200, "description": "Synthetic treatment",
+})[0], "create invoice")
+invoice = call("GET", "/api/v1/invoices", a)[1][0]["id"]
+payment = {
+    "invoiceId": invoice, "operationId": str(uuid.uuid4()),
+    "amountMru": 50, "method": "cash",
+}
+expect(201, call("POST", "/api/v1/payments", a, payment)[0], "create payment")
+expect(200, call("POST", "/api/v1/payments", a, payment)[0], "payment idempotent retry")
+expect(409, call("POST", "/api/v1/payments", a, {
+    "invoiceId": invoice, "operationId": str(uuid.uuid4()), "amountMru": 200, "method": "cash",
+})[0], "reject payment exceeding outstanding amount")
+expect(409, call("PUT", "/api/v1/patients/" + patient_a, a, {
+    "version": 999, "name": "Stale", "phone": "",
+})[0], "reject stale patient revision")
+
+# Staff provisioning: one owner + four staff accounts maximum per clinic.
+roles = ["dentist", "assistant", "reception", "accountant"]
+for index, role in enumerate(roles):
+    expect(201, call("POST", "/api/v1/staff", a, {
+        "name": "Synthetic User " + str(index),
+        "email": "staff-" + str(index) + "@example.invalid",
+        "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"],
+        "role": role,
+    })[0], "create permitted staff role " + role)
+expect(409, call("POST", "/api/v1/staff", a, {
+    "name": "Sixth Account",
+    "email": "sixth@example.invalid",
+    "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"],
+    "role": "assistant",
+})[0], "reject sixth active clinic account")
+assert len(call("GET", "/api/v1/staff", a)[1]) == 5
+accountant = login("staff-3@example.invalid")
+expect(403, call("GET", "/api/v1/patients", accountant)[0], "accountant cannot view patient list")
+expect(403, call("POST", "/api/v1/staff", accountant, {
+    "name": "Unauthorized", "email": "bad@example.invalid",
+    "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"], "role": "assistant",
+})[0], "non-owner cannot provision staff")
+expect(200, call("GET", "/api/v1/invoices", accountant)[0], "accountant may view clinic invoices")
+
+print("All synthetic API smoke tests passed.")

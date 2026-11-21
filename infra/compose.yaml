@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: dental_demo
+      POSTGRES_USER: dental_dev
+      POSTGRES_PASSWORD: ${DENTAL_DB_PASSWORD:?Set DENTAL_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - dental_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dental_dev -d dental_demo"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  dental_pgdata:
