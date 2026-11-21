@@ -168,7 +168,14 @@ app.MapPost("/api/v1/visits",async(CreateVisit input,ClaimsPrincipal user,Dental
 app.MapGet("/api/v1/appointments",async(ClaimsPrincipal user,DentalDb db)=>{
     var clinic=Security.Clinic(user);
     return Results.Ok(await db.Appointments.AsNoTracking().Where(a=>a.ClinicId==clinic)
-        .OrderBy(a=>a.StartsAt).Take(100).Select(a=>new{a.Id,a.PatientId,a.StartsAt,a.EndsAt,a.Reason,a.Status,a.Version}).ToListAsync());
+        .OrderBy(a=>a.StartsAt).Take(100).Select(a=>new{
+            a.Id,a.PatientId,a.StartsAt,a.EndsAt,a.Reason,a.Status,a.Version,
+            a.DentistId,a.ChairId,
+            DentistName=db.Staff.Where(s=>s.ClinicId==clinic&&s.Id==a.DentistId)
+                .Select(s=>s.Name).FirstOrDefault(),
+            ChairName=db.DentalChairs.Where(c=>c.ClinicId==clinic&&c.Id==a.ChairId)
+                .Select(c=>c.Name).FirstOrDefault()
+        }).ToListAsync());
 }).RequireAuthorization("booking");
 app.MapPost("/api/v1/appointments",async(CreateAppointment input,ClaimsPrincipal user,DentalDb db)=>{
     var clinic=Security.Clinic(user);
@@ -190,19 +197,41 @@ app.MapPost("/api/v1/appointments",async(CreateAppointment input,ClaimsPrincipal
             x=>x.ClinicId==clinic&&x.OperationId==input.OperationId);
         if(existing!=null){
             if(existing.PatientId!=input.PatientId || existing.StartsAt!=start ||
-                existing.EndsAt!=end || existing.Reason!=reason)
+                existing.EndsAt!=end || existing.Reason!=reason ||
+                existing.DentistId!=input.DentistId || existing.ChairId!=input.ChairId)
                 return Results.Conflict(new{error="operation_payload_mismatch"});
             await tx.CommitAsync();
             return Results.Ok(new{existing.Id,existing.Status,repeated=true});
         }
+        // Validate the resource belongs to the current clinic and is active;
+        // never trust staff/chair IDs supplied by a different clinic.
+        if (input.DentistId.HasValue && !await db.Staff.AsNoTracking().AnyAsync(s=>
+            s.ClinicId==clinic && s.Id==input.DentistId &&
+            s.Active && s.Role==Roles.Dentist))
+            return Results.BadRequest(new{error="invalid_dentist_resource"});
+        if (input.ChairId.HasValue && !await db.DentalChairs.AsNoTracking().AnyAsync(c=>
+            c.ClinicId==clinic && c.Id==input.ChairId && c.Active))
+            return Results.BadRequest(new{error="invalid_chair_resource"});
+
         var overlaps=await db.Appointments.AsNoTracking().AnyAsync(x=>
             x.ClinicId==clinic && x.PatientId==input.PatientId && x.Status=="scheduled" &&
             x.StartsAt<end && x.EndsAt>start);
         if(overlaps)
             return Results.Conflict(new{error="patient_appointment_overlap"});
+        // The same provider and dental chair cannot serve two patients in
+        // overlapping intervals, including concurrent requests from two clients.
+        if (input.DentistId.HasValue && await db.Appointments.AsNoTracking().AnyAsync(x=>
+            x.ClinicId==clinic && x.DentistId==input.DentistId &&
+            x.Status=="scheduled" && x.StartsAt<end && x.EndsAt>start))
+            return Results.Conflict(new{error="dentist_appointment_overlap"});
+        if (input.ChairId.HasValue && await db.Appointments.AsNoTracking().AnyAsync(x=>
+            x.ClinicId==clinic && x.ChairId==input.ChairId &&
+            x.Status=="scheduled" && x.StartsAt<end && x.EndsAt>start))
+            return Results.Conflict(new{error="chair_appointment_overlap"});
 
         var appointment=new Appointment{
             ClinicId=clinic,PatientId=input.PatientId,OperationId=input.OperationId,
+            DentistId=input.DentistId,ChairId=input.ChairId,
             StartsAt=start,EndsAt=end,Reason=reason,Status="scheduled"
         };
         db.Appointments.Add(appointment);
@@ -304,6 +333,7 @@ app.MapPost("/api/v1/payments",async(CreatePayment input,ClaimsPrincipal user,De
 }).RequireAuthorization("billing");
 
 app.MapStaffRoutes();
+app.MapSchedulingResources();
 app.MapClinicalModules();
 app.MapAuditEvents();
 app.MapMedicalAlerts();
@@ -313,7 +343,8 @@ public sealed record Login(string Email,string Password);
 public sealed record CreatePatient(Guid OperationId,string Name,string? Phone);
 public sealed record UpdatePatient(int Version,string Name,string? Phone);
 public sealed record CreateVisit(Guid PatientId,int? ToothFdi,string Note);
-public sealed record CreateAppointment(Guid OperationId,Guid PatientId,DateTimeOffset StartsAt,DateTimeOffset EndsAt,string? Reason);
+public sealed record CreateAppointment(Guid OperationId,Guid PatientId,DateTimeOffset StartsAt,
+    DateTimeOffset EndsAt,string? Reason,Guid? DentistId=null,Guid? ChairId=null);
 public sealed record CreateInvoice(Guid OperationId,Guid PatientId,decimal TotalMru,string? Description);
 public sealed record CreatePayment(Guid InvoiceId,Guid OperationId,decimal AmountMru,string Method);
 public partial class Program {}
