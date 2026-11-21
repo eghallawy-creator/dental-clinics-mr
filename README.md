@@ -16,8 +16,9 @@ Planned dental practice management platform for Mauritania: ~200 clinics, five s
 3. Run: docker compose --env-file .env -f infra/compose.yaml up -d
 4. Export all environment variables from .env into your shell (compose does NOT export them for dotnet).
 5. Run: dotnet run --project backend/Dental.Api -- --bootstrap-demo
-6. POST /api/v1/auth/login with the demo email and password. Include Authorization: Bearer <token> for protected endpoints.
-7. See docs/API.md for requests and permissions.
+6. For a synthetic platform operator, set DENTAL_PLATFORM_ADMIN_EMAIL and a unique 16+ character DENTAL_PLATFORM_ADMIN_PASSWORD, then run: dotnet run --project backend/Dental.Api -- --bootstrap-platform-admin
+7. Clinic staff use POST /api/v1/auth/login; the platform operator uses POST /api/v1/platform/auth/login. Include Authorization: Bearer <token> for protected endpoints.
+8. See docs/API.md and docs/KULVAR_PLATFORM_ADMIN_ADAPTATION.md for API routes and security boundaries.
 
 ## Limitations
 This is NOT a production EHR. Demo bootstrap and automatic schema creation are Development-only. Production EF migrations, all-user provisioning, five-account enforcement, MFA, device revocation, encrypted offline clinical storage, end-to-end sync, consent, robust accounting, real backup drills, data-retention rules and security review are NOT complete. Never put real patient identities or clinical files here. Inter-clinic sharing is intentionally disabled. No public deployment is configured.
@@ -82,3 +83,6 @@ All of these components remain research/development modules, NOT a clinical depl
 - Staff account deactivation takes effect on the next authenticated online request.
 - PowerSync Dart SDK integrated in apps/clinic_app/lib/powersync_lab.dart as local-only generated FAKE records. The production sync server is NOT connected.
 - See docs/ESSENTIAL_PRIORITIES.md for roadmap and release blockers.
+
+## Platform control plane — review branch
+A separate platform-admin role can list clinic metadata, inspect aggregate active-account counts, suspend/reactivate clinics with a reason, and review platform audit events. It cannot access patient, visit, diagnosis, radiograph or invoice records. The current Flutter prototype includes a separate platform-admin login mode and clinic-control screen. Provisioning is Development-only; the schema SQL is a draft and production migrations/security review remain required. See `docs/KULVAR_PLATFORM_ADMIN_ADAPTATION.md`.

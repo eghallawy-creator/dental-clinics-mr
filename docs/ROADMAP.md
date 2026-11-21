@@ -7,6 +7,8 @@
 - [x] Prototype UI for creating appointments, invoices and payments, plus FDI chart (synthetic/online only).
 - [x] Five active account limit and owner-only deactivation with online token recheck.
 - [x] Store the short-lived (30-minute) access token in OS-backed secure storage; revalidate it against /api/v1/me on app startup and clear it on logout/401.
+- [x] Platform-admin control-plane prototype: separate platform login, metadata-only clinic directory, clinic suspension/reactivation and platform audit.
+- [ ] Production platform-admin provisioning, MFA, recovery, key rotation and independent audit archive.
 - [ ] MFA, refresh-token rotation, secure onboarding, full device/session revocation and audit coverage.
 - [x] Executable Drift and PowerSync local-only synthetic SQLite labs (UNENCRYPTED).
 - [x] Experimental OS-backed device key store for a non-clinical test key only.

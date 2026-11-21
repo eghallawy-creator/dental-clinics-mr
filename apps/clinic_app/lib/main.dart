@@ -10,6 +10,7 @@ import 'medical_alerts_page.dart';
 import 'staff_management_page.dart';
 import 'lab_cases_page.dart';
 import 'synthetic_images_page.dart';
+import 'platform_admin_page.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -38,6 +39,7 @@ class _DentalAppState extends State<DentalApp> {
   String role = '';
   String? error;
   bool loading = false;
+  bool platformLogin = false;
   int selected = 0;
   List<Map<String, dynamic>> patients = [];
   List<Map<String, dynamic>> appointments = [];
@@ -86,7 +88,8 @@ class _DentalAppState extends State<DentalApp> {
     setState(() { loading = true; error = null; });
     try {
       final client = DentalApi(address.text.trim().replaceAll(RegExp(r'/$'), ''));
-      final result = await client.call('POST', '/api/v1/auth/login', {
+      final result = await client.call('POST', platformLogin
+          ? '/api/v1/platform/auth/login' : '/api/v1/auth/login', {
         'email': email.text.trim(), 'password': password.text,
       });
       final token = result['accessToken'] as String;
@@ -113,7 +116,7 @@ class _DentalAppState extends State<DentalApp> {
   }
 
   Future<void> refresh() async {
-    if (api == null) return;
+    if (api == null || role == 'platform_admin') return;
     try {
       final p = role == 'accountant'
           ? <Map<String, dynamic>>[]
@@ -142,6 +145,7 @@ class _DentalAppState extends State<DentalApp> {
       api = null;
       role = '';
       userName = '';
+      platformLogin = false;
       patients = [];
       appointments = [];
       invoices = [];
@@ -433,7 +437,15 @@ class _DentalAppState extends State<DentalApp> {
             TextField(controller: email, decoration: const InputDecoration(labelText: 'البريد الإلكتروني')),
             const SizedBox(height: 12),
             TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور')),
-            const SizedBox(height: 14),
+            const SizedBox(height: 8),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: platformLogin,
+              onChanged: loading ? null : (value) => setState(() { platformLogin = value; error = null; }),
+              title: const Text('الدخول كمدير المنصة'),
+              subtitle: const Text('إدارة العيادات فقط — دون الوصول إلى ملفات المرضى'),
+            ),
+            const SizedBox(height: 8),
             if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
             SizedBox(width: double.infinity, child: FilledButton.icon(
               onPressed: loading ? null : login,
@@ -596,6 +608,23 @@ class _DentalAppState extends State<DentalApp> {
   ]);
 
   Widget homePage() {
+    if (role == 'platform_admin') {
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('إدارة المنصة — مدير النظام'),
+          actions: [IconButton(onPressed: logout, tooltip: 'خروج', icon: const Icon(Icons.logout))],
+        ),
+        body: Column(children: [
+          Container(
+            color: const Color(0xFFFFF3DD),
+            padding: const EdgeInsets.all(10),
+            width: double.infinity,
+            child: const Text('صلاحية منصة منفصلة — تعرض بيانات العيادات التشغيلية فقط ولا تعرض أي بيانات طبية.', style: TextStyle(fontSize: 12)),
+          ),
+          Expanded(child: PlatformAdminPage(api: api!)),
+        ]),
+      );
+    }
     final clinical = role == 'owner' || role == 'dentist' || role == 'assistant';
     final names = ['الرئيسية', 'المرضى', 'المواعيد', 'الفواتير',
       if (clinical) 'المختبر'];

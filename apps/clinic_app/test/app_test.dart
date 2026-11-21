@@ -43,6 +43,7 @@ void main() {
     await tester.pump();
     expect(find.text('منصة عيادات الأسنان'), findsOneWidget);
     expect(find.text('تسجيل الدخول'), findsOneWidget);
+    expect(find.text('الدخول كمدير المنصة'), findsOneWidget);
     expect(find.byType(TextField), findsNWidgets(3));
     expect(find.textContaining('مرضى حقيقية'), findsOneWidget);
   });

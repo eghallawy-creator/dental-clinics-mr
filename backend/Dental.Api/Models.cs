@@ -9,12 +9,41 @@ using Microsoft.EntityFrameworkCore;
 namespace Dental.Api;
 public static class Roles {
     public const string Owner="owner", Dentist="dentist", Assistant="assistant", Reception="reception", Accountant="accountant";
+    public const string PlatformAdmin="platform_admin";
 }
+public static class ClinicStatuses {
+    public const string Active = "active";
+    public const string Suspended = "suspended";
+}
+
 public sealed class Clinic {
     public Guid Id {get;set;}=Guid.NewGuid();
     public string Name {get;set;}="";
     public int MaxUsers {get;set;}=5;
+    public string Status {get;set;}=ClinicStatuses.Active;
     public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
+    public DateTimeOffset? SuspendedAt {get;set;}
+    public string? SuspensionReason {get;set;}
+    public int Version {get;set;}=1;
+}
+
+public sealed class PlatformAdmin {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    public string DisplayName {get;set;}="Platform Administrator";
+    public string EmailNormalized {get;set;}="";
+    public string PasswordHash {get;set;}="";
+    public bool Active {get;set;}=true;
+    public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
+}
+
+/// <summary>Platform-level metadata audit. It deliberately contains no patient or clinical fields.</summary>
+public sealed class PlatformAuditEvent {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    public Guid ActorId {get;set;}
+    public Guid? ClinicId {get;set;}
+    public string Action {get;set;}="";
+    public string Reason {get;set;}="";
+    public DateTimeOffset Timestamp {get;set;}=DateTimeOffset.UtcNow;
 }
 public sealed class StaffUser {
     public Guid Id {get;set;}=Guid.NewGuid();
@@ -255,6 +284,8 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
     private static readonly ValueConverter<string, Guid> ClinicIdValueConverter = new(
         value => Guid.Parse(value), value => value.ToString("D"));
     public DbSet<Clinic> Clinics=>Set<Clinic>();
+    public DbSet<PlatformAdmin> PlatformAdmins=>Set<PlatformAdmin>();
+    public DbSet<PlatformAuditEvent> PlatformAuditEvents=>Set<PlatformAuditEvent>();
     public DbSet<StaffUser> Staff=>Set<StaffUser>();
     public DbSet<Patient> Patients=>Set<Patient>();
     public DbSet<Visit> Visits=>Set<Visit>();
@@ -272,6 +303,23 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         base.OnModelCreating(b);
         b.Entity<Clinic>().HasKey(x=>x.Id);
         b.Entity<Clinic>().IsNotMultiTenant();
+        b.Entity<Clinic>().Property(x=>x.Name).HasMaxLength(160).IsRequired();
+        b.Entity<Clinic>().Property(x=>x.Status).HasMaxLength(16).IsRequired();
+        b.Entity<Clinic>().Property(x=>x.SuspensionReason).HasMaxLength(300);
+        b.Entity<Clinic>().Property(x=>x.Version).IsConcurrencyToken();
+
+        b.Entity<PlatformAdmin>().HasKey(x=>x.Id);
+        b.Entity<PlatformAdmin>().IsNotMultiTenant();
+        b.Entity<PlatformAdmin>().Property(x=>x.DisplayName).HasMaxLength(160).IsRequired();
+        b.Entity<PlatformAdmin>().Property(x=>x.EmailNormalized).HasMaxLength(254).IsRequired();
+        b.Entity<PlatformAdmin>().Property(x=>x.PasswordHash).HasMaxLength(512).IsRequired();
+        b.Entity<PlatformAdmin>().HasIndex(x=>x.EmailNormalized).IsUnique();
+
+        b.Entity<PlatformAuditEvent>().HasKey(x=>x.Id);
+        b.Entity<PlatformAuditEvent>().IsNotMultiTenant();
+        b.Entity<PlatformAuditEvent>().Property(x=>x.Action).HasMaxLength(80).IsRequired();
+        b.Entity<PlatformAuditEvent>().Property(x=>x.Reason).HasMaxLength(300).IsRequired();
+        b.Entity<PlatformAuditEvent>().HasIndex(x=>new{x.Timestamp,x.Id});
 
         // Keep the established PostgreSQL column name (ClinicId) while Finbuckle
         // enforces its TenantId property and request-scoped global query filter.
