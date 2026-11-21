@@ -13,7 +13,7 @@ notices, pin versions, and run security and compatibility checks before upgrades
 | powersync-service.zip | Official PowerSync Service image pinned to 1.29.1 in the isolated lab | The supplied source reports service package version 1.29.1. Only the fake-events lab is enabled; no clinic tables or real user credentials are connected. The container port mapping follows the upstream image README. |
 | pgbackrest.zip | Backup/restore runbook and configuration template | Use pgBackRest for PostgreSQL physical backups and WAL. Not installed in the development Compose stack; no active production backup exists. |
 | restic.zip | File-backup runbook | Use Restic for approved file-store/export backup, not for a live PostgreSQL data directory. No repository or secret is configured. |
-| Finbuckle.MultiTenant | Finbuckle.MultiTenant.AspNetCore + EntityFrameworkCore 10.2.0 | Resolves only the signed JWT clinic_id claim, validates it against the Clinic directory, and adds EF Core global tenant filters to 13 clinic-owned entities. The existing ClinicId database column is preserved through a mapped TenantId property. CI and security review remain release gates. |
+| Finbuckle.MultiTenant | Finbuckle.MultiTenant.AspNetCore + EntityFrameworkCore 10.2.0 | Resolves only the signed JWT clinic_id claim, validates it against the Clinic directory, and adds EF Core global tenant filters to 13 clinic-owned entities. Finbuckle's string TenantId is converted to/from the existing PostgreSQL ClinicId UUID column, so no second tenant column is introduced. CI and security review remain release gates. |
 
 ## Deliberately deferred
 
