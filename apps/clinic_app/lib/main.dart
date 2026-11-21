@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'odontogram_page.dart';
+import 'medical_alerts_page.dart';
 import 'offline_demo_page.dart';
 
 void main() => runApp(const DentalApp());
@@ -155,6 +156,22 @@ class _DentalAppState extends State<DentalApp> {
               Text(patient['name'].toString(), style: Theme.of(context).textTheme.headlineSmall),
               Text('الهاتف: ' + (patient['phone']?.toString() ?? '')),
               const SizedBox(height: 8),
+              if (role == 'owner' || role == 'dentist' || role == 'assistant')
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.health_and_safety_outlined),
+                  label: const Text('الحساسية والأمراض والأدوية'),
+                  onPressed: () {
+                    Navigator.pop(context);
+                    Navigator.of(this.context).push(MaterialPageRoute(
+                      builder: (_) => MedicalAlertsPage(
+                        api: api!,
+                        patientId: patient['id'].toString(),
+                        patientName: patient['name'].toString(),
+                        canWrite: role == 'owner' || role == 'dentist',
+                      ),
+                    ));
+                  },
+                ),
               OutlinedButton.icon(
                 icon: const Icon(Icons.grid_view),
                 label: const Text('مخطط الأسنان وخطة العلاج'),
