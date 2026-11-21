@@ -32,6 +32,7 @@ builder.Services.AddAuthorization(o=>{
     o.AddPolicy("medical_write",p=>p.RequireRole(Roles.Owner,Roles.Dentist));
     o.AddPolicy("booking",p=>p.RequireRole(Roles.Owner,Roles.Dentist,Roles.Reception));
     o.AddPolicy("billing",p=>p.RequireRole(Roles.Owner,Roles.Accountant,Roles.Reception));
+    o.AddPolicy("staff_admin",p=>p.RequireRole(Roles.Owner));
 });
 builder.Services.AddRateLimiter(o=>{
     o.RejectionStatusCode=429;
@@ -98,7 +99,7 @@ app.MapGet("/api/v1/staff", async (ClaimsPrincipal user, DentalDb db) => {
     var clinic = Security.Clinic(user);
     return Results.Ok(await db.Staff.AsNoTracking().Where(x => x.ClinicId == clinic)
         .OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Role, x.Active }).ToListAsync());
-}).RequireAuthorization(new[] { Roles.Owner });
+}).RequireAuthorization("staff_admin");
 
 app.MapPost("/api/v1/staff", async (CreateStaff input, ClaimsPrincipal user,
     DentalDb db, IPasswordHasher<StaffUser> hasher) => {
@@ -122,7 +123,7 @@ app.MapPost("/api/v1/staff", async (CreateStaff input, ClaimsPrincipal user,
     db.Staff.Add(member); Security.Audit(db, user, "staff.created", "staff", member.Id);
     await db.SaveChangesAsync(); await tx.CommitAsync();
     return Results.Created("/api/v1/staff", new { member.Id, member.Name, member.Role });
-}).RequireAuthorization(new[] { Roles.Owner });
+}).RequireAuthorization("staff_admin");
 
 app.MapPost("/api/v1/staff/{id:guid}/deactivate", async (Guid id, ClaimsPrincipal user, DentalDb db) => {
     var clinic = Security.Clinic(user);
@@ -133,7 +134,7 @@ app.MapPost("/api/v1/staff/{id:guid}/deactivate", async (Guid id, ClaimsPrincipa
     Security.Audit(db, user, "staff.deactivated", "staff", member.Id);
     await db.SaveChangesAsync();
     return Results.NoContent();
-}).RequireAuthorization(new[] { Roles.Owner });
+}).RequireAuthorization("staff_admin");
 
 app.MapGet("/api/v1/patients",async(ClaimsPrincipal user,DentalDb db,string? search,DateTimeOffset? since)=>{
     var clinic=Security.Clinic(user);
