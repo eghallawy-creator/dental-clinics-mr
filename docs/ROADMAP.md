@@ -11,7 +11,9 @@
 - [x] Executable Drift and PowerSync local-only synthetic SQLite labs (UNENCRYPTED).
 - [ ] Encrypted offline-first clinical store and durable outbox. Secure token storage does NOT encrypt the SQLite clinical database.
 - [x] Prototype UUID retry guards for patients, appointments, invoices, payments, tooth findings.
-- [ ] Real remote sync service, strict clinic scopes, conflicts, consent and LAN bridge.
+- [x] Finbuckle signed-claim tenant resolution and EF global filters on clinic-owned entities (draft; CI/security review pending).
+- [ ] Audit all filter bypasses, raw SQL and cross-tenant foreign-key paths before production.
+- [ ] Real remote sync service, conflict resolution, consent and LAN bridge.
 - [x] Basic tenant-scoped FDI odontogram and treatment plans.
 - [x] Development-only synthetic PNG gallery with clinic-scoped reads, hash guard and audit (FAKE pattern only).
 - [ ] Real clinical images, DICOM attachments, secure object storage and stock management.
