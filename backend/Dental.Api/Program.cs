@@ -241,13 +241,10 @@ app.MapPost("/api/v1/appointments",async(CreateAppointment input,ClaimsPrincipal
         return Results.Created("/api/v1/appointments",new{
             appointment.Id,appointment.Status,appointment.Version,repeated=false});
     }
-    catch(Npgsql.PostgresException e) when(e.SqlState=="40001" || e.SqlState=="23505"){
-        // Retry with the SAME operation UUID: serializable transaction was
-        // aborted or duplicate operation raced. Never acknowledge a failed write.
-        return Results.Conflict(new{error="concurrent_booking_retry"});
-    }
-    catch(DbUpdateException e) when(e.InnerException is Npgsql.PostgresException pg &&
-        (pg.SqlState=="40001" || pg.SqlState=="23505")){
+    catch(Exception e) when(BookingConcurrency.IsRetryable(e)){
+        // EF Core's execution strategy can wrap 40001 in InvalidOperationException.
+        // A concurrent booking is a retryable 409, never an unexplained HTTP 500.
+        // Retry with the SAME operation UUID. No failed write is acknowledged.
         return Results.Conflict(new{error="concurrent_booking_retry"});
     }
 }).RequireAuthorization("booking");
