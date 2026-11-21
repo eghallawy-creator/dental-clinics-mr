@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Text.Json.Serialization;
 using Finbuckle.MultiTenant.EntityFrameworkCore;
 using Finbuckle.MultiTenant.EntityFrameworkCore.Extensions;
 using Microsoft.EntityFrameworkCore;
@@ -15,6 +16,7 @@ public sealed class Clinic {
 }
 public sealed class StaffUser {
     public Guid Id {get;set;}=Guid.NewGuid();
+    [JsonIgnore]
     public Guid TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId { get=>TenantId; set=>TenantId=value; }
@@ -26,6 +28,7 @@ public sealed class StaffUser {
 }
 public sealed class Patient {
     public Guid Id {get;set;}=Guid.NewGuid();
+    [JsonIgnore]
     public Guid TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId { get=>TenantId; set=>TenantId=value; }
@@ -37,6 +40,7 @@ public sealed class Patient {
 }
 public sealed class Visit {
     public Guid Id {get;set;}=Guid.NewGuid();
+    [JsonIgnore]
     public Guid TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId { get=>TenantId; set=>TenantId=value; }
@@ -49,6 +53,7 @@ public sealed class Visit {
 // Clinic-owned treatment chair. Staff may only book chairs belonging to their clinic.
 public sealed class DentalChair {
     public Guid Id {get;set;}=Guid.NewGuid();
+    [JsonIgnore]
     public Guid TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId { get=>TenantId; set=>TenantId=value; }
@@ -57,6 +62,7 @@ public sealed class DentalChair {
 }
 public sealed class Appointment {
     public Guid Id {get;set;}=Guid.NewGuid();
+    [JsonIgnore]
     public Guid TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId { get=>TenantId; set=>TenantId=value; }
@@ -73,6 +79,7 @@ public sealed class Appointment {
 }
 public sealed class Invoice {
     public Guid Id {get;set;}=Guid.NewGuid();
+    [JsonIgnore]
     public Guid TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId { get=>TenantId; set=>TenantId=value; }
@@ -83,6 +90,7 @@ public sealed class Invoice {
 }
 public sealed class Payment {
     public Guid Id {get;set;}=Guid.NewGuid();
+    [JsonIgnore]
     public Guid TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId { get=>TenantId; set=>TenantId=value; }
@@ -93,6 +101,7 @@ public sealed class Payment {
 }
 public sealed class AuditEvent {
     public Guid Id {get;set;}=Guid.NewGuid();
+    [JsonIgnore]
     public Guid TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId { get=>TenantId; set=>TenantId=value; }
@@ -105,6 +114,7 @@ public sealed class AuditEvent {
 
 public sealed class ToothFinding {
     public Guid Id {get;set;}=Guid.NewGuid();
+    [JsonIgnore]
     public Guid TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId { get=>TenantId; set=>TenantId=value; }
@@ -119,6 +129,7 @@ public sealed class ToothFinding {
 }
 public sealed class TreatmentPlanItem {
     public Guid Id {get;set;}=Guid.NewGuid();
+    [JsonIgnore]
     public Guid TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId { get=>TenantId; set=>TenantId=value; }
@@ -138,6 +149,7 @@ public sealed class TreatmentPlanItem {
 public sealed class MedicalAlert
 {
     public Guid Id {get;set;}=Guid.NewGuid();
+    [JsonIgnore]
     public Guid TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId { get=>TenantId; set=>TenantId=value; }
@@ -157,6 +169,7 @@ public sealed class MedicalAlert
 // Laboratory orders are clinic-owned, immutable at creation, and versioned for status changes.
 public sealed class LabCase {
     public Guid Id {get;set;}=Guid.NewGuid();
+    [JsonIgnore]
     public Guid TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId { get=>TenantId; set=>TenantId=value; }
@@ -182,6 +195,7 @@ public sealed class LabCase {
 // medical records/images must not be uploaded before an independent security review.
 public sealed class SyntheticPatientImage {
     public Guid Id {get;set;}=Guid.NewGuid();
+    [JsonIgnore]
     public Guid TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId { get=>TenantId; set=>TenantId=value; }
