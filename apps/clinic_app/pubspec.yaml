@@ -5,6 +5,7 @@ version: 0.1.0+1
 environment:
   sdk: ">=3.4.0 <4.0.0"
 dependencies:
+  powersync: ^2.6.2
   drift: ^2.35.4
   drift_flutter: ^0.3.1
   flutter:
