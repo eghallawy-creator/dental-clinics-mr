@@ -13,7 +13,7 @@ public sealed class SyntheticImageValidationTests
     public void AcceptsOnlySmallPngFixtureAndReturnsStableHash()
     {
         var payload = new CreateSyntheticImage(Guid.NewGuid(),
-            "image/png",TestPng,"SYNTHETIC TEST");
+            "image/png",TestPng,SyntheticImageEndpoints.DemoCaption);
         Assert.True(SyntheticImageEndpoints.TryPrepare(payload,out var bytes,out var hash));
         Assert.True(bytes.Length > 45);
         Assert.Equal(64,hash.Length);
@@ -25,17 +25,25 @@ public sealed class SyntheticImageValidationTests
     [Fact]
     public void RejectsInvalidUuidMimeBase64DimensionsAndSize()
     {
-        var good = new CreateSyntheticImage(Guid.NewGuid(),"image/png",TestPng,"DEMO");
+        var good = new CreateSyntheticImage(Guid.NewGuid(),"image/png",TestPng,
+            SyntheticImageEndpoints.DemoCaption);
         Assert.False(SyntheticImageEndpoints.TryPrepare(good with {OperationId=Guid.Empty},
             out _,out _));
         Assert.False(SyntheticImageEndpoints.TryPrepare(good with {MimeType="image/svg+xml"},
             out _,out _));
         Assert.False(SyntheticImageEndpoints.TryPrepare(good with {Base64Data="%%not-base64"},
             out _,out _));
+        Assert.False(SyntheticImageEndpoints.TryPrepare(good with {Caption="REAL PATIENT PHOTO"},
+            out _,out _));
         Assert.False(SyntheticImageEndpoints.TryPrepare(good with {Caption=new string('x',121)},
             out _,out _));
         var fake = Convert.FromBase64String(TestPng);
         fake[0]=0;
+        Assert.False(SyntheticImageEndpoints.TryPrepare(
+            good with {Base64Data=Convert.ToBase64String(fake)},out _,out _));
+        fake=Convert.FromBase64String(TestPng);
+        // Even a byte change that preserves PNG magic and dimensions must be rejected.
+        fake[40]^=1;
         Assert.False(SyntheticImageEndpoints.TryPrepare(
             good with {Base64Data=Convert.ToBase64String(fake)},out _,out _));
         fake=Convert.FromBase64String(TestPng);
