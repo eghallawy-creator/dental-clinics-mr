@@ -331,6 +331,7 @@ app.MapPost("/api/v1/payments",async(CreatePayment input,ClaimsPrincipal user,De
 
 app.MapStaffRoutes();
 app.MapSchedulingResources();
+app.MapLabCases();
 app.MapClinicalModules();
 app.MapAuditEvents();
 app.MapMedicalAlerts();
