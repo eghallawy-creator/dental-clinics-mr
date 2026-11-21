@@ -9,6 +9,8 @@
 - [x] Store the short-lived (30-minute) access token in OS-backed secure storage; revalidate it against /api/v1/me on app startup and clear it on logout/401.
 - [ ] MFA, refresh-token rotation, secure onboarding, full device/session revocation and audit coverage.
 - [x] Executable Drift and PowerSync local-only synthetic SQLite labs (UNENCRYPTED).
+- [x] Experimental OS-backed device key store for a non-clinical test key only.
+- [x] Local-only restic backup/check/restore drill using an auto-generated fake fixture.
 - [ ] Encrypted offline-first clinical store and durable outbox. Secure token storage does NOT encrypt the SQLite clinical database.
 - [x] Prototype UUID retry guards for patients, appointments, invoices, payments, tooth findings.
 - [x] Finbuckle signed-claim tenant resolution and EF global filters on clinic-owned entities (draft; CI/security review pending).

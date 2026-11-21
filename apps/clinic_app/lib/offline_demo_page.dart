@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'powersync_lab.dart';
 import 'offline_demo_db.dart';
+import 'synthetic_device_key_vault.dart';
 
 /// Visible from the login screen only; contains auto-generated FAKE records.
 class OfflineDemoPage extends StatefulWidget {
@@ -13,6 +14,9 @@ class OfflineDemoPage extends StatefulWidget {
 
 class _OfflineDemoPageState extends State<OfflineDemoPage> {
   final store = SyntheticDemoDb();
+  final demoKeyVault = SyntheticDeviceKeyVault(const PlatformDeviceSecretStore());
+  String secureKeyStatus = 'لم يتم اختبار مخزن مفاتيح الجهاز.';
+  bool secureKeyBusy = false;
   List<String> entries = [];
   List<String> syncLabEvents = [];
   PowerSyncSyntheticLab? syncLab;
@@ -95,6 +99,40 @@ class _OfflineDemoPageState extends State<OfflineDemoPage> {
     }
   }
 
+  Future<void> createDemoSecureKey() async {
+    if (secureKeyBusy) return;
+    setState(() => secureKeyBusy = true);
+    try {
+      await demoKeyVault.createIfMissing();
+      final present = await demoKeyVault.hasValidKey();
+      if (mounted) setState(() => secureKeyStatus = present
+          ? 'تم حفظ مفتاح اختباري في مخزن الجهاز الآمن. لا يُستخدم لتشفير سجلات المرضى.'
+          : 'فشل التحقق من المفتاح الاختباري.');
+    } catch (_) {
+      if (mounted) setState(() => secureKeyStatus =
+          'مخزن المفاتيح غير متاح أو غير آمن على هذا الجهاز. لن نستخدم تخزينًا غير مشفر بديلًا.');
+    } finally {
+      if (mounted) setState(() => secureKeyBusy = false);
+    }
+  }
+
+  Future<void> clearDemoSecureKey() async {
+    if (secureKeyBusy) return;
+    setState(() => secureKeyBusy = true);
+    try {
+      await demoKeyVault.clearDemoKey();
+      final remains = await demoKeyVault.hasValidKey();
+      if (mounted) setState(() => secureKeyStatus = remains
+          ? 'تعذر حذف مفتاح الاختبار.'
+          : 'تم حذف مفتاح الاختبار فقط؛ لا توجد بيانات مرضى مرتبطة به.');
+    } catch (_) {
+      if (mounted) setState(() => secureKeyStatus =
+          'تعذر مسح مفتاح الاختبار. لم يتم حذف أي سجلات.');
+    } finally {
+      if (mounted) setState(() => secureKeyBusy = false);
+    }
+  }
+
   @override
   void dispose() {
     store.close();
@@ -141,6 +179,26 @@ class _OfflineDemoPageState extends State<OfflineDemoPage> {
         for (final item in syncLabEvents.take(10))
           ListTile(leading: const Icon(Icons.storage_outlined), title: Text(item)),
 
+        const SizedBox(height: 20),
+        const Divider(),
+        const Text('تجربة حماية مفتاح الجهاز — بدون معلومات طبية',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        const Text('يختبر هذا القسم flutter_secure_storage فقط. '
+          'مفتاح الاختبار لا يُستخدم حاليًا لتشفير Drift أو PowerSync، '
+          'ولا يُحفظ أي ملف مريض أو كلمة مرور.'),
+        const SizedBox(height: 8),
+        FilledButton.icon(
+          onPressed: secureKeyBusy ? null : createDemoSecureKey,
+          icon: const Icon(Icons.key_outlined),
+          label: const Text('إنشاء أو التحقق من مفتاح اختباري محمي'),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: secureKeyBusy ? null : clearDemoSecureKey,
+          icon: const Icon(Icons.delete_outline),
+          label: const Text('حذف مفتاح الاختبار'),
+        ),
+        Text(secureKeyStatus),
       ]),
     ),
   );
