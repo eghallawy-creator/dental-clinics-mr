@@ -19,6 +19,7 @@ var config=builder.Configuration;
 var connection=config.GetConnectionString("Default")??throw new InvalidOperationException("Set ConnectionStrings__Default");
 var secret=config["DENTAL_JWT_SECRET"]??throw new InvalidOperationException("Set DENTAL_JWT_SECRET");
 if(Encoding.UTF8.GetByteCount(secret)<32)throw new InvalidOperationException("JWT key too short");
+RlsTenantContext.ValidateKey(config);
 var migratorConnection=config.GetConnectionString("Migrator");
 var bootstrapDbOptions=string.IsNullOrWhiteSpace(migratorConnection)
     ? null
@@ -93,8 +94,14 @@ if(args.Contains("--bootstrap-demo")){
     if(await LoginLookup.FindStaffAsync(db,email) is null){
         var clinic=new Clinic{Name="DEMO CLINIC"};
         await using (var clinicTx=await db.Database.BeginTransactionAsync()){
+            var platformTenant = Guid.Parse(Security.PlatformTenantId);
+            var platformSignature = RlsTenantContext.CreateSignature(platformTenant, Roles.PlatformAdmin, config);
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT set_config('app.clinic_id', {platformTenant.ToString("D")}, true)");
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"SELECT set_config('app.actor_role', {Roles.PlatformAdmin}, true)");
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT set_config('app.clinic_signature', {platformSignature}, true)");
             db.Clinics.Add(clinic);
             await db.SaveChangesAsync();
             await clinicTx.CommitAsync();
@@ -105,10 +112,13 @@ if(args.Contains("--bootstrap-demo")){
         };
         await using var clinicDb=MultiTenantDbContext.Create<DentalDb,TenantInfo>(clinicTenant,options);
         await using var staffTx=await clinicDb.Database.BeginTransactionAsync();
+        var ownerSignature = RlsTenantContext.CreateSignature(clinic.Id, Roles.Owner, config);
         await clinicDb.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT set_config('app.clinic_id', {clinic.Id.ToString("D")}, true)");
         await clinicDb.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT set_config('app.actor_role', {Roles.Owner}, true)");
+        await clinicDb.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT set_config('app.clinic_signature', {ownerSignature}, true)");
         var user=new StaffUser {
             ClinicId=clinic.Id,Name="Demo Owner",EmailNormalized=email,Role=Roles.Owner
         };
@@ -135,8 +145,14 @@ if(args.Contains("--bootstrap-platform-admin")){
 
     await using var db=MultiTenantDbContext.Create<DentalDb,TenantInfo>(systemTenant,options);
     await using var tx=await db.Database.BeginTransactionAsync();
+    var platformTenant = Guid.Parse(Security.PlatformTenantId);
+    var platformSignature = RlsTenantContext.CreateSignature(platformTenant, Roles.PlatformAdmin, config);
+    await db.Database.ExecuteSqlInterpolatedAsync(
+        $"SELECT set_config('app.clinic_id', {platformTenant.ToString("D")}, true)");
     await db.Database.ExecuteSqlInterpolatedAsync(
         $"SELECT set_config('app.actor_role', {Roles.PlatformAdmin}, true)");
+    await db.Database.ExecuteSqlInterpolatedAsync(
+        $"SELECT set_config('app.clinic_signature', {platformSignature}, true)");
     if(await db.PlatformAdmins.AnyAsync(a=>a.EmailNormalized==email))
         throw new InvalidOperationException(
             "Platform administrator already exists; bootstrap never resets an existing password");

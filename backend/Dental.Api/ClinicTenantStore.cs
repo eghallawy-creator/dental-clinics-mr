@@ -8,7 +8,7 @@ namespace Dental.Api;
 /// Read-only Finbuckle 10.x store backed by the existing Clinic directory.
 /// The identifier is a canonical GUID string from the signed JWT claim.
 /// </summary>
-public sealed class ClinicTenantStore(DbContextOptions<DentalDb> options)
+public sealed class ClinicTenantStore(DbContextOptions<DentalDb> options, IConfiguration config)
     : IMultiTenantStore<TenantInfo>
 {
     private static readonly TenantInfo DirectoryTenant = new()
@@ -46,8 +46,14 @@ public sealed class ClinicTenantStore(DbContextOptions<DentalDb> options)
 
         await using var db = OpenDirectoryContext();
         await using var transaction = await db.Database.BeginTransactionAsync();
+        const string resolverRole = "tenant_resolver";
+        var signature = RlsTenantContext.CreateSignature(clinicId, resolverRole, config);
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT set_config('app.clinic_id', {clinicId.ToString("D")}, true)");
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT set_config('app.actor_role', {resolverRole}, true)");
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT set_config('app.clinic_signature', {signature}, true)");
         var clinic = await db.Clinics.AsNoTracking()
             .Where(x => x.Id == clinicId)
             .Select(x => new { x.Id, x.Name })

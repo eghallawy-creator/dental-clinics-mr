@@ -70,6 +70,11 @@ public sealed class ClinicRlsTransactionFilter : IEndpointFilter
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"SELECT set_config('app.actor_role', {role}, true)",
                 cancellationToken);
+            var signature = RlsTenantContext.CreateSignature(clinicId, role,
+                http.RequestServices.GetRequiredService<IConfiguration>());
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT set_config('app.clinic_signature', {signature}, true)",
+                cancellationToken);
 
             if (isPlatformAdmin)
             {
