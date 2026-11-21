@@ -217,7 +217,7 @@ class _PlatformAdminPageState extends State<PlatformAdminPage> {
             width: 420,
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               DropdownButtonFormField<String>(
-                value: selectedPlan,
+                initialValue: selectedPlan,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'الباقة النشطة'),
                 items: plans.where((plan) => plan['active'] == true).map((plan) =>
@@ -231,7 +231,7 @@ class _PlatformAdminPageState extends State<PlatformAdminPage> {
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
-                value: selectedStatus,
+                initialValue: selectedStatus,
                 decoration: const InputDecoration(labelText: 'نوع الاشتراك'),
                 items: const [
                   DropdownMenuItem(value: 'active', child: Text('نشط')),
