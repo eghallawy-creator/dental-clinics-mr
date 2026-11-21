@@ -65,7 +65,7 @@ app.Use(async (context, next) => {
         var role = context.User.FindFirst(ClaimTypes.Role)?.Value;
         var db = context.RequestServices.GetRequiredService<DentalDb>();
         var active = await db.Staff.AsNoTracking().AnyAsync(u =>
-            u.Id == staffId && u.TenantId == clinic.ToString("D")Id.ToString("D") && u.Active && u.Role == role);
+            u.Id == staffId && u.TenantId==clinicId.ToString("D") && u.Active && u.Role == role);
         if (!active) {
             context.Response.StatusCode = StatusCodes.Status401Unauthorized;
             return;
