@@ -255,6 +255,7 @@ app.MapPost("/api/v1/payments",async(CreatePayment input,ClaimsPrincipal user,De
 
 app.MapStaffRoutes();
 app.MapClinicalModules();
+app.MapMedicalAlerts();
 app.MapFhirPreview();
 app.Run();
 public sealed record Login(string Email,string Password);

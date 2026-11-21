@@ -99,6 +99,24 @@ public sealed class TreatmentPlanItem {
     public DateTimeOffset UpdatedAt {get;set;}=DateTimeOffset.UtcNow;
 }
 
+// One clinic's clinical alert. Never shared across tenants automatically.
+public sealed class MedicalAlert
+{
+    public Guid Id {get;set;}=Guid.NewGuid();
+    public Guid ClinicId {get;set;}
+    public Guid PatientId {get;set;}
+    public Guid AuthorId {get;set;}
+    public Guid OperationId {get;set;}
+    public string Category {get;set;}="allergy";
+    public string Name {get;set;}="";
+    public string? Details {get;set;}
+    public string Severity {get;set;}="unknown";
+    public string Status {get;set;}="active";
+    public int Version {get;set;}=1;
+    public DateTimeOffset RecordedAt {get;set;}=DateTimeOffset.UtcNow;
+    public DateTimeOffset? ResolvedAt {get;set;}
+}
+
 public sealed class DentalDb(DbContextOptions<DentalDb> options):DbContext(options) {
     public DbSet<Clinic> Clinics=>Set<Clinic>();
     public DbSet<StaffUser> Staff=>Set<StaffUser>();
@@ -108,6 +126,7 @@ public sealed class DentalDb(DbContextOptions<DentalDb> options):DbContext(optio
     public DbSet<Invoice> Invoices=>Set<Invoice>();
     public DbSet<Payment> Payments=>Set<Payment>();
     public DbSet<AuditEvent> Audit=>Set<AuditEvent>();
+    public DbSet<MedicalAlert> MedicalAlerts=>Set<MedicalAlert>();
     public DbSet<ToothFinding> ToothFindings=>Set<ToothFinding>();
     public DbSet<TreatmentPlanItem> TreatmentPlanItems=>Set<TreatmentPlanItem>();
     protected override void OnModelCreating(ModelBuilder b) {
@@ -133,6 +152,15 @@ public sealed class DentalDb(DbContextOptions<DentalDb> options):DbContext(optio
         b.Entity<Payment>().Property(x=>x.AmountMru).HasPrecision(18,2);
         b.Entity<Payment>().HasIndex(x=>new{x.ClinicId,x.OperationId}).IsUnique();
         b.Entity<Payment>().HasIndex(x=>new{x.ClinicId,x.InvoiceId});
+        b.Entity<MedicalAlert>().HasKey(x=>x.Id);
+        b.Entity<MedicalAlert>().HasIndex(x=>new{x.ClinicId,x.PatientId,x.Status});
+        b.Entity<MedicalAlert>().HasIndex(x=>new{x.ClinicId,x.OperationId}).IsUnique();
+        b.Entity<MedicalAlert>().Property(x=>x.Category).HasMaxLength(32).IsRequired();
+        b.Entity<MedicalAlert>().Property(x=>x.Name).HasMaxLength(200).IsRequired();
+        b.Entity<MedicalAlert>().Property(x=>x.Details).HasMaxLength(1200);
+        b.Entity<MedicalAlert>().Property(x=>x.Severity).HasMaxLength(16).IsRequired();
+        b.Entity<MedicalAlert>().Property(x=>x.Status).HasMaxLength(16).IsRequired();
+        b.Entity<MedicalAlert>().Property(x=>x.Version).IsConcurrencyToken();
         b.Entity<ToothFinding>().HasKey(x=>x.Id);
         b.Entity<ToothFinding>().HasIndex(x=>new{x.ClinicId,x.OperationId}).IsUnique();
         b.Entity<ToothFinding>().HasIndex(x=>new{x.ClinicId,x.PatientId,x.ToothFdi,x.RecordedAt});
