@@ -64,6 +64,7 @@ if(args.Contains("--bootstrap-demo")){
         user.PasswordHash=hasher.HashPassword(user,pw);
         db.Clinics.Add(clinic);db.Staff.Add(user);await db.SaveChangesAsync();
     }
+    return; // bootstrap-only mode: exit instead of keeping the web server alive
 }
 app.MapGet("/health",()=>Results.Ok(new{status="ok",release="prototype"}));
 app.MapPost("/api/v1/auth/login",async(Login input,DentalDb db,IPasswordHasher<StaffUser> hasher,IConfiguration cfg)=>{
