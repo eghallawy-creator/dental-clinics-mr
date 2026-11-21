@@ -17,3 +17,8 @@ dev_dependencies:
     sdk: flutter
 flutter:
   uses-material-design: true
+# Native encrypted SQLite variant used by PowerSync synthetic-only tests.
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlite3mc
