@@ -11,6 +11,7 @@ class DentalApp extends StatefulWidget {
 }
 
 class _DentalAppState extends State<DentalApp> {
+  final messenger = GlobalKey<ScaffoldMessengerState>();
   final address = TextEditingController(text: const String.fromEnvironment(
     'API_BASE_URL', defaultValue: 'http://127.0.0.1:5000',
   ));
@@ -77,7 +78,7 @@ class _DentalAppState extends State<DentalApp> {
   }
 
   void message(String text) {
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    if (mounted) messenger.currentState?.showSnackBar(SnackBar(content: Text(text)));
   }
 
   void logout() {
@@ -177,7 +178,7 @@ class _DentalAppState extends State<DentalApp> {
                     )),
             ],
           ))),
-        )),
+        ),
       );
     } catch (exception) {
       message('تعذر قراءة الملف: ' + exception.toString());
@@ -386,6 +387,7 @@ class _DentalAppState extends State<DentalApp> {
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
     title: 'منصة عيادات الأسنان',
+    scaffoldMessengerKey: messenger,
     theme: ThemeData(
       useMaterial3: true,
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF087C78)),
