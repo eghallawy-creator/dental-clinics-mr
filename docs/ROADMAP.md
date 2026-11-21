@@ -8,6 +8,8 @@
 - [x] Five active account limit and owner-only deactivation with online token recheck.
 - [ ] MFA, secure onboarding, full device/session revocation and audit coverage.
 - [x] Executable Drift and PowerSync local-only synthetic SQLite labs (UNENCRYPTED).
+- [x] Experimental OS-backed device key store for a non-clinical test key only (flutter_secure_storage).
+- [x] Local-only restic backup/check/restore drill using an auto-generated fake fixture.
 - [ ] Encrypted offline-first clinical store and durable outbox.
 - [x] Prototype UUID retry guards for patients, appointments, invoices, payments, tooth findings.
 - [ ] Real remote sync service, strict clinic scopes, conflicts, consent and LAN bridge.
