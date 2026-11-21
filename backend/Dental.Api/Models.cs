@@ -19,7 +19,7 @@ public sealed class Clinic {
 public sealed class StaffUser {
     public Guid Id {get;set;}=Guid.NewGuid();
     [JsonIgnore]
-    public string TenantId {get;set;}="";
+    public string? TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId {
         get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
@@ -34,7 +34,7 @@ public sealed class StaffUser {
 public sealed class Patient {
     public Guid Id {get;set;}=Guid.NewGuid();
     [JsonIgnore]
-    public string TenantId {get;set;}="";
+    public string? TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId {
         get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
@@ -49,7 +49,7 @@ public sealed class Patient {
 public sealed class Visit {
     public Guid Id {get;set;}=Guid.NewGuid();
     [JsonIgnore]
-    public string TenantId {get;set;}="";
+    public string? TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId {
         get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
@@ -65,7 +65,7 @@ public sealed class Visit {
 public sealed class DentalChair {
     public Guid Id {get;set;}=Guid.NewGuid();
     [JsonIgnore]
-    public string TenantId {get;set;}="";
+    public string? TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId {
         get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
@@ -77,7 +77,7 @@ public sealed class DentalChair {
 public sealed class Appointment {
     public Guid Id {get;set;}=Guid.NewGuid();
     [JsonIgnore]
-    public string TenantId {get;set;}="";
+    public string? TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId {
         get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
@@ -97,7 +97,7 @@ public sealed class Appointment {
 public sealed class Invoice {
     public Guid Id {get;set;}=Guid.NewGuid();
     [JsonIgnore]
-    public string TenantId {get;set;}="";
+    public string? TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId {
         get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
@@ -111,7 +111,7 @@ public sealed class Invoice {
 public sealed class Payment {
     public Guid Id {get;set;}=Guid.NewGuid();
     [JsonIgnore]
-    public string TenantId {get;set;}="";
+    public string? TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId {
         get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
@@ -125,7 +125,7 @@ public sealed class Payment {
 public sealed class AuditEvent {
     public Guid Id {get;set;}=Guid.NewGuid();
     [JsonIgnore]
-    public string TenantId {get;set;}="";
+    public string? TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId {
         get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
@@ -141,7 +141,7 @@ public sealed class AuditEvent {
 public sealed class ToothFinding {
     public Guid Id {get;set;}=Guid.NewGuid();
     [JsonIgnore]
-    public string TenantId {get;set;}="";
+    public string? TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId {
         get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
@@ -159,7 +159,7 @@ public sealed class ToothFinding {
 public sealed class TreatmentPlanItem {
     public Guid Id {get;set;}=Guid.NewGuid();
     [JsonIgnore]
-    public string TenantId {get;set;}="";
+    public string? TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId {
         get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
@@ -182,7 +182,7 @@ public sealed class MedicalAlert
 {
     public Guid Id {get;set;}=Guid.NewGuid();
     [JsonIgnore]
-    public string TenantId {get;set;}="";
+    public string? TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId {
         get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
@@ -205,7 +205,7 @@ public sealed class MedicalAlert
 public sealed class LabCase {
     public Guid Id {get;set;}=Guid.NewGuid();
     [JsonIgnore]
-    public string TenantId {get;set;}="";
+    public string? TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId {
         get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
@@ -234,7 +234,7 @@ public sealed class LabCase {
 public sealed class SyntheticPatientImage {
     public Guid Id {get;set;}=Guid.NewGuid();
     [JsonIgnore]
-    public string TenantId {get;set;}="";
+    public string? TenantId {get;set;}
     [NotMapped]
     public Guid ClinicId {
         get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
