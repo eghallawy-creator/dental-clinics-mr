@@ -16,6 +16,7 @@ class DentalApp extends StatefulWidget {
 
 class _DentalAppState extends State<DentalApp> {
   final messenger = GlobalKey<ScaffoldMessengerState>();
+  final appNavigator = GlobalKey<NavigatorState>();
   final address = TextEditingController(text: const String.fromEnvironment(
     'API_BASE_URL', defaultValue: 'http://127.0.0.1:5000',
   ));
@@ -47,6 +48,7 @@ class _DentalAppState extends State<DentalApp> {
         'email': email.text.trim(), 'password': password.text,
       });
       client.accessToken = result['accessToken'] as String;
+      client.onUnauthorized = () { if (mounted) logout(); };
       final me = await client.call('GET', '/api/v1/me');
       if (!mounted) return;
       setState(() {
@@ -86,6 +88,8 @@ class _DentalAppState extends State<DentalApp> {
   }
 
   void logout() {
+    if (!mounted) return;
+    appNavigator.currentState?.popUntil((route) => route.isFirst);
     setState(() {
       api = null;
       role = '';
@@ -440,6 +444,7 @@ class _DentalAppState extends State<DentalApp> {
     debugShowCheckedModeBanner: false,
     title: 'منصة عيادات الأسنان',
     scaffoldMessengerKey: messenger,
+    navigatorKey: appNavigator,
     theme: ThemeData(
       useMaterial3: true,
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF087C78)),

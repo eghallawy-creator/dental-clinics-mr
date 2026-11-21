@@ -5,6 +5,7 @@ import 'dart:math';
 class DentalApi {
   final String baseUrl;
   String? accessToken;
+  void Function()? onUnauthorized;
   DentalApi(this.baseUrl);
 
   Future<dynamic> call(String method, String path, [Map<String, dynamic>? input]) async {
@@ -20,6 +21,10 @@ class DentalApi {
       }
       final response = await request.close().timeout(const Duration(seconds: 15));
       final raw = await utf8.decoder.bind(response).join();
+      if (response.statusCode == 401 && accessToken != null) {
+        accessToken = null;
+        onUnauthorized?.call();
+      }
       if (response.statusCode >= 400) {
         throw Exception('HTTP ' + response.statusCode.toString() + ': ' + raw);
       }
