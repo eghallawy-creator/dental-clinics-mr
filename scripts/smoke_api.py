@@ -179,6 +179,61 @@ expect(404, call("PUT", "/api/v1/treatment-plan/" + plan_id + "/status", b, {
     "status": "completed", "version": 2
 })[0], "cross-clinic treatment update denied")
 
+
+# OpenDentist-informed laboratory workflow: original .NET implementation.
+lab_path = "/api/v1/patients/" + patient_a + "/lab-cases"
+lab_order = {
+    "operationId": str(uuid.uuid4()),
+    "labName": "FAKE DENTAL LAB",
+    "caseType": "Synthetic crown",
+    "toothFdi": 36,
+    "shade": "A2",
+    "feeMru": 320,
+    "dueAt": None,
+    "note": "SYNTHETIC ONLY",
+}
+status, lab = call("POST", lab_path, a, lab_order)
+expect(201, status, "clinic A creates synthetic laboratory order")
+lab_id = lab["id"]
+expect(200, call("POST", lab_path, a, lab_order)[0],
+       "laboratory retry with same operation ID is idempotent")
+expect(409, call("POST", lab_path, a, dict(lab_order, shade="A3"))[0],
+       "laboratory retry with changed payload rejected")
+expect(400, call("POST", lab_path, a, dict(lab_order,
+       operationId=str(uuid.uuid4()), toothFdi=99))[0],
+       "invalid laboratory FDI number rejected")
+expect(404, call("POST", lab_path, b, dict(lab_order,
+       operationId=str(uuid.uuid4())))[0],
+       "other clinic cannot create laboratory order for clinic A patient")
+expect(404, call("GET", lab_path, b)[0],
+       "other clinic cannot list patient laboratory history")
+expect(200, call("GET", lab_path, a)[0],
+       "clinic A can read its patient laboratory history")
+code, case_list = call("GET", "/api/v1/lab-cases", a)
+expect(200, code, "clinic A lists its laboratory orders")
+assert any(row["id"] == lab_id for row in case_list)
+code, other_cases = call("GET", "/api/v1/lab-cases", b)
+expect(200, code, "clinic B lists only its laboratory orders")
+assert all(row["id"] != lab_id for row in other_cases)
+expect(400, call("GET", "/api/v1/lab-cases?status=invalid", a)[0],
+       "invalid laboratory status filter rejected")
+status_path = "/api/v1/lab-cases/" + lab_id + "/status"
+expect(404, call("PUT", status_path, b, {"status": "received", "version": 1})[0],
+       "other clinic cannot change laboratory status")
+expect(409, call("PUT", status_path, a, {"status": "seated", "version": 1})[0],
+       "laboratory case cannot skip receiving")
+expect(200, call("PUT", status_path, a, {"status": "in_lab", "version": 1})[0],
+       "laboratory case moves to in_lab")
+expect(409, call("PUT", status_path, a, {"status": "received", "version": 1})[0],
+       "stale laboratory version rejected")
+expect(200, call("PUT", status_path, a, {"status": "received", "version": 2})[0],
+       "laboratory case received")
+expect(200, call("PUT", status_path, a, {"status": "seated", "version": 3})[0],
+       "laboratory case seated")
+expect(409, call("PUT", status_path, a, {"status": "cancelled", "version": 4})[0],
+       "completed laboratory case cannot be cancelled")
+
+
 appt = {
     "operationId": str(uuid.uuid4()),
     "patientId": patient_a, "startsAt": "2026-12-01T09:00:00Z",

@@ -45,6 +45,19 @@ See `docs/API.md`, `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, and `docs/ROADMAP
 
 This branch is proposed as a draft PR for review; it is not a public launch. No merge to `main` or clinical deployment until explicit owner approval and security/legal sign-off.
 
+## OpenDentist-inspired lab workflow and PowerSync service sandbox (review only)
+
+A new **synthetic-only** laboratory tracking module (Arabic Flutter + tenant-scoped .NET API)
+is available on the stacked review branch, with lab-case validation, workflow states,
+and cross-clinic/idempotency smoke checks. The user-provided OpenDentist MIT source
+was reviewed for functionality; its Cloudflare/D1 server was **not copied**.
+
+An optional PowerSync Service sandbox is in `infra/powersync-lab/`, with an
+isolated FAKE PostgreSQL database, MongoDB and loopback-only endpoint.
+**The real Flutter app is not remotely synchronized**. See
+`docs/OPENDENTIST_POWERSYNC_INTEGRATION.md` for licensing, exact APIs and
+remaining medical privacy restrictions. No clinical use or deployment is approved.
+
 ## Real OSS integrations / إضافات برمجية فعلية
 
 **Added on stacked draft PR #13 (feature branch only, not main):**

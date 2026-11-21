@@ -1,0 +1,56 @@
+# Opt-in synthetic-data-only sandbox. NEVER reuse the clinical PostgreSQL database.
+# docker compose --env-file infra/powersync-lab/.env -f infra/powersync-lab/compose.yaml --profile powersync-lab up -d
+services:
+  postgres-synthetic:
+    image: postgres:17
+    profiles: [powersync-lab]
+    restart: "no"
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_replication_slots=8", "-c", "max_wal_senders=8"]
+    environment:
+      POSTGRES_DB: powersync_fake
+      POSTGRES_USER: fake_sync_admin
+      POSTGRES_PASSWORD: ${PS_LAB_DB_PASSWORD:?Set PS_LAB_DB_PASSWORD}
+    volumes:
+      - ps_fake_db:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/01-fake-events.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fake_sync_admin -d powersync_fake"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    networks: [fake-only]
+
+  mongodb-synthetic:
+    image: mongo:7
+    profiles: [powersync-lab]
+    restart: "no"
+    volumes:
+      - ps_fake_mongo:/data/db
+    networks: [fake-only]
+
+  powersync-synthetic:
+    image: journeyapps/powersync-service:latest
+    profiles: [powersync-lab]
+    restart: "no"
+    depends_on:
+      postgres-synthetic:
+        condition: service_healthy
+      mongodb-synthetic:
+        condition: service_started
+    environment:
+      POWERSYNC_CONFIG_B64: ${POWERSYNC_CONFIG_B64:?Export base64-encoded powersync.yaml}
+      PS_LAB_PG_URI: ${PS_LAB_PG_URI:?Set an isolated synthetic PostgreSQL URI}
+      PS_LAB_MONGO_URI: "mongodb://mongodb-synthetic:27017/powersync_fake"
+      PS_LAB_JWT_SECRET: ${PS_LAB_JWT_SECRET:?Set lab-only JWT secret}
+    ports:
+      - "127.0.0.1:8088:8080"
+    networks: [fake-only]
+
+networks:
+  fake-only:
+    # No containers on this network may reach the clinic's clinical API or DB.
+    internal: true
+
+volumes:
+  ps_fake_db:
+  ps_fake_mongo:
