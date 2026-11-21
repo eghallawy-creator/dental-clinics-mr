@@ -541,4 +541,82 @@ owner_a_id = call("GET", "/api/v1/me", a)[1]["id"]
 assert all(e["actorId"] != owner_a_id for e in audit_b), (
     "Other clinic's owner must not appear in tenant B audit listing")
 
+# Platform control plane: metadata-only, separately authenticated, and unable to read clinical data.
+admin_email = os.environ["DENTAL_PLATFORM_ADMIN_EMAIL"]
+admin_password = os.environ["DENTAL_PLATFORM_ADMIN_PASSWORD"]
+code, admin_login = call("POST", "/api/v1/platform/auth/login", data={
+    "email": admin_email, "password": admin_password,
+})
+expect(200, code, "platform admin login")
+platform = admin_login["accessToken"]
+code, platform_me = call("GET", "/api/v1/me", platform)
+expect(200, code, "platform admin session revalidation")
+assert platform_me["role"] == "platform_admin" and platform_me["scope"] == "platform"
+expect(403, call("GET", "/api/v1/platform/clinics", a)[0],
+       "clinic owner cannot access platform directory")
+expect(403, call("GET", "/api/v1/patients", platform)[0],
+       "platform admin cannot access clinic patient records")
+
+code, overview = call("GET", "/api/v1/platform/overview", platform)
+expect(200, code, "platform overview metadata")
+assert overview["totalClinics"] >= 2
+assert overview["activeClinics"] >= 2
+assert overview["suspendedClinics"] == 0
+assert overview["activeStaff"] >= 2
+
+code, directory = call("GET", "/api/v1/platform/clinics?status=all&limit=100", platform)
+expect(200, code, "platform lists clinic metadata")
+clinic_a_id = call("GET", "/api/v1/me", a)[1]["clinicId"]
+clinic_b_id = call("GET", "/api/v1/me", b)[1]["clinicId"]
+items = directory["items"]
+assert {clinic_a_id, clinic_b_id}.issubset({item["id"] for item in items})
+expected_fields = {"id", "name", "status", "createdAt", "maxUsers",
+                   "suspendedAt", "suspensionReason", "version", "activeStaffCount"}
+assert all(set(item.keys()) == expected_fields for item in items)
+assert all("patient" not in key.lower() and "clinical" not in key.lower()
+           for item in items for key in item)
+
+expect(400, call("GET", "/api/v1/platform/clinics?status=unknown", platform)[0],
+       "invalid platform clinic filter rejected")
+expect(400, call("POST", "/api/v1/platform/clinics/" + clinic_a_id + "/suspend",
+                 platform, {"reason": "no"})[0],
+       "short suspension reason rejected")
+
+code, suspended = call("POST", "/api/v1/platform/clinics/" + clinic_a_id + "/suspend",
+                       platform, {"reason": "Synthetic policy review"})
+expect(200, code, "platform suspends clinic A")
+assert suspended["status"] == "suspended"
+expect(403, call("GET", "/api/v1/patients", a)[0],
+       "suspension blocks an existing clinic JWT")
+expect(403, call("POST", "/api/v1/auth/login", data={
+    "email": "clinic-a@example.invalid",
+    "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"],
+})[0], "suspended clinic cannot obtain a new session")
+expect(200, call("GET", "/api/v1/patients", b)[0],
+       "suspending clinic A does not affect clinic B")
+
+code, suspended_list = call("GET", "/api/v1/platform/clinics?status=suspended", platform)
+expect(200, code, "platform filters suspended clinics")
+suspended_a = next(item for item in suspended_list["items"] if item["id"] == clinic_a_id)
+assert suspended_a["suspensionReason"] == "Synthetic policy review"
+
+code, platform_audit = call("GET", "/api/v1/platform/audit?limit=100", platform)
+expect(200, code, "platform audit log")
+assert any(event["action"] == "clinic.suspended" and
+           event["clinicId"] == clinic_a_id and
+           event["reason"] == "Synthetic policy review"
+           for event in platform_audit["items"])
+assert all("clinicalNote" not in event and "patientName" not in event
+           for event in platform_audit["items"])
+
+code, reactivated = call("POST", "/api/v1/platform/clinics/" + clinic_a_id + "/reactivate",
+                         platform, {"reason": "Synthetic review completed"})
+expect(200, code, "platform reactivates clinic A")
+assert reactivated["status"] == "active"
+expect(200, call("GET", "/api/v1/patients", a)[0],
+       "reactivation restores valid clinic session access")
+expect(409, call("POST", "/api/v1/platform/clinics/" + clinic_a_id + "/reactivate",
+                 platform, {"reason": "Duplicate reactivation"})[0],
+       "duplicate clinic reactivation rejected")
+
 print("All synthetic API smoke tests passed.")

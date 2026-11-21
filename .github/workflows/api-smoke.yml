@@ -29,6 +29,9 @@ jobs:
       DENTAL_JWT_AUDIENCE: dental-app
       DENTAL_DEMO_SCHEMA: 'true'
       DENTAL_BOOTSTRAP_PASSWORD: 'TestPasswordForCIOnly_1234'
+      DENTAL_PLATFORM_ADMIN_EMAIL: platform-admin@example.invalid
+      DENTAL_PLATFORM_ADMIN_PASSWORD: 'PlatformAdminForCIOnly_1234'
+      DENTAL_PLATFORM_ADMIN_NAME: 'Synthetic Platform Admin'
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://127.0.0.1:5000
       DENTAL_TEST_BASE: http://127.0.0.1:5000
@@ -43,6 +46,7 @@ jobs:
         run: |
           DENTAL_BOOTSTRAP_EMAIL=clinic-a@example.invalid dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-demo
           DENTAL_BOOTSTRAP_EMAIL=clinic-b@example.invalid dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-demo
+          dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-platform-admin
       - name: Start API and execute isolation smoke checks
         run: |
           dotnet run --project backend/Dental.Api --configuration Release --no-build > /tmp/dental-api.log 2>&1 &
