@@ -79,6 +79,24 @@ if(args.Contains("--bootstrap-demo")){
         db.Clinics.Add(clinic);db.Staff.Add(user);await db.SaveChangesAsync();
     }
 }
+// Development-only second clinic to verify tenant isolation in CI; never public signup.
+if(app.Environment.IsDevelopment() && args.Contains("--bootstrap-demo") &&
+   !string.IsNullOrWhiteSpace(config["DENTAL_BOOTSTRAP_EMAIL_2"])){
+    var email2=config["DENTAL_BOOTSTRAP_EMAIL_2"]!.Trim().ToUpperInvariant();
+    var password2=config["DENTAL_BOOTSTRAP_PASSWORD_2"];
+    if(string.IsNullOrWhiteSpace(password2)||password2.Length<12)
+        throw new InvalidOperationException("Second demonstration password must be at least 12 chars");
+    using var demoScope=app.Services.CreateScope();
+    var demoDb=demoScope.ServiceProvider.GetRequiredService<DentalDb>();
+    if(!await demoDb.Staff.AnyAsync(x=>x.EmailNormalized==email2)){
+        var clinic2=new Clinic{Name="TEST CLINIC TWO"};
+        var user2=new StaffUser{ClinicId=clinic2.Id,Name="Demo Owner Two",EmailNormalized=email2,Role=Roles.Owner};
+        var demoHasher=demoScope.ServiceProvider.GetRequiredService<IPasswordHasher<StaffUser>>();
+        user2.PasswordHash=demoHasher.HashPassword(user2,password2);
+        demoDb.Clinics.Add(clinic2);demoDb.Staff.Add(user2);
+        await demoDb.SaveChangesAsync();
+    }
+}
 app.MapGet("/health",()=>Results.Ok(new{status="ok",release="prototype"}));
 app.MapPost("/api/v1/auth/login",async(Login input,DentalDb db,IPasswordHasher<StaffUser> hasher,IConfiguration cfg)=>{
     if(string.IsNullOrWhiteSpace(input.Email)||string.IsNullOrWhiteSpace(input.Password))return Results.Unauthorized();
