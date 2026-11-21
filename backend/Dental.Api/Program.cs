@@ -108,13 +108,18 @@ app.MapGet("/api/v1/patients",async(ClaimsPrincipal user,DentalDb db,string? sea
     }
     var data=await query.OrderBy(p=>p.UpdatedAt).ThenBy(p=>p.Id).Take(100)
         .Select(p=>new{p.Id,p.Name,p.Phone,p.Version,p.UpdatedAt}).ToListAsync();
+    Security.Audit(db,user,"patient_directory.read","clinic",clinic);
+    await db.SaveChangesAsync();
     return Results.Ok(data);
 }).RequireAuthorization("patients");
 app.MapGet("/api/v1/patients/{id:guid}",async(Guid id,ClaimsPrincipal user,DentalDb db)=>{
     var tenant=Security.Clinic(user);
     var p=await db.Patients.AsNoTracking().Where(x=>x.ClinicId==tenant&&x.Id==id)
         .Select(x=>new{x.Id,x.Name,x.Phone,x.Version,x.UpdatedAt}).FirstOrDefaultAsync();
-    return p==null?Results.NotFound():Results.Ok(p);
+    if(p==null)return Results.NotFound();
+    Security.Audit(db,user,"patient.read","patient",id);
+    await db.SaveChangesAsync();
+    return Results.Ok(p);
 }).RequireAuthorization("patients");
 app.MapPost("/api/v1/patients",async(CreatePatient input,ClaimsPrincipal user,DentalDb db)=>{
     var tenant=Security.Clinic(user);
@@ -146,6 +151,8 @@ app.MapGet("/api/v1/patients/{id:guid}/visits",async(Guid id,ClaimsPrincipal use
     var visits=await db.Visits.AsNoTracking().Where(v=>v.ClinicId==clinic&&v.PatientId==id)
         .OrderByDescending(v=>v.OccurredAt).Take(100)
         .Select(v=>new{v.Id,v.PatientId,v.ToothFdi,v.ClinicalNote,v.OccurredAt}).ToListAsync();
+    Security.Audit(db,user,"visits.read","patient",id);
+    await db.SaveChangesAsync();
     return Results.Ok(visits);
 }).RequireAuthorization("medical");
 app.MapPost("/api/v1/visits",async(CreateVisit input,ClaimsPrincipal user,DentalDb db)=>{
@@ -298,6 +305,7 @@ app.MapPost("/api/v1/payments",async(CreatePayment input,ClaimsPrincipal user,De
 
 app.MapStaffRoutes();
 app.MapClinicalModules();
+app.MapAuditEvents();
 app.MapMedicalAlerts();
 app.MapFhirPreview();
 app.Run();

@@ -291,4 +291,22 @@ expect(401, call("GET", "/api/v1/patients", reception)[0],
 expect(409, call("POST", "/api/v1/staff/" + call("GET","/api/v1/me",a)[1]["id"] + "/deactivate", a)[0],
        "owner cannot deactivate self")
 
+# Clinic owner can review metadata of patient-record accesses, never clinical notes.
+code, audit_a = call("GET", "/api/v1/audit/events?limit=100", a)
+expect(200, code, "owner reads own clinic's audit metadata")
+actions = {entry["action"] for entry in audit_a}
+assert "patient.read" in actions, "Patient file reading must be logged"
+assert "visits.read" in actions, "Clinical visits reading must be logged"
+assert "tooth_findings.read" in actions, "Odontogram reading must be logged"
+assert "treatment_plan.read" in actions, "Treatment plans reading must be logged"
+assert all("clinicalNote" not in entry and "note" not in entry
+           for entry in audit_a), "No clinical notes in audit listing"
+expect(403, call("GET", "/api/v1/audit/events", accountant)[0],
+       "accountant cannot read security audit events")
+code, audit_b = call("GET", "/api/v1/audit/events?limit=100", b)
+expect(200, code, "second owner reads only own audit data")
+owner_a_id = call("GET", "/api/v1/me", a)[1]["id"]
+assert all(e["actorId"] != owner_a_id for e in audit_b), (
+    "Other clinic's owner must not appear in tenant B audit listing")
+
 print("All synthetic API smoke tests passed.")
