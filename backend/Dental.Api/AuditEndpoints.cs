@@ -18,7 +18,7 @@ public static class AuditEndpoints
             var clinic=Security.Clinic(principal);
             var max=Math.Clamp(limit ?? 50,1,100);
             var events=await db.Audit.AsNoTracking()
-                .Where(x=>x.ClinicId==clinic)
+                .Where(x=>x.TenantId==clinic.ToString("D"))
                 .OrderByDescending(x=>x.Timestamp).ThenByDescending(x=>x.Id)
                 .Take(max)
                 .Select(x=>new {

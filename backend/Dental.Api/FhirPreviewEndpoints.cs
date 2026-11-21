@@ -18,7 +18,7 @@ public static class FhirPreviewEndpoints
                 return Results.NotFound();
             var clinic=Security.Clinic(principal);
             var source=await db.Patients.AsNoTracking()
-                .FirstOrDefaultAsync(x=>x.ClinicId==clinic && x.Id==id);
+                .FirstOrDefaultAsync(x=>x.TenantId==clinic.ToString("D") && x.Id==id);
             if(source==null)return Results.NotFound();
 
             var resource=new Hl7.Fhir.Model.Patient {

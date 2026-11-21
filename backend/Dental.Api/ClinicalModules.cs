@@ -22,10 +22,10 @@ public static class ClinicalModules
             Guid patientId, ClaimsPrincipal user, DentalDb db) =>
         {
             var clinic = Security.Clinic(user);
-            if (!await db.Patients.AnyAsync(p => p.ClinicId==clinic && p.Id==patientId))
+            if (!await db.Patients.AnyAsync(p => p.TenantId==clinic.ToString("D") && p.Id==patientId))
                 return Results.NotFound();
             var findings = await db.ToothFindings.AsNoTracking()
-                .Where(x => x.ClinicId==clinic && x.PatientId==patientId)
+                .Where(x => x.TenantId==clinic.ToString("D") && x.PatientId==patientId)
                 .OrderByDescending(x => x.RecordedAt).ThenByDescending(x=>x.Id)
                 .Take(500)
                 .Select(x => new {x.Id,x.ToothFdi,x.Surface,x.Condition,x.Note,x.RecordedAt})
@@ -42,10 +42,10 @@ public static class ClinicalModules
             if (input.OperationId==Guid.Empty || !ValidFinding(
                 input.ToothFdi,input.Condition,input.Surface,input.Note))
                 return Results.BadRequest(new {error="invalid_tooth_finding"});
-            if (!await db.Patients.AnyAsync(p=>p.Id==patientId && p.ClinicId==clinic))
+            if (!await db.Patients.AnyAsync(p=>p.Id==patientId && p.TenantId==clinic.ToString("D")))
                 return Results.NotFound();
             var old = await db.ToothFindings.AsNoTracking().FirstOrDefaultAsync(
-                x=>x.ClinicId==clinic && x.OperationId==input.OperationId);
+                x=>x.TenantId==clinic.ToString("D") && x.OperationId==input.OperationId);
             if (old != null)
             {
                 // An operation UUID is tied to an immutable clinical finding payload.
@@ -72,10 +72,10 @@ public static class ClinicalModules
             Guid patientId, ClaimsPrincipal user, DentalDb db) =>
         {
             var clinic=Security.Clinic(user);
-            if (!await db.Patients.AnyAsync(p=>p.Id==patientId&&p.ClinicId==clinic))
+            if (!await db.Patients.AnyAsync(p=>p.Id==patientId&&p.TenantId==clinic.ToString("D")))
                 return Results.NotFound();
             var items=await db.TreatmentPlanItems.AsNoTracking()
-                .Where(x=>x.ClinicId==clinic&&x.PatientId==patientId)
+                .Where(x=>x.TenantId==clinic.ToString("D")&&x.PatientId==patientId)
                 .OrderBy(x=>x.CreatedAt).Take(200)
                 .Select(x=>new{x.Id,x.ToothFdi,x.ProcedureName,x.FeeMru,x.Status,x.Version,x.CreatedAt})
                 .ToListAsync();
@@ -95,10 +95,10 @@ public static class ClinicalModules
                 input.FeeMru!=decimal.Round(input.FeeMru,2)||
                 (input.ToothFdi.HasValue&&!Validation.Tooth(input.ToothFdi.Value)))
                 return Results.BadRequest(new{error="invalid_treatment_plan"});
-            if (!await db.Patients.AnyAsync(p=>p.Id==patientId&&p.ClinicId==clinic))
+            if (!await db.Patients.AnyAsync(p=>p.Id==patientId&&p.TenantId==clinic.ToString("D")))
                 return Results.NotFound();
             var old=await db.TreatmentPlanItems.AsNoTracking().FirstOrDefaultAsync(
-                x=>x.ClinicId==clinic&&x.OperationId==input.OperationId);
+                x=>x.TenantId==clinic.ToString("D")&&x.OperationId==input.OperationId);
             if(old!=null)
             {
                 // Compare the original creation payload, not mutable plan status/version.
@@ -126,7 +126,7 @@ public static class ClinicalModules
             if (input.Version<1 || !Statuses.Contains(input.Status))
                 return Results.BadRequest(new{error="invalid_treatment_status"});
             var item=await db.TreatmentPlanItems
-                .FirstOrDefaultAsync(x=>x.Id==id&&x.ClinicId==clinic);
+                .FirstOrDefaultAsync(x=>x.Id==id&&x.TenantId==clinic.ToString("D"));
             if(item==null)return Results.NotFound();
             if(item.Version!=input.Version)return Results.Conflict(new{error="stale_version"});
             item.Status=input.Status;item.Version++;item.UpdatedAt=DateTimeOffset.UtcNow;

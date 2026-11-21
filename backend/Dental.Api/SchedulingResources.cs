@@ -14,11 +14,11 @@ public static class SchedulingResources
         {
             var clinic = Security.Clinic(user);
             var dentists = await db.Staff.AsNoTracking()
-                .Where(s => s.ClinicId == clinic && s.Active && s.Role == Roles.Dentist)
+                .Where(s => s.TenantId==clinic.ToString("D") && s.Active && s.Role == Roles.Dentist)
                 .OrderBy(s => s.Name)
                 .Select(s => new {s.Id,s.Name}).ToListAsync();
             var chairs = await db.DentalChairs.AsNoTracking()
-                .Where(c => c.ClinicId == clinic && c.Active)
+                .Where(c => c.TenantId==clinic.ToString("D") && c.Active)
                 .OrderBy(c => c.Name)
                 .Select(c => new {c.Id,c.Name}).ToListAsync();
             return Results.Ok(new {dentists,chairs});
@@ -34,7 +34,7 @@ public static class SchedulingResources
                 return Results.BadRequest(new {error="invalid_chair_name"});
             var clinic = Security.Clinic(user);
             var name = input.Name.Trim();
-            if (await db.DentalChairs.AnyAsync(c => c.ClinicId == clinic && c.Name == name))
+            if (await db.DentalChairs.AnyAsync(c => c.TenantId==clinic.ToString("D") && c.Name == name))
                 return Results.Conflict(new {error="chair_name_already_used"});
             var chair = new DentalChair {ClinicId=clinic,Name=name};
             db.DentalChairs.Add(chair);
