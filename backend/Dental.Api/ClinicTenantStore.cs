@@ -1,85 +1,94 @@
 using Finbuckle.MultiTenant.Abstractions;
+using Finbuckle.MultiTenant.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace Dental.Api;
 
 /// <summary>
-/// Read-only Finbuckle store backed by the existing Clinic directory table.
-/// It resolves only a clinic ID already present in PostgreSQL; clients cannot
-/// select a tenant by sending an arbitrary header, query parameter or URL path.
+/// Read-only Finbuckle 10.x store backed by the existing Clinic directory.
+/// The identifier is a canonical GUID string from the signed JWT claim.
 /// </summary>
 public sealed class ClinicTenantStore(DbContextOptions<DentalDb> options)
-    : IMultiTenantStore<TenantInfo<Guid>, Guid>
+    : IMultiTenantStore<TenantInfo>
 {
-    public async Task<TenantInfo<Guid>?> GetByIdentifierAsync(
-        string identifier, CancellationToken cancellationToken = default)
+    private static readonly TenantInfo DirectoryTenant = new()
+    {
+        Id = "dental-system-directory",
+        Identifier = "dental-system-directory",
+        Name = "Clinic directory lookup"
+    };
+
+    private DentalDb OpenDirectoryContext() =>
+        MultiTenantDbContext.Create<DentalDb, TenantInfo>(DirectoryTenant, options);
+
+    public async Task<TenantInfo?> GetByIdentifierAsync(string identifier)
     {
         if (!Guid.TryParse(identifier, out var id) || id == Guid.Empty)
             return null;
-        return await GetAsync(id, cancellationToken);
+        return await GetAsync(id.ToString("D"));
     }
 
-    public async Task<TenantInfo<Guid>?> GetAsync(
-        Guid id, CancellationToken cancellationToken = default)
+    public async Task<TenantInfo?> GetAsync(string id)
     {
-        if (id == Guid.Empty)
+        if (!Guid.TryParse(id, out var clinicId) || clinicId == Guid.Empty)
             return null;
 
-        // The Clinic entity is the shared tenant directory root and is
-        // explicitly NOT marked as a tenant-owned entity in DentalDb.
-        await using var db = new DentalDb(options);
+        await using var db = OpenDirectoryContext();
         var clinic = await db.Clinics.AsNoTracking()
-            .Where(x => x.Id == id)
-            .Select(x => new { x.Id })
-            .SingleOrDefaultAsync(cancellationToken);
+            .Where(x => x.Id == clinicId)
+            .Select(x => new { x.Id, x.Name })
+            .SingleOrDefaultAsync();
 
         return clinic is null
             ? null
-            : new TenantInfo<Guid> { Id = clinic.Id, Identifier = clinic.Id.ToString("D") };
+            : new TenantInfo
+            {
+                Id = clinic.Id.ToString("D"),
+                Identifier = clinic.Id.ToString("D"),
+                Name = clinic.Name
+            };
     }
 
-    public async Task<IEnumerable<TenantInfo<Guid>>> GetAllAsync(
-        CancellationToken cancellationToken = default)
+    public async Task<IEnumerable<TenantInfo>> GetAllAsync()
     {
-        await using var db = new DentalDb(options);
-        var ids = await db.Clinics.AsNoTracking()
+        await using var db = OpenDirectoryContext();
+        var clinics = await db.Clinics.AsNoTracking()
             .OrderBy(x => x.CreatedAt)
-            .Select(x => x.Id)
-            .ToListAsync(cancellationToken);
+            .Select(x => new { x.Id, x.Name })
+            .ToListAsync();
 
-        return ids.Select(id =>
-            new TenantInfo<Guid> { Id = id, Identifier = id.ToString("D") }).ToArray();
+        return clinics.Select(x => new TenantInfo
+        {
+            Id = x.Id.ToString("D"),
+            Identifier = x.Id.ToString("D"),
+            Name = x.Name
+        }).ToArray();
     }
 
-    public async Task<IEnumerable<TenantInfo<Guid>>> GetAllAsync(
-        int take, int skip, CancellationToken cancellationToken = default)
+    public async Task<IEnumerable<TenantInfo>> GetAllAsync(int take, int skip)
     {
         if (take < 0 || skip < 0)
             throw new ArgumentOutOfRangeException(take < 0 ? nameof(take) : nameof(skip));
 
-        await using var db = new DentalDb(options);
-        var ids = await db.Clinics.AsNoTracking()
+        await using var db = OpenDirectoryContext();
+        var clinics = await db.Clinics.AsNoTracking()
             .OrderBy(x => x.CreatedAt)
             .Skip(skip)
             .Take(take)
-            .Select(x => x.Id)
-            .ToListAsync(cancellationToken);
+            .Select(x => new { x.Id, x.Name })
+            .ToListAsync();
 
-        return ids.Select(id =>
-            new TenantInfo<Guid> { Id = id, Identifier = id.ToString("D") }).ToArray();
+        return clinics.Select(x => new TenantInfo
+        {
+            Id = x.Id.ToString("D"),
+            Identifier = x.Id.ToString("D"),
+            Name = x.Name
+        }).ToArray();
     }
 
-    // Tenant lifecycle is owned by the Clinic domain/service, not this
-    // request-time resolver. Do not allow authentication middleware to mutate it.
-    public Task<bool> AddAsync(TenantInfo<Guid> tenantInfo,
-        CancellationToken cancellationToken = default) => Task.FromResult(false);
-
-    public Task<bool> UpdateAsync(TenantInfo<Guid> tenantInfo,
-        CancellationToken cancellationToken = default) => Task.FromResult(false);
-
-    public Task<bool> RemoveAsync(Guid id,
-        CancellationToken cancellationToken = default) => Task.FromResult(false);
-
-    public Task<bool> RemoveByIdentifierAsync(string identifier,
-        CancellationToken cancellationToken = default) => Task.FromResult(false);
+    // Clinic lifecycle is owned by the Clinic domain/service. This request-time
+    // resolver is intentionally read-only and cannot create, rename or delete tenants.
+    public Task<bool> AddAsync(TenantInfo tenantInfo) => Task.FromResult(false);
+    public Task<bool> UpdateAsync(TenantInfo tenantInfo) => Task.FromResult(false);
+    public Task<bool> RemoveAsync(string identifier) => Task.FromResult(false);
 }
