@@ -21,3 +21,6 @@ jobs:
       - name: Dart static analysis
         working-directory: apps/clinic_app
         run: flutter analyze
+      - name: Flutter widget and SQLite tests
+        working-directory: apps/clinic_app
+        run: flutter test
