@@ -7,8 +7,8 @@ Do not vendor the source zips into this application.
 
 | User archive | Source / license found inside the archive | Proposed role | Current result |
 | --- | --- | --- | --- |
-| `refine(1).zip` | Refine / MIT | React owner/operator admin portal | Design/reference only; no admin or internet-facing portal deployed |
-| `Finbuckle(1).MultiTenant` | Finbuckle.MultiTenant 10.1.3 / Apache-2.0 | Stronger .NET multi-tenant middleware and query filters | Not installed: the existing clinic JWT scopes must not be replaced without verified tenant binding and isolation tests |
+| `refine(1).zip` | Refine / MIT | Optional separate React operator portal | Deferred; current Super Admin interface is a Flutter view in the existing app, and no separate web portal is deployed |
+| `Finbuckle(1).MultiTenant` | Finbuckle.MultiTenant 10.1.3 / Apache-2.0 | Stronger .NET multi-tenant middleware and query filters | Superseded by the reviewed published .NET 10-compatible Finbuckle 10.2.0 packages, now integrated with signed-claim tenant resolution and EF global filters; source archive itself was not vendored |
 | `flutter secure storage(1).zip` | flutter_secure_storage 11.2.0 / BSD-3-Clause | OS-provided mobile/desktop secret store | **Integrated as pinned pub.dev dependency in an opt-in synthetic-only device-key lab**; no PHI key or JWT refresh token stored |
 | `restic(1).zip` | restic / BSD-2-Clause | Encrypted backup of encrypted exports/object attachments | **Integrated as an opt-in local synthetic fixture backup/restore drill**, requiring upstream restic executable; no PHI backed up |
 | `erpnext.zip` | ERPNext / GPL-3.0 | Accounts, inventory, purchases, MRU/MRO reporting | Architecture reference only; if needed, connect an independently hosted service by API after license/commercial review |
@@ -85,3 +85,17 @@ Links to original projects:
 License files in the supplied archive are the authority for all redistributed
 third-party code. They require preservation/notice as applicable; a later
 commercial and security review is mandatory.
+
+
+## Addendum — Kulvar reference archive (2026-11-22)
+
+The additional user-supplied multi-tenant-saas-platform.zip was inspected. It is the Kulvar ASP.NET Core 10 / EF Core 10 / PostgreSQL / React 19 SaaS reference. The archive includes platform metadata, tenant lifecycle, plan/subscription workflows and operator audit examples. Its own project root has no LICENSE file; THIRD-PARTY-NOTICES.md covers third-party dependencies only. No Kulvar source code or UI was copied.
+
+Dental Clinics MR implemented original equivalents inside the existing .NET 10 + Finbuckle + PostgreSQL backend and Flutter platform-admin screen:
+- MRU plan catalogue with monthly price and active account limit.
+- Clinic provisioning with a first owner account.
+- Manual plan assignment and subscription history snapshots.
+- Cancellation with audit and an owner-only new-seat fallback.
+- Metadata-only platform responses; no patient/clinical data and no payment gateway.
+
+Kulvar's simulated payment provider (TRY), demo mailbox, and React application were not adopted. Real payment collection, recurring billing, invoicing, tax, refunds and automated subscription expiry remain out of scope.
