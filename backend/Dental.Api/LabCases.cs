@@ -39,7 +39,7 @@ public static class LabCases
             if (status != null && !LabCaseRules.IsStatus(status))
                 return Results.BadRequest(new { error = "invalid_lab_status" });
             var clinic = Security.Clinic(user);
-            var query = db.LabCases.AsNoTracking().Where(x => x.ClinicId == clinic);
+            var query = db.LabCases.AsNoTracking().Where(x => x.TenantId == clinic);
             if (status != null) query = query.Where(x => x.Status == status);
             var rows = await query.OrderBy(x => x.DueAt ?? DateTimeOffset.MaxValue)
                 .ThenByDescending(x => x.CreatedAt).Take(250)
@@ -57,10 +57,10 @@ public static class LabCases
             Guid patientId, ClaimsPrincipal user, DentalDb db) =>
         {
             var clinic = Security.Clinic(user);
-            if (!await db.Patients.AnyAsync(x => x.ClinicId == clinic && x.Id == patientId))
+            if (!await db.Patients.AnyAsync(x => x.TenantId == clinic && x.Id == patientId))
                 return Results.NotFound();
             var rows = await db.LabCases.AsNoTracking()
-                .Where(x => x.ClinicId == clinic && x.PatientId == patientId)
+                .Where(x => x.TenantId == clinic && x.PatientId == patientId)
                 .OrderByDescending(x => x.CreatedAt).Take(250)
                 .Select(x => new {
                     x.Id, x.PatientId, x.LabName, x.CaseType, x.ToothFdi,
@@ -78,13 +78,13 @@ public static class LabCases
             if (!LabCaseRules.ValidCreate(input))
                 return Results.BadRequest(new { error = "invalid_lab_case" });
             var clinic = Security.Clinic(user);
-            if (!await db.Patients.AnyAsync(x => x.ClinicId == clinic && x.Id == patientId))
+            if (!await db.Patients.AnyAsync(x => x.TenantId == clinic && x.Id == patientId))
                 return Results.NotFound();
             var labName = input.LabName.Trim();
             var caseType = input.CaseType.Trim();
             var shade = input.Shade?.Trim();
             var old = await db.LabCases.AsNoTracking().FirstOrDefaultAsync(
-                x => x.ClinicId == clinic && x.OperationId == input.OperationId);
+                x => x.TenantId == clinic && x.OperationId == input.OperationId);
             if (old != null)
             {
                 if (old.PatientId != patientId || old.LabName != labName ||
@@ -118,7 +118,7 @@ public static class LabCases
             if (input.Version < 1 || !LabCaseRules.IsStatus(input.Status))
                 return Results.BadRequest(new { error = "invalid_lab_status" });
             var clinic = Security.Clinic(user);
-            var item = await db.LabCases.FirstOrDefaultAsync(x => x.Id == id && x.ClinicId == clinic);
+            var item = await db.LabCases.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == clinic);
             if (item == null) return Results.NotFound();
             if (item.Version != input.Version)
                 return Results.Conflict(new { error = "stale_version" });
