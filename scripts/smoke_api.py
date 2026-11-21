@@ -5,6 +5,7 @@ import os
 import uuid
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 base = os.environ.get("DENTAL_TEST_BASE", "http://127.0.0.1:5000")
 
@@ -189,6 +190,29 @@ expect(201, call("POST", "/api/v1/appointments", a, {
     "startsAt": "2026-12-01T10:00:00Z",
     "endsAt": "2026-12-01T10:30:00Z"
 })[0], "later appointment permitted")
+# Two devices attempt to book the same patient and time simultaneously.
+concurrent_start = "2026-12-02T10:00:00Z"
+concurrent_end = "2026-12-02T10:30:00Z"
+def book_parallel(_):
+    data = dict(appt,
+        operationId=str(uuid.uuid4()),
+        startsAt=concurrent_start,
+        endsAt=concurrent_end,
+        reason="Simultaneous synthetic booking")
+    return call("POST", "/api/v1/appointments", a, data)[0]
+with ThreadPoolExecutor(max_workers=2) as pool:
+    results = list(pool.map(book_parallel, range(2)))
+assert sorted(results) == [201, 409], (
+    "Simultaneous bookings for one patient must not both succeed: " + repr(results))
+active = [
+    event for event in call("GET", "/api/v1/appointments", a)[1]
+    if event["patientId"] == patient_a and
+       event["startsAt"] == concurrent_start and
+       event["status"] == "scheduled"
+]
+assert len(active) == 1, "Exactly one concurrent appointment must persist"
+print("PASS: simultaneous patient booking conflict resolved")
+
 expect(404, call("POST", "/api/v1/appointments/" + scheduled["id"] + "/cancel", b)[0],
        "other clinic cannot cancel appointment")
 expect(200, call("POST", "/api/v1/appointments/" + scheduled["id"] + "/cancel", a)[0],
