@@ -45,6 +45,19 @@ if(!app.Environment.IsDevelopment())app.UseHsts();
 app.UseExceptionHandler();
 app.UseRateLimiter();
 app.UseAuthentication();
+// Online revocation: reject disabled or role-changed users even if JWT remains valid.
+app.Use(async (context, next) => {
+    if (context.User.Identity?.IsAuthenticated == true) {
+        var clinic = Security.Clinic(context.User);
+        var id = Security.Actor(context.User);
+        var role = context.User.FindFirst(ClaimTypes.Role)?.Value;
+        var db = context.RequestServices.GetRequiredService<DentalDb>();
+        var valid = await db.Staff.AsNoTracking()
+            .AnyAsync(x => x.Id == id && x.ClinicId == clinic && x.Active && x.Role == role);
+        if (!valid) { context.Response.StatusCode = StatusCodes.Status401Unauthorized; return; }
+    }
+    await next();
+});
 app.UseAuthorization();
 if(app.Environment.IsDevelopment()&&config["DENTAL_DEMO_SCHEMA"]=="true"){
     using var scope=app.Services.CreateScope();
@@ -80,6 +93,48 @@ app.MapGet("/api/v1/me",async(ClaimsPrincipal user,DentalDb db)=>{
         .Select(x=>new{x.Id,x.Name,x.Role,x.ClinicId}).FirstOrDefaultAsync();
     return me==null?Results.Unauthorized():Results.Ok(me);
 }).RequireAuthorization();
+// Staff accounts are independent of devices. Only the clinic owner can manage them.
+app.MapGet("/api/v1/staff", async (ClaimsPrincipal user, DentalDb db) => {
+    var clinic = Security.Clinic(user);
+    return Results.Ok(await db.Staff.AsNoTracking().Where(x => x.ClinicId == clinic)
+        .OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Role, x.Active }).ToListAsync());
+}).RequireAuthorization(new[] { Roles.Owner });
+
+app.MapPost("/api/v1/staff", async (CreateStaff input, ClaimsPrincipal user,
+    DentalDb db, IPasswordHasher<StaffUser> hasher) => {
+    var clinicId = Security.Clinic(user);
+    var permitted = new[] { Roles.Dentist, Roles.Assistant, Roles.Reception, Roles.Accountant };
+    if (!Validation.Name(input.Name) || !permitted.Contains(input.Role) ||
+        string.IsNullOrWhiteSpace(input.Email) || input.Email.Length > 250 ||
+        string.IsNullOrWhiteSpace(input.Password) || input.Password.Length < 12)
+        return Results.BadRequest(new { error = "invalid_staff" });
+    var email = input.Email.Trim().ToUpperInvariant();
+    await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+    var clinic = await db.Clinics.AsNoTracking().FirstOrDefaultAsync(c => c.Id == clinicId);
+    if (clinic == null) return Results.NotFound();
+    if (await db.Staff.CountAsync(s => s.ClinicId == clinicId && s.Active) >= clinic.MaxUsers)
+        return Results.Conflict(new { error = "max_users_reached" });
+    if (await db.Staff.AnyAsync(s => s.EmailNormalized == email))
+        return Results.Conflict(new { error = "email_already_used" });
+    var member = new StaffUser { ClinicId = clinicId, Name = input.Name.Trim(),
+        EmailNormalized = email, Role = input.Role };
+    member.PasswordHash = hasher.HashPassword(member, input.Password);
+    db.Staff.Add(member); Security.Audit(db, user, "staff.created", "staff", member.Id);
+    await db.SaveChangesAsync(); await tx.CommitAsync();
+    return Results.Created("/api/v1/staff", new { member.Id, member.Name, member.Role });
+}).RequireAuthorization(new[] { Roles.Owner });
+
+app.MapPost("/api/v1/staff/{id:guid}/deactivate", async (Guid id, ClaimsPrincipal user, DentalDb db) => {
+    var clinic = Security.Clinic(user);
+    if (id == Security.Actor(user)) return Results.BadRequest(new { error = "cannot_deactivate_self" });
+    var member = await db.Staff.FirstOrDefaultAsync(x => x.Id == id && x.ClinicId == clinic);
+    if (member == null) return Results.NotFound();
+    member.Active = false;
+    Security.Audit(db, user, "staff.deactivated", "staff", member.Id);
+    await db.SaveChangesAsync();
+    return Results.NoContent();
+}).RequireAuthorization(new[] { Roles.Owner });
+
 app.MapGet("/api/v1/patients",async(ClaimsPrincipal user,DentalDb db,string? search,DateTimeOffset? since)=>{
     var clinic=Security.Clinic(user);
     var query=db.Patients.AsNoTracking().Where(p=>p.ClinicId==clinic);
@@ -185,6 +240,7 @@ app.MapPost("/api/v1/payments",async(CreatePayment input,ClaimsPrincipal user,De
 
 app.Run();
 public sealed record Login(string Email,string Password);
+public sealed record CreateStaff(string Email,string Name,string Password,string Role);
 public sealed record CreatePatient(Guid OperationId,string Name,string? Phone);
 public sealed record UpdatePatient(int Version,string Name,string? Phone);
 public sealed record CreateVisit(Guid PatientId,int? ToothFdi,string Note);
