@@ -70,7 +70,6 @@ public static class RlsStartupGuard
                              WHEN 'Clinics' THEN
                                  coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_current_clinic_id%'
                                  AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_is_platform_admin%'
-                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_current_clinic_id%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_platform_admin%'
                              WHEN 'PlatformAdmins' THEN
                                  coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_is_platform_admin%'
@@ -108,6 +107,29 @@ public static class RlsStartupGuard
             throw new InvalidOperationException(
                 "PostgreSQL RLS guard failed. Missing tables: [" + string.Join(", ", missing) +
                 "]; unsafe RLS/policy/ownership tables: [" + string.Join(", ", badTables) + "].");
+        }
+
+        await using (var unknownTenantTableCommand = new NpgsqlCommand("""
+            SELECT string_agg(c.relname, ', ' ORDER BY c.relname)
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'public'
+              AND c.relkind IN ('r', 'p')
+              AND c.relname <> ALL (@known_tables)
+              AND EXISTS (
+                  SELECT 1 FROM pg_attribute a
+                  WHERE a.attrelid = c.oid
+                    AND a.attname = 'ClinicId'
+                    AND a.attnum > 0
+                    AND NOT a.attisdropped
+              )
+            """, connection))
+        {
+            unknownTenantTableCommand.Parameters.AddWithValue("known_tables", RequiredTables);
+            var unknown = await unknownTenantTableCommand.ExecuteScalarAsync(cancellationToken) as string;
+            if (!string.IsNullOrWhiteSpace(unknown))
+                throw new InvalidOperationException(
+                    "RLS guard found clinic-owned tables missing from the protected-table registry: " + unknown);
         }
 
         await using (var definerRole = new NpgsqlCommand("""

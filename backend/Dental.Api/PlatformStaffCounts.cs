@@ -1,5 +1,6 @@
 using System.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Dental.Api;
 
@@ -25,6 +26,7 @@ public static class PlatformStaffCounts
             command.CommandText =
                 "SELECT clinic_id, active_staff_count " +
                 "FROM public.dental_platform_clinic_staff_counts()";
+            command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
             var counts = new List<PlatformStaffCount>();
             while (await reader.ReadAsync(cancellationToken))

@@ -113,7 +113,7 @@ REVOKE ALL ON FUNCTION public.dental_lookup_platform_admin_for_login(text) FROM 
 REVOKE ALL ON FUNCTION public.dental_platform_clinic_staff_counts() FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION public.dental_current_clinic_id() TO dental_app, dental_migrator;
-GRANT EXECUTE ON FUNCTION public.dental_is_platform_admin() TO dental_app, dental_migrator;
+GRANT EXECUTE ON FUNCTION public.dental_is_platform_admin() TO dental_app, dental_migrator, dental_auth_definer;
 GRANT EXECUTE ON FUNCTION public.dental_lookup_staff_for_login(text) TO dental_app, dental_migrator;
 GRANT EXECUTE ON FUNCTION public.dental_lookup_platform_admin_for_login(text) TO dental_app, dental_migrator;
 GRANT EXECUTE ON FUNCTION public.dental_platform_clinic_staff_counts() TO dental_app, dental_migrator;
@@ -265,10 +265,7 @@ CREATE POLICY clinic_directory_isolation ON public."Clinics"
         "Id" = (SELECT public.dental_current_clinic_id())
         OR (SELECT public.dental_is_platform_admin())
     )
-    WITH CHECK (
-        "Id" = (SELECT public.dental_current_clinic_id())
-        OR (SELECT public.dental_is_platform_admin())
-    );
+    WITH CHECK ((SELECT public.dental_is_platform_admin()));
 
 ALTER TABLE public."PlatformAdmins" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."PlatformAdmins" FORCE ROW LEVEL SECURITY;

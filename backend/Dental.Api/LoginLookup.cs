@@ -61,6 +61,7 @@ public static class LoginLookup
         {
             await using var command = connection.CreateCommand();
             command.CommandText = sql;
+            command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
             var parameter = command.CreateParameter();
             parameter.ParameterName = "p_email";
             parameter.Value = normalizedEmail;
