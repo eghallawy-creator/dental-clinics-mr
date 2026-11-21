@@ -19,26 +19,64 @@ BEGIN
 END
 $$;
 
--- Fail closed when the transaction-local setting is missing or empty (including after
--- a previous SET LOCAL on a reused physical connection).
+-- The application cannot forge a tenant by changing a custom GUC: every tenant/role
+-- pair must carry an HMAC-SHA256 signature verified against a key inaccessible to dental_app.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM public."DentalRlsSecrets"
+        WHERE "Id" = 1 AND octet_length("Secret") = 32
+    ) THEN
+        RAISE EXCEPTION 'DentalRlsSecrets must contain one 256-bit key before enabling RLS';
+    END IF;
+END
+$$;
+
+CREATE OR REPLACE FUNCTION public.dental_context_is_valid()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+    SELECT coalesce(
+        nullif(pg_catalog.current_setting('app.clinic_id', true), '') IS NOT NULL
+        AND nullif(pg_catalog.current_setting('app.actor_role', true), '') IS NOT NULL
+        AND pg_catalog.current_setting('app.clinic_signature', true) ~ '^[0-9a-fA-F]{64}$'
+        AND public.hmac(
+            pg_catalog.convert_to(
+                pg_catalog.current_setting('app.clinic_id', true) || '|' ||
+                pg_catalog.current_setting('app.actor_role', true),
+                'UTF8'
+            ),
+            (SELECT s."Secret" FROM public."DentalRlsSecrets" AS s WHERE s."Id" = 1),
+            'sha256'
+        ) = pg_catalog.decode(pg_catalog.current_setting('app.clinic_signature', true), 'hex'),
+        false
+    )
+$$;
+
 CREATE OR REPLACE FUNCTION public.dental_current_clinic_id()
 RETURNS uuid
 LANGUAGE sql
 STABLE
-PARALLEL SAFE
-SET search_path = pg_catalog
+SET search_path = pg_catalog, public
 AS $$
-    SELECT nullif(pg_catalog.current_setting('app.clinic_id', true), '')::uuid
+    SELECT CASE
+        WHEN public.dental_context_is_valid()
+        THEN nullif(pg_catalog.current_setting('app.clinic_id', true), '')::uuid
+        ELSE NULL::uuid
+    END
 $$;
 
 CREATE OR REPLACE FUNCTION public.dental_is_platform_admin()
 RETURNS boolean
 LANGUAGE sql
 STABLE
-PARALLEL SAFE
-SET search_path = pg_catalog
+SET search_path = pg_catalog, public
 AS $$
-    SELECT coalesce(nullif(pg_catalog.current_setting('app.actor_role', true), ''), '') = 'platform_admin'
+    SELECT public.dental_context_is_valid()
+       AND pg_catalog.current_setting('app.actor_role', true) = 'platform_admin'
 $$;
 
 -- These three SECURITY DEFINER functions are the only deliberate cross-tenant
@@ -96,22 +134,29 @@ AS $$
 $$;
 
 -- The definer can read only the columns required by these functions.
+REVOKE ALL ON TABLE public."DentalRlsSecrets" FROM PUBLIC, dental_app;
+GRANT SELECT ON TABLE public."DentalRlsSecrets" TO dental_auth_definer;
 GRANT USAGE ON SCHEMA public TO dental_app, dental_auth_definer;
 GRANT SELECT ("Id", "ClinicId", "EmailNormalized", "PasswordHash", "Role", "Active")
     ON public."Staff" TO dental_auth_definer;
 GRANT SELECT ("Id", "DisplayName", "EmailNormalized", "PasswordHash", "Active")
     ON public."PlatformAdmins" TO dental_auth_definer;
 
+GRANT CREATE ON SCHEMA public TO dental_auth_definer;
+ALTER FUNCTION public.dental_context_is_valid() OWNER TO dental_auth_definer;
 ALTER FUNCTION public.dental_lookup_staff_for_login(text) OWNER TO dental_auth_definer;
 ALTER FUNCTION public.dental_lookup_platform_admin_for_login(text) OWNER TO dental_auth_definer;
 ALTER FUNCTION public.dental_platform_clinic_staff_counts() OWNER TO dental_auth_definer;
+REVOKE CREATE ON SCHEMA public FROM dental_auth_definer;
 
+REVOKE ALL ON FUNCTION public.dental_context_is_valid() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.dental_current_clinic_id() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.dental_is_platform_admin() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.dental_lookup_staff_for_login(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.dental_lookup_platform_admin_for_login(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.dental_platform_clinic_staff_counts() FROM PUBLIC;
 
+GRANT EXECUTE ON FUNCTION public.dental_context_is_valid() TO dental_app, dental_migrator, dental_auth_definer;
 GRANT EXECUTE ON FUNCTION public.dental_current_clinic_id() TO dental_app, dental_migrator;
 GRANT EXECUTE ON FUNCTION public.dental_is_platform_admin() TO dental_app, dental_migrator, dental_auth_definer;
 GRANT EXECUTE ON FUNCTION public.dental_lookup_staff_for_login(text) TO dental_app, dental_migrator;
