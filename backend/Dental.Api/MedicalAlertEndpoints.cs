@@ -49,9 +49,15 @@ public static class MedicalAlertEndpoints
             var old=await db.MedicalAlerts.AsNoTracking().FirstOrDefaultAsync(a=>
                 a.ClinicId==clinicId && a.OperationId==input.OperationId);
             if(old != null)
-                return old.PatientId==patientId
-                    ? Results.Ok(new{old.Id,repeated=true})
-                    : Results.Conflict(new{error="operation_id_already_used"});
+            {
+                // Reusing the operation UUID with a different allergy, medicine or
+                // severity must not be acknowledged as a successful retry.
+                if(old.PatientId!=patientId || old.Category!=input.Category ||
+                    old.Name!=input.Name.Trim() || old.Details!=input.Details?.Trim() ||
+                    old.Severity!=input.Severity)
+                    return Results.Conflict(new{error="operation_payload_mismatch"});
+                return Results.Ok(new{old.Id,repeated=true});
+            }
             var alert=new MedicalAlert {
                 ClinicId=clinicId,PatientId=patientId,AuthorId=Security.Actor(user),
                 OperationId=input.OperationId,Category=input.Category,Name=input.Name.Trim(),

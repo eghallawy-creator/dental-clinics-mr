@@ -97,6 +97,11 @@ status, alert = call("POST", alerts_path, a, new_alert)
 expect(201, status, "create synthetic allergy alert")
 alert_id = alert["id"]
 expect(200, call("POST", alerts_path, a, new_alert)[0], "allergy alert idempotent retry")
+expect(409, call("POST", alerts_path, a,
+    dict(new_alert, severity="mild"))[0], "allergy retry rejects changed severity")
+expect(409, call("POST", alerts_path, a,
+    dict(new_alert, name="FAKE DIFFERENT ALLERGY"))[0],
+    "allergy retry rejects changed clinical name")
 code, alerts = call("GET", alerts_path, a)
 expect(200, code, "doctor reads synthetic medical alerts")
 assert any(row["id"] == alert_id and row["status"] == "active" for row in alerts)
@@ -127,6 +132,12 @@ finding = {
 finding_path = "/api/v1/patients/" + patient_a + "/tooth-findings"
 expect(201, call("POST", finding_path, a, finding)[0], "append tooth finding")
 expect(200, call("POST", finding_path, a, finding)[0], "tooth finding idempotent retry")
+expect(409, call("POST", finding_path, a,
+    dict(finding, condition="restoration"))[0],
+    "tooth finding retry rejects changed diagnosis")
+expect(409, call("POST", finding_path, a,
+    dict(finding, note="DIFFERENT SYNTHETIC FINDING"))[0],
+    "tooth finding retry rejects changed note")
 expect(200, call("GET", finding_path, a)[0], "read tooth findings")
 expect(404, call("GET", finding_path, b)[0], "other clinic tooth chart denied")
 expect(404, call("POST", finding_path, b, {
@@ -145,6 +156,12 @@ plan_input = {
 code, plan = call("POST", plan_path, a, plan_input)
 expect(201, code, "add treatment plan item")
 expect(200, call("POST", plan_path, a, plan_input)[0], "treatment plan retry idempotent")
+expect(409, call("POST", plan_path, a,
+    dict(plan_input, feeMru=900))[0],
+    "treatment plan retry rejects changed fee")
+expect(409, call("POST", plan_path, a,
+    dict(plan_input, procedureName="FAKE DIFFERENT PROCEDURE"))[0],
+    "treatment plan retry rejects changed procedure")
 expect(200, call("GET", plan_path, a)[0], "list treatment plan")
 expect(404, call("GET", plan_path, b)[0], "plan isolated from another clinic")
 expect(404, call("POST", plan_path, b, {
