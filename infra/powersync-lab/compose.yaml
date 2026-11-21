@@ -29,7 +29,9 @@ services:
     networks: [fake-only]
 
   powersync-synthetic:
-    image: journeyapps/powersync-service:latest
+    # Version matches the uploaded PowerSync Service source archive (1.29.1).
+    # Upgrade only after reviewing release notes and re-running the isolated lab.
+    image: journeyapps/powersync-service:1.29.1
     profiles: [powersync-lab]
     restart: "no"
     depends_on:
@@ -43,7 +45,8 @@ services:
       PS_LAB_MONGO_URI: "mongodb://mongodb-synthetic:27017/powersync_fake"
       PS_LAB_JWT_SECRET: ${PS_LAB_JWT_SECRET:?Set lab-only JWT secret}
     ports:
-      - "127.0.0.1:8088:8080"
+      # The official image exposes container port 80; the config sets service port 8080.
+      - "127.0.0.1:8088:80"
     networks: [fake-only]
 
 networks:

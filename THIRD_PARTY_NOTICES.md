@@ -105,3 +105,18 @@ Apexo, OpenEMR, and ERPNext were studied as references, but no substantial GPL-3
 - Role: apps/clinic_app/lib/powersync_lab.dart
 - License: Apache-2.0. Full license text bundled at third_party/licenses/POWERSYNC_APACHE_2.0.txt.
 - This repository uses the SDK for a local-only generated FAKE data lab. Production synchronization, SQLCipher and multi-tenant remote credentials are not configured.
+
+
+## flutter_secure_storage 11.2.0
+- Source: https://github.com/juliansteenbakker/flutter_secure_storage
+- Role: apps/clinic_app/lib/session_store.dart
+- License: BSD-3-Clause; full license text is in third_party/licenses/FLUTTER_SECURE_STORAGE_BSD_3_CLAUSE.txt.
+- Used only for the short-lived JWT access token and API base URL. It does not encrypt the local SQLite clinical database.
+- Uploaded source archive commit: 10126973316682dd1bae779d86a91a501359b11b.
+
+## PowerSync Service 1.29.1
+- Source: https://github.com/powersync-ja/powersync-service
+- Role: optional isolated lab service in infra/powersync-lab/compose.yaml.
+- License: Apache-2.0 (upstream service license).
+- The container image is pinned to journeyapps/powersync-service:1.29.1; this remains a synthetic-only sandbox. No real clinical tables or device credentials are connected.
+- Uploaded source archive commit: b12e7776fd842c58cc774f3af97eb05ffbdb47c5.

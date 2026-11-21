@@ -1,6 +1,6 @@
 # PowerSync Service — isolated synthetic proof-of-concept
 
-Source reviewed: user-supplied `powersync-service-code-files.zip`, Apache-2.0.
+Source reviewed: user-supplied powersync-service.zip (upstream source commit b12e7776fd842c58cc774f3af97eb05ffbdb47c5), Apache-2.0. Its service package version is 1.29.1; the lab image is pinned to that version rather than the mutable latest tag.
 Our main Flutter app already depends on `powersync: ^2.6.2` but its lab table is
 `Table.localOnly`, deliberately not replicated. This service sandbox is **not**
 connected to that app and **not** connected to any dental or clinical table.
@@ -10,7 +10,7 @@ It verifies deployment/configuration concepts without exposing personal data.
 
 - Source: **separate** `powersync_fake` PostgreSQL; only `fake_events`.
 - Storage: separate MongoDB; **never** point either URI at `dental_demo`.
-- Network: private Docker network, service loopback-only host port `8088`.
+- Network: private Docker network, service loopback-only host port `8088`, forwarded to the image's documented container port `80`.
 - Auth: lab-only HMAC key, never reuse the main `DENTAL_JWT_SECRET`.
 - Sync streams: only `SELECT ... FROM fake_events`; no patient, appointment,
   lab-case, billing or real medical tables.
@@ -39,9 +39,7 @@ It verifies deployment/configuration concepts without exposing personal data.
    -f infra/powersync-lab/compose.yaml --profile powersync-lab down`.
    Docker volumes persist; `down --volumes` destroys only fake lab volumes.
 
-The Docker image tag `latest` follows the upstream service and is **not
-reproducible**. Pin a tested immutable digest before a controlled engineering
-test or distribution. The uploaded monorepo's 1,325 source entries were NOT
+The Docker image is pinned to the uploaded source release `1.29.1` rather than the mutable `latest` tag. Before a controlled engineering test or distribution, resolve and pin the immutable image digest as well. The uploaded monorepo's 1,325 source entries were NOT
 copied into the dental codebase: use the upstream runtime image as a
 replaceable service component. Its own license and upstream dependency notices
 remain applicable.

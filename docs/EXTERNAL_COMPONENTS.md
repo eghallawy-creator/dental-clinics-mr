@@ -1,0 +1,33 @@
+# Decisions for the ten user-supplied source archives
+
+This file records what was selected from the supplied ZIP archives and what was
+intentionally deferred. No upstream repository was copied wholesale into this
+product. Prefer package references or replaceable services, retain license
+notices, pin versions, and run security and compatibility checks before upgrades.
+
+## Adopted in this feature branch
+
+| Source archive | Adopted component | Why / boundary |
+|---|---|---|
+| flutter secure storage.zip | flutter_secure_storage 11.2.0 and DentalSessionStore | Stores only the 30-minute JWT access token and API base URL in OS-backed secure storage. Startup revalidates /api/v1/me; logout/401 clears it. This does not encrypt SQLite or implement refresh tokens. Requires Dart >=3.8. |
+| powersync-service.zip | Official PowerSync Service image pinned to 1.29.1 in the isolated lab | The supplied source reports service package version 1.29.1. Only the fake-events lab is enabled; no clinic tables or real user credentials are connected. The container port mapping follows the upstream image README. |
+| pgbackrest.zip | Backup/restore runbook and configuration template | Use pgBackRest for PostgreSQL physical backups and WAL. Not installed in the development Compose stack; no active production backup exists. |
+| restic.zip | File-backup runbook | Use Restic for approved file-store/export backup, not for a live PostgreSQL data directory. No repository or secret is configured. |
+
+## Deliberately deferred
+
+| Source archive | Decision | Reason to defer |
+|---|---|---|
+| Finbuckle.MultiTenant | Do not add its uploaded HEAD package | The supplied HEAD targets .NET 11 while our API targets .NET 10. Older 9.x assets target net8/net9 and need a compatibility/security test before use. Existing API derives clinic identity from a signed clinic_id claim and applies explicit tenant filters; adding a resolver alone would not enforce database isolation. |
+| refine.zip | Use later for the Platform Super Admin web app | The admin API, platform roles, clinic lifecycle and subscription endpoints do not exist yet. Creating a frontend now would be an unconnected shell. Use published Refine packages, not the 83 MB framework source archive. |
+| tusdotnet.zip | Defer upload endpoint | No approved object store, file metadata/ownership model, malware scanning, MIME allowlist or retention workflow exists. Exposing resumable uploads now could create orphaned or unsafe clinical files. |
+| Viewers.zip | Defer OHIF viewer | No DICOMweb/PACS server, DICOM ingestion, de-identification, access policy or radiology workflow is ready. The 124 MB source archive is not copied. |
+| killbill.zip | Defer subscription engine | Separate Java service is too heavy before clinic plans, invoices, payment provider integrations and subscription lifecycle are defined. Implement the domain first; evaluate Kill Bill only if requirements justify it. |
+| fastlane.zip | Defer release automation | Native Android/iOS project scaffolds and signing identities are not configured. Add Fastlane after the first reproducible mobile builds exist. |
+
+## Important implementation limits
+
+- This branch is a draft stacked on the current feature branch, not a production release.
+- No real patient data, medical images, production credentials or public endpoints are enabled.
+- Do not mark encrypted offline medical storage complete: secure token storage is a separate control.
+- No merge to main without explicit owner approval.
