@@ -6,6 +6,7 @@ import 'clinic_workflows.dart';
 import 'medical_alerts_page.dart';
 import 'staff_management_page.dart';
 import 'lab_cases_page.dart';
+import 'synthetic_images_page.dart';
 
 void main() => runApp(const DentalApp());
 
@@ -171,6 +172,22 @@ class _DentalAppState extends State<DentalApp> {
                     Navigator.pop(context);
                     appNavigator.currentState?.push(MaterialPageRoute(
                       builder: (_) => MedicalAlertsPage(
+                        api: api!,
+                        patientId: patient['id'].toString(),
+                        patientName: patient['name'].toString(),
+                        canWrite: role == 'owner' || role == 'dentist',
+                      ),
+                    ));
+                  },
+                ),
+              if (role == 'owner' || role == 'dentist' || role == 'assistant')
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.photo_library_outlined),
+                  label: const Text('مختبر صور الأسنان — بيانات اصطناعية فقط'),
+                  onPressed: () {
+                    Navigator.pop(context);
+                    appNavigator.currentState?.push(MaterialPageRoute(
+                      builder: (_) => SyntheticImagesPage(
                         api: api!,
                         patientId: patient['id'].toString(),
                         patientName: patient['name'].toString(),
