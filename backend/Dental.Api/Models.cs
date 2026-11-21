@@ -41,6 +41,7 @@ public sealed class Appointment {
     public Guid Id {get;set;}=Guid.NewGuid();
     public Guid ClinicId {get;set;}
     public Guid PatientId {get;set;}
+    public Guid OperationId {get;set;}
     public DateTimeOffset StartsAt {get;set;}
     public DateTimeOffset EndsAt {get;set;}
     public string Reason {get;set;}="";
@@ -49,6 +50,7 @@ public sealed class Invoice {
     public Guid Id {get;set;}=Guid.NewGuid();
     public Guid ClinicId {get;set;}
     public Guid PatientId {get;set;}
+    public Guid OperationId {get;set;}
     public decimal TotalMru {get;set;}
     public string Description {get;set;}="";
 }
@@ -122,9 +124,11 @@ public sealed class DentalDb(DbContextOptions<DentalDb> options):DbContext(optio
         b.Entity<Visit>().Property(x=>x.ClinicalNote).HasMaxLength(4000);
         b.Entity<Appointment>().HasKey(x=>x.Id);
         b.Entity<Appointment>().HasIndex(x=>new{x.ClinicId,x.StartsAt});
+        b.Entity<Appointment>().HasIndex(x=>new{x.ClinicId,x.OperationId}).IsUnique();
         b.Entity<Invoice>().HasKey(x=>x.Id);
         b.Entity<Invoice>().Property(x=>x.TotalMru).HasPrecision(18,2);
         b.Entity<Invoice>().HasIndex(x=>new{x.ClinicId,x.PatientId});
+        b.Entity<Invoice>().HasIndex(x=>new{x.ClinicId,x.OperationId}).IsUnique();
         b.Entity<Payment>().HasKey(x=>x.Id);
         b.Entity<Payment>().Property(x=>x.AmountMru).HasPrecision(18,2);
         b.Entity<Payment>().HasIndex(x=>new{x.ClinicId,x.OperationId}).IsUnique();

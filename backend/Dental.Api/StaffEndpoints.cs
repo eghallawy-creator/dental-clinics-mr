@@ -72,6 +72,22 @@ public static class StaffEndpoints
             return Results.Created("/api/v1/staff", new { user.Id, user.Name, user.Role });
         }).RequireAuthorization(policy => policy.RequireRole(Roles.Owner));
 
+        endpoints.MapPost("/api/v1/staff/{id:guid}/deactivate", async (
+            Guid id, ClaimsPrincipal principal, DentalDb db) =>
+        {
+            var clinic=Security.Clinic(principal);
+            if(id==Security.Actor(principal))
+                return Results.Conflict(new{error="cannot_deactivate_own_account"});
+            var user=await db.Staff.FirstOrDefaultAsync(
+                u=>u.ClinicId==clinic&&u.Id==id);
+            if(user==null)return Results.NotFound();
+            if(!user.Active)return Results.NoContent();
+            user.Active=false;
+            Security.Audit(db,principal,"staff.deactivated","staff",id);
+            await db.SaveChangesAsync();
+            return Results.NoContent();
+        }).RequireAuthorization(policy=>policy.RequireRole(Roles.Owner));
+
         return endpoints;
     }
 }

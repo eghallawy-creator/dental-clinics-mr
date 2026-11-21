@@ -58,7 +58,7 @@ expect(404, call("POST", "/api/v1/visits", b, {
     "patientId": patient_a, "toothFdi": 36, "note": "Should not be accepted",
 })[0], "clinic B cannot create visit on patient A")
 expect(404, call("POST", "/api/v1/invoices", b, {
-    "patientId": patient_a, "description": "Forbidden", "totalMru": 100,
+    "operationId": str(uuid.uuid4()), "patientId": patient_a, "description": "Forbidden", "totalMru": 100,
 })[0], "clinic B cannot invoice patient A")
 
 status, result = call("POST", "/api/v1/patients", b, {
@@ -127,14 +127,24 @@ expect(404, call("PUT", "/api/v1/treatment-plan/" + plan_id + "/status", b, {
     "status": "completed", "version": 2
 })[0], "cross-clinic treatment update denied")
 
-expect(201, call("POST", "/api/v1/appointments", a, {
+appt = {
+    "operationId": str(uuid.uuid4()),
     "patientId": patient_a, "startsAt": "2026-12-01T09:00:00Z",
-    "endsAt": "2026-12-01T09:30:00Z", "reason": "Synthetic appointment",
-})[0], "create appointment")
+    "endsAt": "2026-12-01T09:30:00Z", "reason": "Synthetic appointment"
+}
+expect(201, call("POST", "/api/v1/appointments", a, appt)[0], "create appointment")
+expect(200, call("POST", "/api/v1/appointments", a, appt)[0], "appointment idempotent retry")
+expect(409, call("POST", "/api/v1/appointments", a,
+    dict(appt, reason="Conflicting reason"))[0], "reject conflicting appointment retry")
 expect(200, call("GET", "/api/v1/appointments", a)[0], "list appointments")
-expect(201, call("POST", "/api/v1/invoices", a, {
-    "patientId": patient_a, "totalMru": 200, "description": "Synthetic treatment",
-})[0], "create invoice")
+invoice_draft = {
+    "operationId": str(uuid.uuid4()),
+    "patientId": patient_a, "totalMru": 200, "description": "Synthetic treatment"
+}
+expect(201, call("POST", "/api/v1/invoices", a, invoice_draft)[0], "create invoice")
+expect(200, call("POST", "/api/v1/invoices", a, invoice_draft)[0], "invoice idempotent retry")
+expect(409, call("POST", "/api/v1/invoices", a,
+    dict(invoice_draft, totalMru=400))[0], "reject conflicting invoice retry")
 invoice = call("GET", "/api/v1/invoices", a)[1][0]["id"]
 payment = {
     "invoiceId": invoice, "operationId": str(uuid.uuid4()),
@@ -142,6 +152,8 @@ payment = {
 }
 expect(201, call("POST", "/api/v1/payments", a, payment)[0], "create payment")
 expect(200, call("POST", "/api/v1/payments", a, payment)[0], "payment idempotent retry")
+expect(409, call("POST", "/api/v1/payments", a, dict(payment, amountMru=175))[0],
+       "reject conflicting payment retry")
 expect(409, call("POST", "/api/v1/payments", a, {
     "invoiceId": invoice, "operationId": str(uuid.uuid4()), "amountMru": 200, "method": "cash",
 })[0], "reject payment exceeding outstanding amount")
@@ -167,10 +179,29 @@ expect(409, call("POST", "/api/v1/staff", a, {
 assert len(call("GET", "/api/v1/staff", a)[1]) == 5
 accountant = login("staff-3@example.invalid")
 expect(403, call("GET", "/api/v1/patients", accountant)[0], "accountant cannot view patient list")
+code, billing_options=call("GET", "/api/v1/billing/patient-options", accountant)
+expect(200, code, "accountant can select billing patients without clinical notes")
+assert all(set(p.keys()) == {"id", "name"} for p in billing_options)
+assert any(row["id"] == patient_a for row in billing_options)
+assert all(row["id"] != patient_b for row in billing_options)
+expect(403, call("GET", "/api/v1/billing/patient-options", None)[0],
+       "billing directory authentication required")
 expect(403, call("POST", "/api/v1/staff", accountant, {
     "name": "Unauthorized", "email": "bad@example.invalid",
     "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"], "role": "assistant",
 })[0], "non-owner cannot provision staff")
 expect(200, call("GET", "/api/v1/invoices", accountant)[0], "accountant may view clinic invoices")
+
+reception = login("staff-2@example.invalid")
+expect(200, call("GET", "/api/v1/patients", reception)[0], "reception active session")
+# Do not rely on staff ordering: use the login identity from a dedicated endpoint.
+# GET /me returns the user's own ID.
+reception_id = call("GET", "/api/v1/me", reception)[1]["id"]
+expect(204, call("POST", "/api/v1/staff/" + reception_id + "/deactivate", a)[0],
+       "owner deactivates reception")
+expect(401, call("GET", "/api/v1/patients", reception)[0],
+       "deactivated JWT immediately rejected")
+expect(409, call("POST", "/api/v1/staff/" + call("GET","/api/v1/me",a)[1]["id"] + "/deactivate", a)[0],
+       "owner cannot deactivate self")
 
 print("All synthetic API smoke tests passed.")
