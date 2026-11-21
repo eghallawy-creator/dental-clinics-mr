@@ -18,7 +18,7 @@ public static class ClinicalModules
 
     public static IEndpointRouteBuilder MapClinicalModules(this IEndpointRouteBuilder api)
     {
-        api.MapGet("/api/v1/patients/{patientId:guid}/tooth-findings", async (
+        api.MapGet("patients/{patientId:guid}/tooth-findings", async (
             Guid patientId, ClaimsPrincipal user, DentalDb db) =>
         {
             var clinic = Security.Clinic(user);
@@ -35,7 +35,7 @@ public static class ClinicalModules
             return Results.Ok(findings);
         }).RequireAuthorization("medical");
 
-        api.MapPost("/api/v1/patients/{patientId:guid}/tooth-findings", async (
+        api.MapPost("patients/{patientId:guid}/tooth-findings", async (
             Guid patientId, CreateToothFinding input, ClaimsPrincipal user, DentalDb db) =>
         {
             var clinic = Security.Clinic(user);
@@ -68,7 +68,7 @@ public static class ClinicalModules
                 new{item.Id,repeated=false});
         }).RequireAuthorization("medical_write");
 
-        api.MapGet("/api/v1/patients/{patientId:guid}/treatment-plan", async (
+        api.MapGet("patients/{patientId:guid}/treatment-plan", async (
             Guid patientId, ClaimsPrincipal user, DentalDb db) =>
         {
             var clinic=Security.Clinic(user);
@@ -84,7 +84,7 @@ public static class ClinicalModules
             return Results.Ok(items);
         }).RequireAuthorization("medical");
 
-        api.MapPost("/api/v1/patients/{patientId:guid}/treatment-plan", async (
+        api.MapPost("patients/{patientId:guid}/treatment-plan", async (
             Guid patientId, CreateTreatmentPlanItem input, ClaimsPrincipal user, DentalDb db) =>
         {
             var clinic=Security.Clinic(user);
@@ -119,7 +119,7 @@ public static class ClinicalModules
                 new{item.Id,item.Status,item.Version,repeated=false});
         }).RequireAuthorization("medical_write");
 
-        api.MapPut("/api/v1/treatment-plan/{id:guid}/status", async (
+        api.MapPut("treatment-plan/{id:guid}/status", async (
             Guid id, UpdateTreatmentStatus input, ClaimsPrincipal user, DentalDb db) =>
         {
             var clinic=Security.Clinic(user);
