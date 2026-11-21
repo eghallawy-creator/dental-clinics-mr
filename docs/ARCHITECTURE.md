@@ -1,0 +1,23 @@
+# Architecture — Dental Clinics MR
+
+## Scope
+Mauritanian dental-clinic management platform planned for approximately 200 independent clinics, five staff accounts per clinic, Arabic and French interfaces, clinical visits, appointments, accounting, and eventually secure consent-based exchange.
+
+## Implemented engineering prototype
+- ASP.NET Core 10 API using PostgreSQL and Entity Framework Core.
+- JWT sign-in and role-restricted, clinic-scoped patient and financial APIs.
+- Idempotency keys on patient creation/payment, patient version checks, FDI tooth validation.
+- Flutter Arabic interface for Windows/Android/iOS from the same Dart codebase.
+- Current Flutter client is **online only**, requires a reachable API server.
+- No actual production EHR and no authorization for sharing records between clinics.
+
+## Later architecture
+- Device-enrolled secure session, MFA and server-side revocation checks.
+- Encrypted per-device SQLite/SQLCipher, durable outbox, conflict review and acknowledgements.
+- Optional small LAN gateway for in-clinic operations during internet outage.
+- Separate encrypted object storage for x-rays/documents; scoped and expiring access.
+- Patient consent and identity verification before inter-clinic transfer.
+- Audited authorization on every medical record access.
+- Verified backups, restore rehearsals, migration scripts, monitoring and legal clearance.
+
+Never use the engineering prototype with real patient identities or images.
