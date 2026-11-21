@@ -1,0 +1,29 @@
+name: Synthetic-only restic backup drill
+on:
+  pull_request:
+    paths:
+      - "scripts/drill_restic_synthetic.sh"
+      - ".github/workflows/restic-synthetic.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  restic-synthetic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check opt-in safety guard and bash syntax
+        run: |
+          bash -n scripts/drill_restic_synthetic.sh
+          if bash scripts/drill_restic_synthetic.sh 2>/dev/null; then
+            echo "ERROR: synthetic backup script bypassed its opt-in safety guard"
+            exit 1
+          fi
+      - name: Install restic from Ubuntu repositories
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends restic
+      - name: Rehearse backup and restore of one generated FAKE fixture
+        env:
+          DENTAL_RESTIC_DRILL_CONFIRM: SYNTHETIC_ONLY
+        run: bash scripts/drill_restic_synthetic.sh
