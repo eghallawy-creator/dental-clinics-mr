@@ -37,11 +37,20 @@ public sealed class Visit {
     public string ClinicalNote {get;set;}="";
     public DateTimeOffset OccurredAt {get;set;}=DateTimeOffset.UtcNow;
 }
+// Clinic-owned treatment chair. Staff may only book chairs belonging to their clinic.
+public sealed class DentalChair {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    public Guid ClinicId {get;set;}
+    public string Name {get;set;}="";
+    public bool Active {get;set;}=true;
+}
 public sealed class Appointment {
     public Guid Id {get;set;}=Guid.NewGuid();
     public Guid ClinicId {get;set;}
     public Guid PatientId {get;set;}
     public Guid OperationId {get;set;}
+    public Guid? DentistId {get;set;}
+    public Guid? ChairId {get;set;}
     public DateTimeOffset StartsAt {get;set;}
     public DateTimeOffset EndsAt {get;set;}
     public string Reason {get;set;}="";
@@ -126,6 +135,7 @@ public sealed class DentalDb(DbContextOptions<DentalDb> options):DbContext(optio
     public DbSet<Patient> Patients=>Set<Patient>();
     public DbSet<Visit> Visits=>Set<Visit>();
     public DbSet<Appointment> Appointments=>Set<Appointment>();
+    public DbSet<DentalChair> DentalChairs=>Set<DentalChair>();
     public DbSet<Invoice> Invoices=>Set<Invoice>();
     public DbSet<Payment> Payments=>Set<Payment>();
     public DbSet<AuditEvent> Audit=>Set<AuditEvent>();
@@ -144,10 +154,15 @@ public sealed class DentalDb(DbContextOptions<DentalDb> options):DbContext(optio
         b.Entity<Visit>().HasKey(x=>x.Id);
         b.Entity<Visit>().HasIndex(x=>new{x.ClinicId,x.PatientId});
         b.Entity<Visit>().Property(x=>x.ClinicalNote).HasMaxLength(4000);
+        b.Entity<DentalChair>().HasKey(x=>x.Id);
+        b.Entity<DentalChair>().HasIndex(x=>new{x.ClinicId,x.Name}).IsUnique();
+        b.Entity<DentalChair>().Property(x=>x.Name).HasMaxLength(80).IsRequired();
         b.Entity<Appointment>().HasKey(x=>x.Id);
         b.Entity<Appointment>().HasIndex(x=>new{x.ClinicId,x.StartsAt});
         b.Entity<Appointment>().HasIndex(x=>new{x.ClinicId,x.OperationId}).IsUnique();
         b.Entity<Appointment>().HasIndex(x=>new{x.ClinicId,x.PatientId,x.StartsAt,x.EndsAt});
+        b.Entity<Appointment>().HasIndex(x=>new{x.ClinicId,x.DentistId,x.StartsAt,x.EndsAt});
+        b.Entity<Appointment>().HasIndex(x=>new{x.ClinicId,x.ChairId,x.StartsAt,x.EndsAt});
         b.Entity<Appointment>().Property(x=>x.Status).HasMaxLength(20).IsRequired();
         b.Entity<Appointment>().Property(x=>x.Version).IsConcurrencyToken();
         b.Entity<Invoice>().HasKey(x=>x.Id);
