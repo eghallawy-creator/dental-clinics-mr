@@ -5,6 +5,7 @@ import os
 import uuid
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 base = os.environ.get("DENTAL_TEST_BASE", "http://127.0.0.1:5000")
 
@@ -171,6 +172,57 @@ expect(200, call("POST", "/api/v1/appointments", a, appt)[0], "appointment idemp
 expect(409, call("POST", "/api/v1/appointments", a,
     dict(appt, reason="Conflicting reason"))[0], "reject conflicting appointment retry")
 expect(200, call("GET", "/api/v1/appointments", a)[0], "list appointments")
+scheduled = call("GET", "/api/v1/appointments", a)[1][0]
+assert scheduled["status"] == "scheduled"
+
+expect(409, call("POST", "/api/v1/appointments", a, {
+    **appt, "operationId": str(uuid.uuid4()),
+    "startsAt": "2026-12-01T09:15:00Z",
+    "endsAt": "2026-12-01T09:45:00Z"
+})[0], "same patient cannot have overlapping appointment")
+expect(201, call("POST", "/api/v1/appointments", a, {
+    **appt, "operationId": str(uuid.uuid4()),
+    "startsAt": "2026-12-01T09:30:00Z",
+    "endsAt": "2026-12-01T10:00:00Z"
+})[0], "adjacent patient appointments are allowed")
+expect(201, call("POST", "/api/v1/appointments", a, {
+    **appt, "operationId": str(uuid.uuid4()),
+    "startsAt": "2026-12-01T10:00:00Z",
+    "endsAt": "2026-12-01T10:30:00Z"
+})[0], "later appointment permitted")
+# Two devices attempt to book the same patient and time simultaneously.
+concurrent_start = "2026-12-02T10:00:00Z"
+concurrent_end = "2026-12-02T10:30:00Z"
+def book_parallel(_):
+    data = dict(appt,
+        operationId=str(uuid.uuid4()),
+        startsAt=concurrent_start,
+        endsAt=concurrent_end,
+        reason="Simultaneous synthetic booking")
+    return call("POST", "/api/v1/appointments", a, data)[0]
+with ThreadPoolExecutor(max_workers=2) as pool:
+    results = list(pool.map(book_parallel, range(2)))
+assert sorted(results) == [201, 409], (
+    "Simultaneous bookings for one patient must not both succeed: " + repr(results))
+active = [
+    event for event in call("GET", "/api/v1/appointments", a)[1]
+    if event["patientId"] == patient_a and
+       event["startsAt"].startswith("2026-12-02T10:00:00") and
+       event["status"] == "scheduled"
+]
+assert len(active) == 1, "Exactly one concurrent appointment must persist"
+print("PASS: simultaneous patient booking conflict resolved")
+
+expect(404, call("POST", "/api/v1/appointments/" + scheduled["id"] + "/cancel", b)[0],
+       "other clinic cannot cancel appointment")
+expect(200, call("POST", "/api/v1/appointments/" + scheduled["id"] + "/cancel", a)[0],
+       "owner cancels synthetic appointment")
+expect(200, call("POST", "/api/v1/appointments/" + scheduled["id"] + "/cancel", a)[0],
+       "appointment cancellation is idempotent")
+expect(201, call("POST", "/api/v1/appointments", a, {
+    **appt, "operationId": str(uuid.uuid4())
+})[0], "cancelled slot can be rebooked")
+
 invoice_draft = {
     "operationId": str(uuid.uuid4()),
     "patientId": patient_a, "totalMru": 200, "description": "Synthetic treatment"
@@ -238,5 +290,23 @@ expect(401, call("GET", "/api/v1/patients", reception)[0],
        "deactivated JWT immediately rejected")
 expect(409, call("POST", "/api/v1/staff/" + call("GET","/api/v1/me",a)[1]["id"] + "/deactivate", a)[0],
        "owner cannot deactivate self")
+
+# Clinic owner can review metadata of patient-record accesses, never clinical notes.
+code, audit_a = call("GET", "/api/v1/audit/events?limit=100", a)
+expect(200, code, "owner reads own clinic's audit metadata")
+actions = {entry["action"] for entry in audit_a}
+assert "patient.read" in actions, "Patient file reading must be logged"
+assert "visits.read" in actions, "Clinical visits reading must be logged"
+assert "tooth_findings.read" in actions, "Odontogram reading must be logged"
+assert "treatment_plan.read" in actions, "Treatment plans reading must be logged"
+assert all("clinicalNote" not in entry and "note" not in entry
+           for entry in audit_a), "No clinical notes in audit listing"
+expect(403, call("GET", "/api/v1/audit/events", accountant)[0],
+       "accountant cannot read security audit events")
+code, audit_b = call("GET", "/api/v1/audit/events?limit=100", b)
+expect(200, code, "second owner reads only own audit data")
+owner_a_id = call("GET", "/api/v1/me", a)[1]["id"]
+assert all(e["actorId"] != owner_a_id for e in audit_b), (
+    "Other clinic's owner must not appear in tenant B audit listing")
 
 print("All synthetic API smoke tests passed.")

@@ -108,13 +108,18 @@ app.MapGet("/api/v1/patients",async(ClaimsPrincipal user,DentalDb db,string? sea
     }
     var data=await query.OrderBy(p=>p.UpdatedAt).ThenBy(p=>p.Id).Take(100)
         .Select(p=>new{p.Id,p.Name,p.Phone,p.Version,p.UpdatedAt}).ToListAsync();
+    Security.Audit(db,user,"patient_directory.read","clinic",clinic);
+    await db.SaveChangesAsync();
     return Results.Ok(data);
 }).RequireAuthorization("patients");
 app.MapGet("/api/v1/patients/{id:guid}",async(Guid id,ClaimsPrincipal user,DentalDb db)=>{
     var tenant=Security.Clinic(user);
     var p=await db.Patients.AsNoTracking().Where(x=>x.ClinicId==tenant&&x.Id==id)
         .Select(x=>new{x.Id,x.Name,x.Phone,x.Version,x.UpdatedAt}).FirstOrDefaultAsync();
-    return p==null?Results.NotFound():Results.Ok(p);
+    if(p==null)return Results.NotFound();
+    Security.Audit(db,user,"patient.read","patient",id);
+    await db.SaveChangesAsync();
+    return Results.Ok(p);
 }).RequireAuthorization("patients");
 app.MapPost("/api/v1/patients",async(CreatePatient input,ClaimsPrincipal user,DentalDb db)=>{
     var tenant=Security.Clinic(user);
@@ -146,6 +151,8 @@ app.MapGet("/api/v1/patients/{id:guid}/visits",async(Guid id,ClaimsPrincipal use
     var visits=await db.Visits.AsNoTracking().Where(v=>v.ClinicId==clinic&&v.PatientId==id)
         .OrderByDescending(v=>v.OccurredAt).Take(100)
         .Select(v=>new{v.Id,v.PatientId,v.ToothFdi,v.ClinicalNote,v.OccurredAt}).ToListAsync();
+    Security.Audit(db,user,"visits.read","patient",id);
+    await db.SaveChangesAsync();
     return Results.Ok(visits);
 }).RequireAuthorization("medical");
 app.MapPost("/api/v1/visits",async(CreateVisit input,ClaimsPrincipal user,DentalDb db)=>{
@@ -161,7 +168,7 @@ app.MapPost("/api/v1/visits",async(CreateVisit input,ClaimsPrincipal user,Dental
 app.MapGet("/api/v1/appointments",async(ClaimsPrincipal user,DentalDb db)=>{
     var clinic=Security.Clinic(user);
     return Results.Ok(await db.Appointments.AsNoTracking().Where(a=>a.ClinicId==clinic)
-        .OrderBy(a=>a.StartsAt).Take(100).Select(a=>new{a.Id,a.PatientId,a.StartsAt,a.EndsAt,a.Reason}).ToListAsync());
+        .OrderBy(a=>a.StartsAt).Take(100).Select(a=>new{a.Id,a.PatientId,a.StartsAt,a.EndsAt,a.Reason,a.Status,a.Version}).ToListAsync());
 }).RequireAuthorization("booking");
 app.MapPost("/api/v1/appointments",async(CreateAppointment input,ClaimsPrincipal user,DentalDb db)=>{
     var clinic=Security.Clinic(user);
@@ -173,20 +180,63 @@ app.MapPost("/api/v1/appointments",async(CreateAppointment input,ClaimsPrincipal
     var start=input.StartsAt.ToUniversalTime();
     var end=input.EndsAt.ToUniversalTime();
     var reason=input.Reason?.Trim()??"";
-    var existing=await db.Appointments.AsNoTracking().FirstOrDefaultAsync(
-        x=>x.ClinicId==clinic&&x.OperationId==input.OperationId);
-    if(existing!=null){
-        if(existing.PatientId!=input.PatientId || existing.StartsAt!=start ||
-            existing.EndsAt!=end || existing.Reason!=reason)
-            return Results.Conflict(new{error="operation_payload_mismatch"});
-        return Results.Ok(new{existing.Id,repeated=true});
+
+    // Serializable predicate reads ensure that concurrent scheduling on separate
+    // devices cannot silently create overlapping bookings for the SAME patient.
+    // Adjacent intervals do not overlap, and different patients may attend in parallel.
+    try {
+        await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        var existing=await db.Appointments.AsNoTracking().FirstOrDefaultAsync(
+            x=>x.ClinicId==clinic&&x.OperationId==input.OperationId);
+        if(existing!=null){
+            if(existing.PatientId!=input.PatientId || existing.StartsAt!=start ||
+                existing.EndsAt!=end || existing.Reason!=reason)
+                return Results.Conflict(new{error="operation_payload_mismatch"});
+            await tx.CommitAsync();
+            return Results.Ok(new{existing.Id,existing.Status,repeated=true});
+        }
+        var overlaps=await db.Appointments.AsNoTracking().AnyAsync(x=>
+            x.ClinicId==clinic && x.PatientId==input.PatientId && x.Status=="scheduled" &&
+            x.StartsAt<end && x.EndsAt>start);
+        if(overlaps)
+            return Results.Conflict(new{error="patient_appointment_overlap"});
+
+        var appointment=new Appointment{
+            ClinicId=clinic,PatientId=input.PatientId,OperationId=input.OperationId,
+            StartsAt=start,EndsAt=end,Reason=reason,Status="scheduled"
+        };
+        db.Appointments.Add(appointment);
+        Security.Audit(db,user,"appointment.created","appointment",appointment.Id);
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+        return Results.Created("/api/v1/appointments",new{
+            appointment.Id,appointment.Status,appointment.Version,repeated=false});
     }
-    var appointment=new Appointment{ClinicId=clinic,PatientId=input.PatientId,
-        OperationId=input.OperationId,StartsAt=start,EndsAt=end,Reason=reason};
-    db.Appointments.Add(appointment);
-    Security.Audit(db,user,"appointment.created","appointment",appointment.Id);
-    await db.SaveChangesAsync();
-    return Results.Created("/api/v1/appointments",new{appointment.Id,repeated=false});
+    catch(Npgsql.PostgresException e) when(e.SqlState=="40001" || e.SqlState=="23505"){
+        // Retry with the SAME operation UUID: serializable transaction was
+        // aborted or duplicate operation raced. Never acknowledge a failed write.
+        return Results.Conflict(new{error="concurrent_booking_retry"});
+    }
+    catch(DbUpdateException e) when(e.InnerException is Npgsql.PostgresException pg &&
+        (pg.SqlState=="40001" || pg.SqlState=="23505")){
+        return Results.Conflict(new{error="concurrent_booking_retry"});
+    }
+}).RequireAuthorization("booking");
+
+app.MapPost("/api/v1/appointments/{id:guid}/cancel",async(
+    Guid id,ClaimsPrincipal user,DentalDb db)=>{
+    var clinic=Security.Clinic(user);
+    var appointment=await db.Appointments.FirstOrDefaultAsync(x=>x.Id==id&&x.ClinicId==clinic);
+    if(appointment==null)return Results.NotFound();
+    if(appointment.Status=="cancelled")
+        return Results.Ok(new{appointment.Id,appointment.Status,appointment.Version,repeated=true});
+    appointment.Status="cancelled";
+    appointment.Version++;
+    appointment.CancelledAt=DateTimeOffset.UtcNow;
+    Security.Audit(db,user,"appointment.cancelled","appointment",appointment.Id);
+    try {await db.SaveChangesAsync();}
+    catch(DbUpdateConcurrencyException){return Results.Conflict(new{error="concurrent_appointment_update"});}
+    return Results.Ok(new{appointment.Id,appointment.Status,appointment.Version,repeated=false});
 }).RequireAuthorization("booking");
 
 // Billing-only patient picker: names+IDs without visits, allergies, clinical notes or x-rays.
@@ -255,6 +305,7 @@ app.MapPost("/api/v1/payments",async(CreatePayment input,ClaimsPrincipal user,De
 
 app.MapStaffRoutes();
 app.MapClinicalModules();
+app.MapAuditEvents();
 app.MapMedicalAlerts();
 app.MapFhirPreview();
 app.Run();

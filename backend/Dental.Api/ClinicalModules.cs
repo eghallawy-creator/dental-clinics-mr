@@ -30,6 +30,8 @@ public static class ClinicalModules
                 .Take(500)
                 .Select(x => new {x.Id,x.ToothFdi,x.Surface,x.Condition,x.Note,x.RecordedAt})
                 .ToListAsync();
+            Security.Audit(db,user,"tooth_findings.read","patient",patientId);
+            await db.SaveChangesAsync();
             return Results.Ok(findings);
         }).RequireAuthorization("medical");
 
@@ -66,11 +68,14 @@ public static class ClinicalModules
             var clinic=Security.Clinic(user);
             if (!await db.Patients.AnyAsync(p=>p.Id==patientId&&p.ClinicId==clinic))
                 return Results.NotFound();
-            return Results.Ok(await db.TreatmentPlanItems.AsNoTracking()
+            var items=await db.TreatmentPlanItems.AsNoTracking()
                 .Where(x=>x.ClinicId==clinic&&x.PatientId==patientId)
                 .OrderBy(x=>x.CreatedAt).Take(200)
                 .Select(x=>new{x.Id,x.ToothFdi,x.ProcedureName,x.FeeMru,x.Status,x.Version,x.CreatedAt})
-                .ToListAsync());
+                .ToListAsync();
+            Security.Audit(db,user,"treatment_plan.read","patient",patientId);
+            await db.SaveChangesAsync();
+            return Results.Ok(items);
         }).RequireAuthorization("medical");
 
         api.MapPost("/api/v1/patients/{patientId:guid}/treatment-plan", async (

@@ -399,18 +399,59 @@ class _DentalAppState extends State<DentalApp> {
     )),
   ]);
 
+  Future<void> cancelAppointment(Map<String, dynamic> item) async {
+    if (api == null || item['status'] == 'cancelled') return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('إلغاء موعد تجريبي'),
+        content: const Text('هل تريد إلغاء الموعد؟ يمكنك حجز نفس الفترة بعد الإلغاء.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext,false),
+            child: const Text('رجوع')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext,true),
+            child: const Text('تأكيد الإلغاء')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await api!.call('POST','/api/v1/appointments/' + item['id'].toString() + '/cancel');
+      if (mounted) {
+        message('تم إلغاء الموعد');
+        await refresh();
+      }
+    } catch (_) {
+      if (mounted) message('تعذر إلغاء الموعد. أعد المحاولة بعد التحقق من الاتصال.');
+    }
+  }
+
   Widget appointmentsPage() => Column(children: [
     sectionHeader('المواعيد', appointments.length.toString() + ' موعد',
       role == 'owner' || role == 'dentist' || role == 'reception' ? newAppointment : null),
     const SizedBox(height: 12),
-    Expanded(child: appointments.isEmpty ? const Center(child: Text('لا توجد مواعيد')) : ListView.builder(
-      itemCount: appointments.length,
-      itemBuilder: (context, i) => Card(child: ListTile(
-        leading: const Icon(Icons.calendar_month_outlined),
-        title: Text(appointments[i]['reason']?.toString() ?? 'موعد'),
-        subtitle: Text(appointments[i]['startsAt']?.toString() ?? ''),
+    Expanded(child: appointments.isEmpty
+      ? const Center(child: Text('لا توجد مواعيد'))
+      : ListView.builder(
+        itemCount: appointments.length,
+        itemBuilder: (context, i) {
+          final appointment = appointments[i];
+          final cancelled = appointment['status'] == 'cancelled';
+          return Card(child: ListTile(
+            leading: Icon(cancelled ? Icons.event_busy_outlined : Icons.calendar_month_outlined),
+            title: Text(appointment['reason']?.toString() ?? 'موعد'),
+            subtitle: Text(
+              (appointment['startsAt']?.toString() ?? '') +
+              (cancelled ? ' · ملغى' : ' · مؤكد'),
+            ),
+            trailing: cancelled ? const Text('ملغى') : IconButton(
+              icon: const Icon(Icons.cancel_outlined),
+              tooltip: 'إلغاء الموعد',
+              onPressed: () => cancelAppointment(appointment),
+            ),
+          ));
+        },
       )),
-    )),
   ]);
 
   Widget invoicesPage() => Column(children: [

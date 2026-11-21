@@ -45,6 +45,9 @@ public sealed class Appointment {
     public DateTimeOffset StartsAt {get;set;}
     public DateTimeOffset EndsAt {get;set;}
     public string Reason {get;set;}="";
+    public string Status {get;set;}="scheduled";
+    public int Version {get;set;}=1;
+    public DateTimeOffset? CancelledAt {get;set;}
 }
 public sealed class Invoice {
     public Guid Id {get;set;}=Guid.NewGuid();
@@ -144,6 +147,9 @@ public sealed class DentalDb(DbContextOptions<DentalDb> options):DbContext(optio
         b.Entity<Appointment>().HasKey(x=>x.Id);
         b.Entity<Appointment>().HasIndex(x=>new{x.ClinicId,x.StartsAt});
         b.Entity<Appointment>().HasIndex(x=>new{x.ClinicId,x.OperationId}).IsUnique();
+        b.Entity<Appointment>().HasIndex(x=>new{x.ClinicId,x.PatientId,x.StartsAt,x.EndsAt});
+        b.Entity<Appointment>().Property(x=>x.Status).HasMaxLength(20).IsRequired();
+        b.Entity<Appointment>().Property(x=>x.Version).IsConcurrencyToken();
         b.Entity<Invoice>().HasKey(x=>x.Id);
         b.Entity<Invoice>().Property(x=>x.TotalMru).HasPrecision(18,2);
         b.Entity<Invoice>().HasIndex(x=>new{x.ClinicId,x.PatientId});
