@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'odontogram_page.dart';
 import 'medical_alerts_page.dart';
+import 'staff_management_page.dart';
 import 'offline_demo_page.dart';
 
 void main() => runApp(const DentalApp());
@@ -389,6 +390,14 @@ class _DentalAppState extends State<DentalApp> {
       appBar: AppBar(
         title: const Text('عيادات الأسنان MR'),
         actions: [
+          if (role == 'owner')
+            IconButton(
+              tooltip: 'إدارة حسابات العيادة',
+              icon: const Icon(Icons.manage_accounts_outlined),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => ClinicStaffPage(api: api!),
+              )),
+            ),
           IconButton(onPressed: refresh, tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
           IconButton(onPressed: logout, tooltip: 'خروج', icon: const Icon(Icons.logout)),
         ],
