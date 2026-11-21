@@ -1,4 +1,4 @@
-name: API smoke and tenant isolation
+name: API smoke and PostgreSQL RLS isolation
 on:
   pull_request:
   push:
@@ -12,18 +12,30 @@ jobs:
       postgres:
         image: postgres:17
         env:
-          POSTGRES_USER: dental_dev
-          POSTGRES_PASSWORD: ci_only_password
+          POSTGRES_USER: dental_root
+          POSTGRES_PASSWORD: postgres_ci_root_password
           POSTGRES_DB: dental_demo
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U dental_dev -d dental_demo"
+          --health-cmd "pg_isready -U dental_root -d dental_demo"
           --health-interval 5s
           --health-timeout 3s
           --health-retries 15
     env:
-      ConnectionStrings__Default: Host=127.0.0.1;Port=5432;Database=dental_demo;Username=dental_dev;Password=ci_only_password
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGPASSWORD: postgres_ci_root_password
+      POSTGRES_USER: dental_root
+      POSTGRES_DB: dental_demo
+      DENTAL_DB_ADMIN_PASSWORD: postgres_ci_root_password
+      DENTAL_DB_MIGRATOR_PASSWORD: migrator_ci_password
+      DENTAL_DB_APP_PASSWORD: app_ci_password
+      ConnectionStrings__Default: Host=127.0.0.1;Port=5432;Database=dental_demo;Username=dental_app;Password=app_ci_password
+      ConnectionStrings__Migrator: Host=127.0.0.1;Port=5432;Database=dental_demo;Username=dental_migrator;Password=migrator_ci_password
+      DENTAL_APP_DATABASE_URL: postgresql://dental_app:app_ci_password@127.0.0.1:5432/dental_demo
+      DENTAL_MIGRATOR_DATABASE_URL: postgresql://dental_migrator:migrator_ci_password@127.0.0.1:5432/dental_demo
+      DENTAL_SUPERUSER_DATABASE_URL: postgresql://dental_root:postgres_ci_root_password@127.0.0.1:5432/dental_demo
       DENTAL_JWT_SECRET: This_is_only_a_synthetic_CI_test_key_Change_Me_987654321
       DENTAL_JWT_ISSUER: dental-mr
       DENTAL_JWT_AUDIENCE: dental-app
@@ -40,14 +52,28 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Provision non-overlapping database roles
+        run: sh infra/postgres/init/01-roles.sh
       - name: Build .NET API
         run: dotnet build backend/Dental.Api -c Release
-      - name: Bootstrap synthetic test clinics
+      - name: Create synthetic schema with migrator role
+        run: dotnet run --project backend/Dental.Api --configuration Release --no-build -- --ensure-demo-schema
+      - name: Apply FORCE RLS and composite tenant constraints
+        env:
+          PGPASSWORD: ${{ env.DENTAL_DB_MIGRATOR_PASSWORD }}
+        run: |
+          psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
+            -f infra/migrations/20261121_postgres_rls_tenant_isolation.sql
+      - name: Bootstrap synthetic tenants and platform administrator
         run: |
           DENTAL_BOOTSTRAP_EMAIL=clinic-a@example.invalid dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-demo
           DENTAL_BOOTSTRAP_EMAIL=clinic-b@example.invalid dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-demo
           dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-platform-admin
-      - name: Start API and execute isolation smoke checks
+      - name: Start API and execute HTTP isolation checks
         run: |
           dotnet run --project backend/Dental.Api --configuration Release --no-build > /tmp/dental-api.log 2>&1 &
           echo $! > /tmp/dental-api.pid
@@ -60,6 +86,14 @@ jobs:
             exit 1
           fi
           python3 scripts/smoke_api.py
+      - name: Execute direct PostgreSQL RLS tests
+        run: python3 scripts/smoke_rls.py
+      - name: Reject unreviewed EF filter bypasses
+        run: |
+          if grep -R -nE 'IgnoreQueryFilters\(|FromSqlRaw\(' backend/Dental.Api --include='*.cs'; then
+            echo "Unreviewed EF query-filter/raw-SQL bypass detected"
+            exit 1
+          fi
       - name: API log on failure
         if: failure()
         run: cat /tmp/dental-api.log || true
