@@ -22,7 +22,7 @@ jobs:
       - name: Check example container compose syntax
         run: |
           cp infra/powersync-lab/.env.example infra/powersync-lab/.env
-          POWERSYNC_CONFIG_B64="$(base64 < infra/powersync-lab/powersync.yaml | tr -d '\\n')" \\
-            docker compose --env-file infra/powersync-lab/.env \\
-            -f infra/powersync-lab/compose.yaml \\
+          POWERSYNC_CONFIG_B64="$(base64 < infra/powersync-lab/powersync.yaml | tr -d '\n')" \
+            docker compose --env-file infra/powersync-lab/.env \
+            -f infra/powersync-lab/compose.yaml \
             --profile powersync-lab config --quiet
