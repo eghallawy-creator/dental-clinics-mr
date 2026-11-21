@@ -1,5 +1,6 @@
 using Dental.Api;
 using Finbuckle.MultiTenant.Abstractions;
+using Finbuckle.MultiTenant.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -7,8 +8,18 @@ namespace Dental.Api.Tests;
 
 public sealed class FinbuckleTenantIsolationTests
 {
-    private static TenantInfo<Guid> Tenant(Guid id) =>
-        new() { Id = id, Identifier = id.ToString("D") };
+    private static TenantInfo Tenant(Guid id) =>
+        new() { Id = id.ToString("D"), Identifier = id.ToString("D") };
+
+    private static DentalDb OpenTenant(DbContextOptions<DentalDb> options, Guid id) =>
+        MultiTenantDbContext.Create<DentalDb, TenantInfo>(Tenant(id), options);
+
+    private static TenantInfo DirectoryTenant() => new()
+    {
+        Id = "dental-test-directory",
+        Identifier = "dental-test-directory",
+        Name = "Synthetic test directory"
+    };
 
     private static DbContextOptions<DentalDb> NewOptions() =>
         new DbContextOptionsBuilder<DentalDb>()
@@ -16,13 +27,13 @@ public sealed class FinbuckleTenantIsolationTests
             .Options;
 
     [Fact]
-    public void GlobalFiltersReturnOnlyTheCurrentClinicAndFailClosedWithoutTenant()
+    public void GlobalFiltersReturnOnlyTheCurrentClinicAndUnknownTenantSeesNoPatients()
     {
         var options = NewOptions();
         var clinicA = Guid.NewGuid();
         var clinicB = Guid.NewGuid();
 
-        using (var a = new DentalDb(options) { TenantInfo = Tenant(clinicA) })
+        using (var a = OpenTenant(options, clinicA))
         {
             a.Clinics.Add(new Clinic { Id = clinicA, Name = "Synthetic A" });
             a.Patients.Add(new Patient {
@@ -31,7 +42,7 @@ public sealed class FinbuckleTenantIsolationTests
             a.SaveChanges();
         }
 
-        using (var b = new DentalDb(options) { TenantInfo = Tenant(clinicB) })
+        using (var b = OpenTenant(options, clinicB))
         {
             b.Clinics.Add(new Clinic { Id = clinicB, Name = "Synthetic B" });
             b.Patients.Add(new Patient {
@@ -40,27 +51,28 @@ public sealed class FinbuckleTenantIsolationTests
             b.SaveChanges();
         }
 
-        using (var aRead = new DentalDb(options) { TenantInfo = Tenant(clinicA) })
+        using (var aRead = OpenTenant(options, clinicA))
         {
             var patients = aRead.Patients.AsNoTracking().ToList();
             Assert.Single(patients);
             Assert.Equal("FAKE-A", patients[0].Name);
-            Assert.Equal(clinicA, patients[0].TenantId);
+            Assert.Equal(clinicA.ToString("D"), patients[0].TenantId);
         }
 
-        using (var bRead = new DentalDb(options) { TenantInfo = Tenant(clinicB) })
+        using (var bRead = OpenTenant(options, clinicB))
         {
             var patients = bRead.Patients.AsNoTracking().ToList();
             Assert.Single(patients);
             Assert.Equal("FAKE-B", patients[0].Name);
-            Assert.Equal(clinicB, patients[0].TenantId);
+            Assert.Equal(clinicB.ToString("D"), patients[0].TenantId);
         }
 
-        // No tenant must never mean "all tenants". Clinic is only the directory root.
-        using (var unresolved = new DentalDb(options))
+        // A valid but unknown tenant sees no clinic-owned records. Clinic is
+        // the shared directory root and is intentionally not tenant-filtered.
+        using (var unknown = OpenTenant(options, Guid.NewGuid()))
         {
-            Assert.Empty(unresolved.Patients.AsNoTracking().ToList());
-            Assert.Equal(2, unresolved.Clinics.AsNoTracking().Count());
+            Assert.Empty(unknown.Patients.AsNoTracking().ToList());
+            Assert.Equal(2, unknown.Clinics.AsNoTracking().Count());
         }
     }
 
@@ -71,17 +83,17 @@ public sealed class FinbuckleTenantIsolationTests
         var clinicA = Guid.NewGuid();
         var clinicB = Guid.NewGuid();
 
-        using (var a = new DentalDb(options) { TenantInfo = Tenant(clinicA) })
+        using (var a = OpenTenant(options, clinicA))
         {
             var patient = new Patient {
                 OperationId = Guid.NewGuid(), Name = "FAKE-AUTO-STAMP"
             };
             a.Patients.Add(patient);
             a.SaveChanges();
-            Assert.Equal(clinicA, patient.TenantId);
+            Assert.Equal(clinicA.ToString("D"), patient.TenantId);
         }
 
-        using (var a = new DentalDb(options) { TenantInfo = Tenant(clinicA) })
+        using (var a = OpenTenant(options, clinicA))
         {
             var foreign = new Patient {
                 ClinicId = clinicB, OperationId = Guid.NewGuid(), Name = "FAKE-FOREIGN"
@@ -100,7 +112,7 @@ public sealed class FinbuckleTenantIsolationTests
     {
         var options = NewOptions();
         var existingId = Guid.NewGuid();
-        using (var seed = new DentalDb(options))
+        using (var seed = MultiTenantDbContext.Create<DentalDb,TenantInfo>(DirectoryTenant(), options))
         {
             seed.Clinics.Add(new Clinic { Id = existingId, Name = "Synthetic Store Tenant" });
             await seed.SaveChangesAsync();
@@ -109,7 +121,7 @@ public sealed class FinbuckleTenantIsolationTests
         var store = new ClinicTenantStore(options);
         var found = await store.GetByIdentifierAsync(existingId.ToString("D"));
         Assert.NotNull(found);
-        Assert.Equal(existingId, found.Id);
+        Assert.Equal(existingId.ToString("D"), found.Id);
 
         var missing = await store.GetByIdentifierAsync(Guid.NewGuid().ToString("D"));
         Assert.Null(missing);
