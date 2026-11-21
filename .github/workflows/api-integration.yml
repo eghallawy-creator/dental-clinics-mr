@@ -1,0 +1,57 @@
+name: API integration
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  two-clinic-smoke:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: dental_demo
+          POSTGRES_USER: dental_dev
+          POSTGRES_PASSWORD: integration_only_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U dental_dev -d dental_demo"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    env:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://127.0.0.1:5000
+      DENTAL_DEMO_SCHEMA: 'true'
+      ConnectionStrings__Default: Host=127.0.0.1;Port=5432;Database=dental_demo;Username=dental_dev;Password=integration_only_password
+      DENTAL_JWT_SECRET: IntegrationTestOnly_ChangeThisNeverUseForProduction_123456789
+      DENTAL_JWT_ISSUER: dental-mr
+      DENTAL_JWT_AUDIENCE: dental-app
+      DENTAL_BOOTSTRAP_EMAIL: owner.one@example.invalid
+      DENTAL_BOOTSTRAP_PASSWORD: SyntheticOnlyOwnerPassword_1234
+      DENTAL_BOOTSTRAP_EMAIL_2: owner.two@example.invalid
+      DENTAL_BOOTSTRAP_PASSWORD_2: SyntheticOnlySecondOwner_5678
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Start Development API
+        run: |
+          dotnet run --project backend/Dental.Api -- --bootstrap-demo > /tmp/dental-api.log 2>&1 &
+          echo $! > /tmp/dental-api.pid
+          for n in $(seq 1 100); do
+            if curl --silent --fail http://127.0.0.1:5000/health > /dev/null; then
+              echo "API ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/dental-api.log
+          exit 1
+      - name: Validate isolation, medical access, 5-account limit, payment operations
+        run: python3 tests/api_smoke.py
+      - name: Show startup failure logs only
+        if: failure()
+        run: tail -80 /tmp/dental-api.log || true
