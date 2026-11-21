@@ -151,12 +151,29 @@ public sealed class LabCase {
     public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
 }
 
+// Experimental, single-patient PNG attachment. This is a DEMO-ONLY binary store:
+// medical records/images must not be uploaded before an independent security review.
+public sealed class SyntheticPatientImage {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    public Guid ClinicId {get;set;}
+    public Guid PatientId {get;set;}
+    public Guid AuthorId {get;set;}
+    public Guid OperationId {get;set;}
+    public string Caption {get;set;}="";
+    public string MimeType {get;set;}="image/png";
+    public string Sha256Hex {get;set;}="";
+    public byte[] PngBytes {get;set;}=[];
+    public int ByteLength {get;set;}
+    public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
+}
+
 public sealed class DentalDb(DbContextOptions<DentalDb> options):DbContext(options) {
     public DbSet<Clinic> Clinics=>Set<Clinic>();
     public DbSet<StaffUser> Staff=>Set<StaffUser>();
     public DbSet<Patient> Patients=>Set<Patient>();
     public DbSet<Visit> Visits=>Set<Visit>();
     public DbSet<LabCase> LabCases=>Set<LabCase>();
+    public DbSet<SyntheticPatientImage> SyntheticPatientImages=>Set<SyntheticPatientImage>();
     public DbSet<Appointment> Appointments=>Set<Appointment>();
     public DbSet<DentalChair> DentalChairs=>Set<DentalChair>();
     public DbSet<Invoice> Invoices=>Set<Invoice>();
@@ -229,6 +246,12 @@ public sealed class DentalDb(DbContextOptions<DentalDb> options):DbContext(optio
         b.Entity<LabCase>().Property(x=>x.FeeMru).HasPrecision(18,2);
         b.Entity<LabCase>().Property(x=>x.Status).HasMaxLength(16).IsRequired();
         b.Entity<LabCase>().Property(x=>x.Version).IsConcurrencyToken();
+        b.Entity<SyntheticPatientImage>().HasKey(x=>x.Id);
+        b.Entity<SyntheticPatientImage>().HasIndex(x=>new{x.ClinicId,x.OperationId}).IsUnique();
+        b.Entity<SyntheticPatientImage>().HasIndex(x=>new{x.ClinicId,x.PatientId,x.CreatedAt});
+        b.Entity<SyntheticPatientImage>().Property(x=>x.Caption).HasMaxLength(120);
+        b.Entity<SyntheticPatientImage>().Property(x=>x.MimeType).HasMaxLength(20);
+        b.Entity<SyntheticPatientImage>().Property(x=>x.Sha256Hex).HasMaxLength(64).IsRequired();
         b.Entity<AuditEvent>().HasKey(x=>x.Id);
         b.Entity<AuditEvent>().HasIndex(x=>new{x.ClinicId,x.Timestamp});
     }
