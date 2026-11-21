@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:drift_flutter/drift_flutter.dart';
@@ -7,6 +8,7 @@ import 'package:drift_flutter/drift_flutter.dart';
 class SyntheticDemoDb extends GeneratedDatabase {
   SyntheticDemoDb() : super.connect(driftDatabase(name: 'dental_mr_synthetic_demo'));
   SyntheticDemoDb.memory() : super(NativeDatabase.memory());
+  SyntheticDemoDb.testFile(File file) : super(NativeDatabase(file));
 
   @override
   int get schemaVersion => 1;
