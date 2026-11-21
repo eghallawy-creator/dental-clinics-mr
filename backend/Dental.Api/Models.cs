@@ -129,11 +129,34 @@ public sealed class MedicalAlert
     public DateTimeOffset? ResolvedAt {get;set;}
 }
 
+// Laboratory orders are clinic-owned, immutable at creation, and versioned for status changes.
+public sealed class LabCase {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    public Guid ClinicId {get;set;}
+    public Guid PatientId {get;set;}
+    public Guid AuthorId {get;set;}
+    public Guid OperationId {get;set;}
+    public string LabName {get;set;}="";
+    public string CaseType {get;set;}="";
+    public int? ToothFdi {get;set;}
+    public string? Shade {get;set;}
+    public decimal FeeMru {get;set;}
+    public string Note {get;set;}="";
+    public string Status {get;set;}="sent";
+    public int Version {get;set;}=1;
+    public DateTimeOffset SentAt {get;set;}=DateTimeOffset.UtcNow;
+    public DateTimeOffset? DueAt {get;set;}
+    public DateTimeOffset? ReceivedAt {get;set;}
+    public DateTimeOffset? SeatedAt {get;set;}
+    public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
+}
+
 public sealed class DentalDb(DbContextOptions<DentalDb> options):DbContext(options) {
     public DbSet<Clinic> Clinics=>Set<Clinic>();
     public DbSet<StaffUser> Staff=>Set<StaffUser>();
     public DbSet<Patient> Patients=>Set<Patient>();
     public DbSet<Visit> Visits=>Set<Visit>();
+    public DbSet<LabCase> LabCases=>Set<LabCase>();
     public DbSet<Appointment> Appointments=>Set<Appointment>();
     public DbSet<DentalChair> DentalChairs=>Set<DentalChair>();
     public DbSet<Invoice> Invoices=>Set<Invoice>();
@@ -195,6 +218,17 @@ public sealed class DentalDb(DbContextOptions<DentalDb> options):DbContext(optio
         b.Entity<TreatmentPlanItem>().Property(x=>x.FeeMru).HasPrecision(18,2);
         b.Entity<TreatmentPlanItem>().Property(x=>x.Status).HasMaxLength(24);
         b.Entity<TreatmentPlanItem>().Property(x=>x.Version).IsConcurrencyToken();
+        b.Entity<LabCase>().HasKey(x=>x.Id);
+        b.Entity<LabCase>().HasIndex(x=>new{x.ClinicId,x.OperationId}).IsUnique();
+        b.Entity<LabCase>().HasIndex(x=>new{x.ClinicId,x.PatientId,x.CreatedAt});
+        b.Entity<LabCase>().HasIndex(x=>new{x.ClinicId,x.Status,x.DueAt});
+        b.Entity<LabCase>().Property(x=>x.LabName).HasMaxLength(160).IsRequired();
+        b.Entity<LabCase>().Property(x=>x.CaseType).HasMaxLength(120).IsRequired();
+        b.Entity<LabCase>().Property(x=>x.Shade).HasMaxLength(40);
+        b.Entity<LabCase>().Property(x=>x.Note).HasMaxLength(1000);
+        b.Entity<LabCase>().Property(x=>x.FeeMru).HasPrecision(18,2);
+        b.Entity<LabCase>().Property(x=>x.Status).HasMaxLength(16).IsRequired();
+        b.Entity<LabCase>().Property(x=>x.Version).IsConcurrencyToken();
         b.Entity<AuditEvent>().HasKey(x=>x.Id);
         b.Entity<AuditEvent>().HasIndex(x=>new{x.ClinicId,x.Timestamp});
     }
