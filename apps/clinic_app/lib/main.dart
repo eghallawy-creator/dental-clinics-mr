@@ -145,6 +145,7 @@ class _DentalAppState extends State<DentalApp> {
       api = null;
       role = '';
       userName = '';
+      platformLogin = false;
       patients = [];
       appointments = [];
       invoices = [];
