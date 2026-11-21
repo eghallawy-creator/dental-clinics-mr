@@ -71,6 +71,60 @@ expect(404, call("GET", "/api/v1/patients/" + patient_b, a)[0], "clinic A cannot
 assert len(call("GET", "/api/v1/patients", a)[1]) == 1
 assert len(call("GET", "/api/v1/patients", b)[1]) == 1
 
+# Experimental synthetic-only PNG gallery (no real patient images or X-rays).
+# Generated 24x24 pixel graphic; this fixture is not copied from Apexo.
+synthetic_png = (
+    "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAOElEQVR4nGN49OoLVRDDCDFIrn8BHH3aHwlHuMRHokHEaEYWH4kGDb5YG3wGUYKGsUEAHA0bzE4TNDUAAAAASUVORK5CYII="
+)
+images_a = "/api/v1/demo/patients/" + patient_a + "/images"
+image_input = {
+    "operationId": str(uuid.uuid4()), "mimeType": "image/png",
+    "base64Data": synthetic_png,
+    "caption": "SYNTHETIC TEST PATTERN - NO PATIENT DATA",
+}
+code, image_record = call("POST", images_a, a, image_input)
+expect(201, code, "authorized clinician creates synthetic PNG")
+image_id = image_record["id"]
+expect(200, call("POST", images_a, a, image_input)[0],
+       "synthetic image creation retry returns original record")
+expect(409, call("POST", images_a, a,
+                 dict(image_input, caption="CHANGED TEST CAPTION"))[0],
+       "image operation UUID cannot silently change caption")
+expect(400, call("POST", images_a, a,
+                 dict(image_input, operationId=str(uuid.uuid4()),
+                      mimeType="image/svg+xml"))[0],
+       "SVG image rejected")
+expect(400, call("POST", images_a, a,
+                 dict(image_input, operationId=str(uuid.uuid4()),
+                      base64Data="NOT_AN_IMAGE"))[0],
+       "corrupt PNG bytes rejected")
+code, listed_images = call("GET", images_a, a)
+expect(200, code, "authorized clinician lists own synthetic images")
+assert len(listed_images) == 1 and listed_images[0]["id"] == image_id
+assert "base64Data" not in listed_images[0], "image bytes must not be listed"
+code, preview = call("GET", images_a + "/" + image_id, a)
+expect(200, code, "authorized clinician previews synthetic PNG")
+assert preview["base64Data"] == synthetic_png
+assert len(preview["sha256Hex"]) == 64
+expect(401, call("GET", images_a)[0],
+       "anonymous synthetic image access denied")
+expect(404, call("GET", images_a, b)[0],
+       "other clinic cannot list clinic A synthetic images")
+expect(404, call("GET", images_a + "/" + image_id, b)[0],
+       "other clinic cannot read clinic A synthetic PNG")
+expect(404, call("POST", images_a, b,
+                 dict(image_input, operationId=str(uuid.uuid4())))[0],
+       "other clinic cannot upload to clinic A patient")
+expect(200, call("GET",
+                 "/api/v1/demo/patients/" + patient_b + "/images", b)[0],
+       "other clinic may list only its own synthetic images")
+code, image_audit = call("GET", "/api/v1/audit/events?limit=100", a)
+expect(200, code, "owner can audit synthetic image reads")
+assert any(e["action"] == "synthetic_image.read" and
+           e["subjectId"] == image_id for e in image_audit)
+assert all("base64Data" not in event and "pngBytes" not in event
+           for event in image_audit), "audit must exclude image bytes"
+
 expect(201, call("POST", "/api/v1/visits", a, {
     "patientId": patient_a, "toothFdi": 36, "note": "Synthetic note",
 })[0], "new clinical visit")
@@ -432,6 +486,13 @@ assert sorted(statuses) == [201, 409], (
 print("PASS: parallel booking for a single chair is serialized")
 
 accountant = login("staff-3@example.invalid")
+expect(403, call("GET", images_a, accountant)[0],
+       "accountant cannot list synthetic images")
+expect(403, call("GET", images_a + "/" + image_id, accountant)[0],
+       "accountant cannot view synthetic images")
+expect(403, call("POST", images_a, accountant,
+                 dict(image_input, operationId=str(uuid.uuid4())))[0],
+       "accountant cannot upload synthetic images")
 expect(403, call("POST", "/api/v1/scheduling/chairs", accountant,
                  {"name": "Unauthorized Chair"})[0],
        "accountant cannot provision dental chairs")
