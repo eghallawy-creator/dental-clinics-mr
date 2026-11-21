@@ -1,0 +1,400 @@
+import 'package:flutter/material.dart';
+import 'api.dart';
+
+void main() => runApp(const DentalApp());
+
+class DentalApp extends StatefulWidget {
+  const DentalApp({super.key});
+
+  @override
+  State<DentalApp> createState() => _DentalAppState();
+}
+
+class _DentalAppState extends State<DentalApp> {
+  final address = TextEditingController(text: const String.fromEnvironment(
+    'API_BASE_URL', defaultValue: 'http://127.0.0.1:5000',
+  ));
+  final email = TextEditingController();
+  final password = TextEditingController();
+  DentalApi? api;
+  String userName = '';
+  String role = '';
+  String? error;
+  bool loading = false;
+  int selected = 0;
+  List<Map<String, dynamic>> patients = [];
+  List<Map<String, dynamic>> appointments = [];
+  List<Map<String, dynamic>> invoices = [];
+
+  @override
+  void dispose() {
+    address.dispose();
+    email.dispose();
+    password.dispose();
+    super.dispose();
+  }
+
+  Future<void> login() async {
+    setState(() { loading = true; error = null; });
+    try {
+      final client = DentalApi(address.text.trim().replaceAll(RegExp(r'/$'), ''));
+      final result = await client.call('POST', '/api/v1/auth/login', {
+        'email': email.text.trim(), 'password': password.text,
+      });
+      client.accessToken = result['accessToken'] as String;
+      final me = await client.call('GET', '/api/v1/me');
+      if (!mounted) return;
+      setState(() {
+        api = client;
+        role = result['role'] as String;
+        userName = me['name'] as String;
+        password.clear();
+      });
+      await refresh();
+    } catch (exception) {
+      if (mounted) setState(() { error = exception.toString(); });
+    } finally {
+      if (mounted) setState(() { loading = false; });
+    }
+  }
+
+  Future<void> refresh() async {
+    if (api == null) return;
+    try {
+      final p = role == 'accountant'
+          ? <Map<String, dynamic>>[]
+          : await api!.list('/api/v1/patients');
+      final a = role == 'assistant' || role == 'accountant'
+          ? <Map<String, dynamic>>[]
+          : await api!.list('/api/v1/appointments');
+      final i = role == 'owner' || role == 'reception' || role == 'accountant'
+          ? await api!.list('/api/v1/invoices')
+          : <Map<String, dynamic>>[];
+      if (mounted) setState(() { patients = p; appointments = a; invoices = i; });
+    } catch (exception) {
+      message('خطأ الاتصال: ' + exception.toString());
+    }
+  }
+
+  void message(String text) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  void logout() {
+    setState(() {
+      api = null;
+      role = '';
+      userName = '';
+      patients = [];
+      appointments = [];
+      invoices = [];
+      selected = 0;
+    });
+  }
+
+  Future<void> addPatient() async {
+    final name = TextEditingController();
+    final phone = TextEditingController();
+    final result = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('تسجيل مريض'),
+        content: SizedBox(width: 390, child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: name, decoration: const InputDecoration(labelText: 'اسم المريض')),
+            const SizedBox(height: 12),
+            TextField(controller: phone, decoration: const InputDecoration(labelText: 'رقم الهاتف')),
+          ],
+        )),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(context, {'name': name.text, 'phone': phone.text}), child: const Text('حفظ')),
+        ],
+      ),
+    );
+    if (result == null) return;
+    if (result['name']!.trim().isEmpty) {
+      message('اسم المريض مطلوب');
+      return;
+    }
+    try {
+      await api!.call('POST', '/api/v1/patients', {
+        'operationId': newOperationId(),
+        'name': result['name'],
+        'phone': result['phone'],
+      });
+      message('تم تسجيل المريض التجريبي');
+      await refresh();
+    } catch (exception) {
+      message('لم يتم الحفظ: ' + exception.toString());
+    } finally {
+      name.dispose();
+      phone.dispose();
+    }
+  }
+
+  Future<void> openPatient(Map<String, dynamic> patient) async {
+    try {
+      final visits = role == 'reception'
+          ? <Map<String, dynamic>>[]
+          : await api!.list('/api/v1/patients/' + patient['id'].toString() + '/visits');
+      if (!mounted) return;
+      await showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (context) => SafeArea(child: SizedBox(
+          height: MediaQuery.sizeOf(context).height * .7,
+          child: Padding(padding: const EdgeInsets.all(20), child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(patient['name'].toString(), style: Theme.of(context).textTheme.headlineSmall),
+              Text('الهاتف: ' + (patient['phone']?.toString() ?? '')),
+              const SizedBox(height: 16),
+              Row(children: [
+                const Expanded(child: Text('الجلسات العلاجية')),
+                if (role == 'dentist' || role == 'owner')
+                  FilledButton.icon(
+                    onPressed: () { Navigator.pop(context); addVisit(patient); },
+                    icon: const Icon(Icons.add),
+                    label: const Text('جلسة جديدة'),
+                  ),
+              ]),
+              const Divider(),
+              Expanded(child: visits.isEmpty
+                  ? const Center(child: Text('لا توجد جلسات متاحة'))
+                  : ListView.builder(
+                      itemCount: visits.length,
+                      itemBuilder: (context, index) {
+                        final item = visits[index];
+                        return ListTile(
+                          leading: const Icon(Icons.medical_information_outlined),
+                          title: Text(item['clinicalNote']?.toString() ?? ''),
+                          subtitle: Text('رقم السن: ' + (item['toothFdi']?.toString() ?? '-')),
+                        );
+                      },
+                    )),
+            ],
+          ))),
+        )),
+      );
+    } catch (exception) {
+      message('تعذر قراءة الملف: ' + exception.toString());
+    }
+  }
+
+  Future<void> addVisit(Map<String, dynamic> patient) async {
+    final tooth = TextEditingController();
+    final note = TextEditingController();
+    final result = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('تسجيل جلسة أسنان'),
+        content: SizedBox(width: 390, child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: tooth, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'رقم السن FDI (مثل 36)')),
+            const SizedBox(height: 12),
+            TextField(controller: note, maxLines: 4, decoration: const InputDecoration(labelText: 'ملاحظة طبية تجريبية')),
+          ],
+        )),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(context, {'tooth': tooth.text, 'note': note.text}), child: const Text('حفظ')),
+        ],
+      ),
+    );
+    if (result == null) return;
+    final number = int.tryParse(result['tooth']!);
+    if (result['note']!.trim().isEmpty || (result['tooth']!.isNotEmpty && (number == null || !validFdiTooth(number)))) {
+      message('الملاحظة أو رقم السن غير صالح');
+      return;
+    }
+    try {
+      await api!.call('POST', '/api/v1/visits', {
+        'patientId': patient['id'],
+        'toothFdi': number,
+        'note': result['note'],
+      });
+      message('حُفظت الجلسة التجريبية');
+    } catch (exception) {
+      message('تعذر حفظ الجلسة: ' + exception.toString());
+    } finally {
+      tooth.dispose();
+      note.dispose();
+    }
+  }
+
+  Widget loginPage() => Scaffold(
+    body: Center(child: SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: Card(child: Padding(padding: const EdgeInsets.all(28), child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircleAvatar(radius: 34, child: Icon(Icons.medical_services_outlined, size: 34)),
+            const SizedBox(height: 16),
+            Text('منصة عيادات الأسنان', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 8),
+            const Text('موريتانيا • تطبيق تجريبي للكمبيوتر والهاتف'),
+            const SizedBox(height: 16),
+            const Text('⚠️ يمنع إدخال بيانات مرضى حقيقية في هذه النسخة.', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF9A4A00))),
+            const SizedBox(height: 22),
+            TextField(controller: address, decoration: const InputDecoration(labelText: 'عنوان الخادم')),
+            const SizedBox(height: 12),
+            TextField(controller: email, decoration: const InputDecoration(labelText: 'البريد الإلكتروني')),
+            const SizedBox(height: 12),
+            TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور')),
+            const SizedBox(height: 14),
+            if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
+            SizedBox(width: double.infinity, child: FilledButton.icon(
+              onPressed: loading ? null : login,
+              icon: const Icon(Icons.login),
+              label: Text(loading ? 'اتصال...' : 'تسجيل الدخول'),
+            )),
+          ],
+        ))),
+      ),
+    )),
+  );
+
+  Widget sectionHeader(String title, String detail, VoidCallback? onCreate) => Row(children: [
+    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(title, style: Theme.of(context).textTheme.headlineSmall),
+      Text(detail, style: Theme.of(context).textTheme.bodySmall),
+    ])),
+    if (onCreate != null) FilledButton.icon(
+      onPressed: onCreate,
+      icon: const Icon(Icons.add),
+      label: const Text('إضافة'),
+    ),
+  ]);
+
+  Widget dashboard() => ListView(children: [
+    Text('مرحبًا، ' + userName, style: Theme.of(context).textTheme.headlineMedium),
+    const SizedBox(height: 8),
+    Text('صلاحية الحساب: ' + role),
+    const SizedBox(height: 20),
+    ...[
+      ('المرضى المسجلون', patients.length, Icons.people_outline),
+      ('المواعيد', appointments.length, Icons.event_available_outlined),
+      ('الفواتير', invoices.length, Icons.receipt_long_outlined),
+    ].map((item) => Card(child: ListTile(
+      contentPadding: const EdgeInsets.all(18),
+      leading: Icon(item.$3, size: 30),
+      title: Text(item.$1),
+      trailing: Text(item.$2.toString(), style: Theme.of(context).textTheme.headlineSmall),
+    ))),
+    const Card(child: Padding(
+      padding: EdgeInsets.all(18),
+      child: Text('لا تزال المزامنة دون إنترنت وتبادل الملفات الطبية غير منفذين. كل البيانات هنا يجب أن تكون افتراضية.'),
+    )),
+  ]);
+
+  Widget patientsPage() => Column(children: [
+    sectionHeader('المرضى', patients.length.toString() + ' ملف',
+      role == 'owner' || role == 'dentist' || role == 'reception' ? addPatient : null),
+    const SizedBox(height: 12),
+    Expanded(child: patients.isEmpty ? const Center(child: Text('لا توجد ملفات مرضى تجريبية')) : ListView.builder(
+      itemCount: patients.length,
+      itemBuilder: (context, i) => Card(child: ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+        title: Text(patients[i]['name']?.toString() ?? ''),
+        subtitle: Text(patients[i]['phone']?.toString() ?? ''),
+        trailing: const Icon(Icons.chevron_left),
+        onTap: () => openPatient(patients[i]),
+      )),
+    )),
+  ]);
+
+  Widget appointmentsPage() => Column(children: [
+    sectionHeader('المواعيد', appointments.length.toString() + ' موعد', null),
+    const SizedBox(height: 12),
+    Expanded(child: appointments.isEmpty ? const Center(child: Text('لا توجد مواعيد')) : ListView.builder(
+      itemCount: appointments.length,
+      itemBuilder: (context, i) => Card(child: ListTile(
+        leading: const Icon(Icons.calendar_month_outlined),
+        title: Text(appointments[i]['reason']?.toString() ?? 'موعد'),
+        subtitle: Text(appointments[i]['startsAt']?.toString() ?? ''),
+      )),
+    )),
+  ]);
+
+  Widget invoicesPage() => Column(children: [
+    sectionHeader('الفواتير', invoices.length.toString() + ' فاتورة', null),
+    const SizedBox(height: 12),
+    Expanded(child: invoices.isEmpty ? const Center(child: Text('لا توجد فواتير')) : ListView.builder(
+      itemCount: invoices.length,
+      itemBuilder: (context, i) => Card(child: ListTile(
+        leading: const Icon(Icons.receipt_long_outlined),
+        title: Text(invoices[i]['description']?.toString() ?? 'فاتورة'),
+        subtitle: Text('المدفوع: ' + (invoices[i]['paidMru']?.toString() ?? '0') + ' MRU'),
+        trailing: Text((invoices[i]['totalMru']?.toString() ?? '0') + ' MRU'),
+      )),
+    )),
+  ]);
+
+  Widget homePage() {
+    const names = ['الرئيسية', 'المرضى', 'المواعيد', 'الفواتير'];
+    const symbols = [Icons.dashboard_outlined, Icons.people_outline, Icons.calendar_month_outlined, Icons.receipt_outlined];
+    final wide = MediaQuery.sizeOf(context).width >= 860;
+    final pages = [dashboard(), patientsPage(), appointmentsPage(), invoicesPage()];
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('عيادات الأسنان MR'),
+        actions: [
+          IconButton(onPressed: refresh, tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
+          IconButton(onPressed: logout, tooltip: 'خروج', icon: const Icon(Icons.logout)),
+        ],
+      ),
+      body: Column(children: [
+        Container(
+          color: const Color(0xFFFFF3DD),
+          padding: const EdgeInsets.all(10),
+          width: double.infinity,
+          child: const Text('نسخة هندسية فقط — تتطلب اتصالًا بالخادم — لا تستخدم ملفات مرضى حقيقية', style: TextStyle(fontSize: 12)),
+        ),
+        Expanded(child: Row(children: [
+          if (wide) NavigationRail(
+            extended: MediaQuery.sizeOf(context).width >= 1050,
+            selectedIndex: selected,
+            onDestinationSelected: (value) => setState(() => selected = value),
+            destinations: List.generate(4, (i) => NavigationRailDestination(
+              icon: Icon(symbols[i]), label: Text(names[i]),
+            )),
+          ),
+          Expanded(child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1100),
+              child: pages[selected],
+            ),
+          )),
+        ])),
+      ]),
+      bottomNavigationBar: wide ? null : NavigationBar(
+        selectedIndex: selected,
+        onDestinationSelected: (value) => setState(() => selected = value),
+        destinations: List.generate(4, (i) => NavigationDestination(icon: Icon(symbols[i]), label: names[i])),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    debugShowCheckedModeBanner: false,
+    title: 'منصة عيادات الأسنان',
+    theme: ThemeData(
+      useMaterial3: true,
+      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF087C78)),
+      scaffoldBackgroundColor: const Color(0xFFF6F8FA),
+      inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder()),
+    ),
+    home: Directionality(
+      textDirection: TextDirection.rtl,
+      child: api == null ? loginPage() : homePage(),
+    ),
+  );
+}
