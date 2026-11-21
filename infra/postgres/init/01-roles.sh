@@ -6,12 +6,16 @@ set -eu
 
 : "${DENTAL_DB_MIGRATOR_PASSWORD:?DENTAL_DB_MIGRATOR_PASSWORD must be set}"
 : "${DENTAL_DB_APP_PASSWORD:?DENTAL_DB_APP_PASSWORD must be set}"
+: "${DENTAL_RLS_HMAC_KEY:?DENTAL_RLS_HMAC_KEY must be set}"
 : "${POSTGRES_USER:?POSTGRES_USER must be set}"
 : "${POSTGRES_DB:?POSTGRES_DB must be set}"
+case "$DENTAL_RLS_HMAC_KEY" in *[!0-9a-fA-F]*|"") echo "DENTAL_RLS_HMAC_KEY must be 64 hex characters" >&2; exit 1 ;; esac
+[ "${#DENTAL_RLS_HMAC_KEY}" -eq 64 ] || { echo "DENTAL_RLS_HMAC_KEY must be exactly 64 hex characters" >&2; exit 1; }
 
 psql -X -v ON_ERROR_STOP=1 \
   -v migrator_password="$DENTAL_DB_MIGRATOR_PASSWORD" \
   -v app_password="$DENTAL_DB_APP_PASSWORD" \
+  -v rls_hmac_key="$DENTAL_RLS_HMAC_KEY" \
   -v database_name="$POSTGRES_DB" \
   --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
 SELECT format(
@@ -61,6 +65,20 @@ BEGIN
     END LOOP;
 END
 $$;
+
+CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public;
+
+CREATE TABLE IF NOT EXISTS public."DentalRlsSecrets" (
+    "Id" smallint PRIMARY KEY CHECK ("Id" = 1),
+    "Secret" bytea NOT NULL CHECK (octet_length("Secret") = 32),
+    "CreatedAt" timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public."DentalRlsSecrets" OWNER TO dental_migrator;
+REVOKE ALL ON TABLE public."DentalRlsSecrets" FROM PUBLIC, dental_app;
+GRANT SELECT ON TABLE public."DentalRlsSecrets" TO dental_auth_definer;
+INSERT INTO public."DentalRlsSecrets" ("Id", "Secret")
+VALUES (1, decode(:'rls_hmac_key', 'hex'))
+ON CONFLICT ("Id") DO NOTHING;
 
 ALTER DEFAULT PRIVILEGES FOR ROLE dental_migrator IN SCHEMA public
     REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
