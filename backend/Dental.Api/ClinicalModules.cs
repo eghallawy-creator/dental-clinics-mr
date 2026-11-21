@@ -47,9 +47,15 @@ public static class ClinicalModules
             var old = await db.ToothFindings.AsNoTracking().FirstOrDefaultAsync(
                 x=>x.ClinicId==clinic && x.OperationId==input.OperationId);
             if (old != null)
-                return old.PatientId==patientId
-                    ? Results.Ok(new{old.Id,repeated=true})
-                    : Results.Conflict(new{error="operation_used_for_another_patient"});
+            {
+                // An operation UUID is tied to an immutable clinical finding payload.
+                // A retry must never silently acknowledge different diagnoses or notes.
+                if (old.PatientId!=patientId || old.ToothFdi!=input.ToothFdi ||
+                    old.Condition!=input.Condition || old.Surface!=input.Surface ||
+                    old.Note!=(input.Note?.Trim()??""))
+                    return Results.Conflict(new{error="operation_payload_mismatch"});
+                return Results.Ok(new{old.Id,repeated=true});
+            }
             var item = new ToothFinding {
                 ClinicId=clinic,PatientId=patientId,AuthorId=Security.Actor(user),
                 OperationId=input.OperationId,ToothFdi=input.ToothFdi,
@@ -93,9 +99,14 @@ public static class ClinicalModules
                 return Results.NotFound();
             var old=await db.TreatmentPlanItems.AsNoTracking().FirstOrDefaultAsync(
                 x=>x.ClinicId==clinic&&x.OperationId==input.OperationId);
-            if(old!=null)return old.PatientId==patientId
-                ? Results.Ok(new{old.Id,repeated=true})
-                : Results.Conflict(new{error="operation_used_for_another_patient"});
+            if(old!=null)
+            {
+                // Compare the original creation payload, not mutable plan status/version.
+                if(old.PatientId!=patientId || old.ToothFdi!=input.ToothFdi ||
+                    old.ProcedureName!=input.ProcedureName.Trim() || old.FeeMru!=input.FeeMru)
+                    return Results.Conflict(new{error="operation_payload_mismatch"});
+                return Results.Ok(new{old.Id,repeated=true});
+            }
             var item=new TreatmentPlanItem {
                 ClinicId=clinic,PatientId=patientId,AuthorId=Security.Actor(user),
                 OperationId=input.OperationId,ToothFdi=input.ToothFdi,
