@@ -69,6 +69,34 @@ public sealed class AuditEvent {
     public Guid SubjectId {get;set;}
     public DateTimeOffset Timestamp {get;set;}=DateTimeOffset.UtcNow;
 }
+
+public sealed class ToothFinding {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    public Guid ClinicId {get;set;}
+    public Guid PatientId {get;set;}
+    public Guid AuthorId {get;set;}
+    public Guid OperationId {get;set;}
+    public int ToothFdi {get;set;}
+    public string Surface {get;set;}="all";
+    public string Condition {get;set;}="healthy";
+    public string Note {get;set;}="";
+    public DateTimeOffset RecordedAt {get;set;}=DateTimeOffset.UtcNow;
+}
+public sealed class TreatmentPlanItem {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    public Guid ClinicId {get;set;}
+    public Guid PatientId {get;set;}
+    public Guid AuthorId {get;set;}
+    public Guid OperationId {get;set;}
+    public int? ToothFdi {get;set;}
+    public string ProcedureName {get;set;}="";
+    public decimal FeeMru {get;set;}
+    public string Status {get;set;}="planned";
+    public int Version {get;set;}=1;
+    public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
+    public DateTimeOffset UpdatedAt {get;set;}=DateTimeOffset.UtcNow;
+}
+
 public sealed class DentalDb(DbContextOptions<DentalDb> options):DbContext(options) {
     public DbSet<Clinic> Clinics=>Set<Clinic>();
     public DbSet<StaffUser> Staff=>Set<StaffUser>();
@@ -78,6 +106,8 @@ public sealed class DentalDb(DbContextOptions<DentalDb> options):DbContext(optio
     public DbSet<Invoice> Invoices=>Set<Invoice>();
     public DbSet<Payment> Payments=>Set<Payment>();
     public DbSet<AuditEvent> Audit=>Set<AuditEvent>();
+    public DbSet<ToothFinding> ToothFindings=>Set<ToothFinding>();
+    public DbSet<TreatmentPlanItem> TreatmentPlanItems=>Set<TreatmentPlanItem>();
     protected override void OnModelCreating(ModelBuilder b) {
         b.Entity<Clinic>().HasKey(x=>x.Id);
         b.Entity<StaffUser>().HasKey(x=>x.Id);
@@ -99,6 +129,19 @@ public sealed class DentalDb(DbContextOptions<DentalDb> options):DbContext(optio
         b.Entity<Payment>().Property(x=>x.AmountMru).HasPrecision(18,2);
         b.Entity<Payment>().HasIndex(x=>new{x.ClinicId,x.OperationId}).IsUnique();
         b.Entity<Payment>().HasIndex(x=>new{x.ClinicId,x.InvoiceId});
+        b.Entity<ToothFinding>().HasKey(x=>x.Id);
+        b.Entity<ToothFinding>().HasIndex(x=>new{x.ClinicId,x.OperationId}).IsUnique();
+        b.Entity<ToothFinding>().HasIndex(x=>new{x.ClinicId,x.PatientId,x.ToothFdi,x.RecordedAt});
+        b.Entity<ToothFinding>().Property(x=>x.Surface).HasMaxLength(16);
+        b.Entity<ToothFinding>().Property(x=>x.Condition).HasMaxLength(32);
+        b.Entity<ToothFinding>().Property(x=>x.Note).HasMaxLength(1000);
+        b.Entity<TreatmentPlanItem>().HasKey(x=>x.Id);
+        b.Entity<TreatmentPlanItem>().HasIndex(x=>new{x.ClinicId,x.OperationId}).IsUnique();
+        b.Entity<TreatmentPlanItem>().HasIndex(x=>new{x.ClinicId,x.PatientId,x.CreatedAt});
+        b.Entity<TreatmentPlanItem>().Property(x=>x.ProcedureName).HasMaxLength(240);
+        b.Entity<TreatmentPlanItem>().Property(x=>x.FeeMru).HasPrecision(18,2);
+        b.Entity<TreatmentPlanItem>().Property(x=>x.Status).HasMaxLength(24);
+        b.Entity<TreatmentPlanItem>().Property(x=>x.Version).IsConcurrencyToken();
         b.Entity<AuditEvent>().HasKey(x=>x.Id);
         b.Entity<AuditEvent>().HasIndex(x=>new{x.ClinicId,x.Timestamp});
     }

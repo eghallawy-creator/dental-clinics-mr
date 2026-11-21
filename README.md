@@ -44,3 +44,19 @@ See `docs/API.md`, `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, and `docs/ROADMAP
 ### Release rule
 
 This branch is proposed as a draft PR for review; it is not a public launch. No merge to `main` or clinical deployment until explicit owner approval and security/legal sign-off.
+
+## Real OSS integrations / إضافات برمجية فعلية
+
+**Added on stacked draft PR #13 (feature branch only, not main):**
+
+- Flutter dental FDI chart with clinic-scoped PostgreSQL findings and treatment plans:
+  `apps/clinic_app/lib/odontogram_page.dart` and `backend/Dental.Api/ClinicalModules.cs`.
+- Runnable Arabic React Advanced Odontogram using the real MIT npm library:
+  `apps/odontogram_web/src/main.tsx` (start using `npm install && npm run dev`).
+- Drift + drift_flutter SQLite offline sandbox, including a persistence/reopen test:
+  `apps/clinic_app/lib/offline_demo_db.dart` and its test. **Generated FAKE records only**, not encrypted medical records.
+- Firely .NET SDK FHIR R4 serialized patient preview for own-clinic development data:
+  `backend/Dental.Api/FhirPreviewEndpoints.cs`, not inter-clinic sharing.
+- See `docs/OSS_INTEGRATION.md` and `THIRD_PARTY_NOTICES.md` for exact implementation status and license conditions.
+
+All of these components remain research/development modules, NOT a clinical deployment. The application does not yet meet the offline encrypted health-data or consent-based exchange requirements.
