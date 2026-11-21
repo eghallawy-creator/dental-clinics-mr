@@ -105,7 +105,7 @@ class _PlatformAdminPageState extends State<PlatformAdminPage> {
       final id = clinic['id'].toString();
       await widget.api.call(
         'POST',
-        '/api/v1/platform/clinics/$id/\${suspend ? 'suspend' : 'reactivate'}',
+        '/api/v1/platform/clinics/$id/${suspend ? 'suspend' : 'reactivate'}',
         {'reason': reason},
       );
       message(suspend ? 'تم تعليق العيادة.' : 'تمت إعادة تفعيل العيادة.');
@@ -179,10 +179,10 @@ class _PlatformAdminPageState extends State<PlatformAdminPage> {
               ? Icons.business_outlined : Icons.pause_circle_outline),
           title: Text(clinic['name']?.toString() ?? 'عيادة'),
           subtitle: Text(
-            'الحالة: \${clinic['status'] == 'active' ? 'نشطة' : 'معلّقة'}'
-            ' · الحسابات: \${clinic['activeStaffCount']}/\${clinic['maxUsers']}'
-            '\nتاريخ التسجيل: \ ${dateLabel(clinic['createdAt'])}'
-            '\${clinic['suspensionReason'] == null ? '' : '\nالسبب: \ ${clinic['suspensionReason']}'}',
+            'الحالة: ${clinic['status'] == 'active' ? 'نشطة' : 'معلّقة'}'
+            ' · الحسابات: ${clinic['activeStaffCount']}/${clinic['maxUsers']}'
+            '\nتاريخ التسجيل:  ${dateLabel(clinic['createdAt'])}'
+            '${clinic['suspensionReason'] == null ? '' : '\nالسبب:  ${clinic['suspensionReason']}'}',
           ),
           trailing: clinic['status'] == 'active'
               ? IconButton(
@@ -208,7 +208,7 @@ class _PlatformAdminPageState extends State<PlatformAdminPage> {
           leading: const Icon(Icons.history),
           title: Text(event['action']?.toString() ?? ''),
           subtitle: Text(
-            '\${event['reason'] ?? ''}\n\${dateLabel(event['timestamp'])}',
+            '${event['reason'] ?? ''}\n${dateLabel(event['timestamp'])}',
           ),
         )),
     ]),
