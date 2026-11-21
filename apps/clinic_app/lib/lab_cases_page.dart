@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 
 /// Original Flutter lab workflow adapted to our clinic-isolated .NET API.
@@ -91,7 +91,7 @@ class _LabCasesPageState extends State<LabCasesPage> {
                 const Text('بيانات FAKE فقط — لا تُدخل بيانات مرضى حقيقية.'),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  value: patientId,
+                  initialValue: patientId,
                   decoration: const InputDecoration(labelText: 'ملف المريض'),
                   items: widget.patients.map((p) => DropdownMenuItem<String>(
                     value: p['id'].toString(),
