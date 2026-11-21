@@ -20,7 +20,9 @@ for query in queries:
                       "treatment", "medical", "lab_case", "staff", "payment"):
         assert forbidden not in query.lower(), "protected content in query: " + forbidden
 assert "powersync_fake" in compose and "dental_demo" not in compose
-assert "127.0.0.1:8088:8080" in compose
+assert "127.0.0.1:8088:80" in compose, "PowerSync container port must match the official image"
+assert "journeyapps/powersync-service:1.29.1" in compose, "pin the reviewed service release"
+assert "journeyapps/powersync-service:latest" not in compose, "do not use a mutable image tag"
 assert "internal: true" in compose
 assert "PS_LAB_JWT_SECRET" in rules and "DENTAL_JWT_SECRET" not in rules
 assert "CREATE TABLE IF NOT EXISTS public.fake_events" in sql
