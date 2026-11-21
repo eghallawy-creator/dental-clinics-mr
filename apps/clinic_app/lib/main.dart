@@ -275,8 +275,42 @@ class _DentalAppState extends State<DentalApp> {
       message('سجّل مريضًا أولًا قبل الحجز.');
       return;
     }
-    final ok = await ClinicWorkflowDialogs.appointment(context, api!, patients);
-    if (ok) { message('تم حفظ الموعد'); await refresh(); }
+    try {
+      final ok = await ClinicWorkflowDialogs.appointment(context, api!, patients);
+      if (ok) { message('تم حفظ الموعد'); await refresh(); }
+    } catch (exception) {
+      message('تعذر تحميل موارد الحجز: ' + exception.toString());
+    }
+  }
+
+  Future<void> addDentalChair() async {
+    if (api == null || role != 'owner') return;
+    final controller = TextEditingController();
+    try {
+      final name = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('إضافة كرسي علاج للعيادة'),
+          content: TextField(
+            controller: controller, maxLength: 80,
+            decoration: const InputDecoration(labelText: 'اسم الكرسي مثل: كرسي 1'),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
+              child: const Text('إضافة')),
+          ],
+        ),
+      );
+      if (name == null || name.isEmpty) return;
+      await api!.call('POST', '/api/v1/scheduling/chairs', {'name': name});
+      message('تمت إضافة كرسي العلاج التجريبي.');
+    } catch (exception) {
+      message('تعذر إضافة الكرسي: ' + exception.toString());
+    } finally {
+      controller.dispose();
+    }
   }
 
   Future<void> newInvoice() async {
@@ -429,6 +463,14 @@ class _DentalAppState extends State<DentalApp> {
   Widget appointmentsPage() => Column(children: [
     sectionHeader('المواعيد', appointments.length.toString() + ' موعد',
       role == 'owner' || role == 'dentist' || role == 'reception' ? newAppointment : null),
+    if (role == 'owner') Align(
+      alignment: Alignment.centerRight,
+      child: OutlinedButton.icon(
+        onPressed: addDentalChair,
+        icon: const Icon(Icons.chair_outlined),
+        label: const Text('إضافة كرسي علاج'),
+      ),
+    ),
     const SizedBox(height: 12),
     Expanded(child: appointments.isEmpty
       ? const Center(child: Text('لا توجد مواعيد'))
@@ -442,6 +484,10 @@ class _DentalAppState extends State<DentalApp> {
             title: Text(appointment['reason']?.toString() ?? 'موعد'),
             subtitle: Text(
               (appointment['startsAt']?.toString() ?? '') +
+              (appointment['dentistName'] == null ? '' :
+                ' · الطبيب: ' + appointment['dentistName'].toString()) +
+              (appointment['chairName'] == null ? '' :
+                ' · الكرسي: ' + appointment['chairName'].toString()) +
               (cancelled ? ' · ملغى' : ' · مؤكد'),
             ),
             trailing: cancelled ? const Text('ملغى') : IconButton(
