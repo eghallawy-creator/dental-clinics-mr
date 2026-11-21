@@ -66,7 +66,7 @@ This is an **experimental feature for synthetic patients only**.
 - Current provider selection is single-dentist; no shared provider team,
   recurring appointments, leave calendars, time-zone-aware staff working hours,
   chair-maintenance blocks, or guaranteed availability offline.
-- A PostgreSQL serialization conflict yields HTTP 409; clients must retry
+- A PostgreSQL serialization conflict (including one wrapped by EF Core's execution strategy) yields HTTP 409; clients must retry
   with the same operation UUID. Offline queues and conflict handling are not
   implemented.
 - This prototype lacks independently reviewed security, HIPAA/Mauritanian
