@@ -128,9 +128,11 @@ public static class SyntheticImageEndpoints
             // A reused operation UUID with changed or malformed data must be
             // a conflict, not silently retried or saved as a different photo.
             if (!TryPrepare(input,out var bytes,out var sha256))
-                return previous==null
-                    ? Results.BadRequest(new{error="invalid_synthetic_png"})
-                    : Results.Conflict(new{error="operation_payload_mismatch"});
+            {
+                if (previous==null)
+                    return Results.BadRequest(new{error="invalid_synthetic_png"});
+                return Results.Conflict(new{error="operation_payload_mismatch"});
+            }
             if (previous!=null)
             {
                 if (previous.PatientId!=patientId || previous.Sha256Hex!=sha256 ||
