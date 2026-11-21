@@ -96,6 +96,15 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
+## Finbuckle.MultiTenant 10.2.0
+- Source: https://github.com/Finbuckle/Finbuckle.MultiTenant
+- NuGet packages: `Finbuckle.MultiTenant.AspNetCore` and `Finbuckle.MultiTenant.EntityFrameworkCore`, both pinned to 10.2.0.
+- Role: `backend/Dental.Api` signed `clinic_id` claim resolution and EF Core global filters for clinic-owned entities.
+- License: Apache-2.0; full text at `third_party/licenses/FINBUCKLE_APACHE_2.0.txt`.
+- The supplied HEAD source archive targets .NET 11 and was not copied. The app uses the published .NET 10-compatible v10.2.0 packages.
+- The upstream NuGet notice says its .NET 11/v11+ Open Source Maintenance Fee does not apply to v10; verify current terms before upgrading major versions.
+- No Finbuckle source files were vendored into this repository.
+
 ## No GPL source imported
 
 Apexo, OpenEMR, and ERPNext were studied as references, but no substantial GPL-3.0 code was copied to this branch. Original Dental MR application source remains distinct.
