@@ -5,6 +5,7 @@ import 'offline_demo_page.dart';
 import 'clinic_workflows.dart';
 import 'medical_alerts_page.dart';
 import 'staff_management_page.dart';
+import 'lab_cases_page.dart';
 
 void main() => runApp(const DentalApp());
 
@@ -526,10 +527,15 @@ class _DentalAppState extends State<DentalApp> {
   ]);
 
   Widget homePage() {
-    const names = ['الرئيسية', 'المرضى', 'المواعيد', 'الفواتير'];
-    const symbols = [Icons.dashboard_outlined, Icons.people_outline, Icons.calendar_month_outlined, Icons.receipt_outlined];
+    final clinical = role == 'owner' || role == 'dentist' || role == 'assistant';
+    final names = ['الرئيسية', 'المرضى', 'المواعيد', 'الفواتير',
+      if (clinical) 'المختبر'];
+    final symbols = [Icons.dashboard_outlined, Icons.people_outline,
+      Icons.calendar_month_outlined, Icons.receipt_outlined,
+      if (clinical) Icons.science_outlined];
     final wide = MediaQuery.sizeOf(context).width >= 860;
-    final pages = [dashboard(), patientsPage(), appointmentsPage(), invoicesPage()];
+    final pages = [dashboard(), patientsPage(), appointmentsPage(), invoicesPage(),
+      if (clinical) LabCasesPage(api: api!, patients: patients, role: role)];
     return Scaffold(
       appBar: AppBar(
         title: const Text('عيادات الأسنان MR'),
@@ -558,7 +564,7 @@ class _DentalAppState extends State<DentalApp> {
             extended: MediaQuery.sizeOf(context).width >= 1050,
             selectedIndex: selected,
             onDestinationSelected: (value) => setState(() => selected = value),
-            destinations: List.generate(4, (i) => NavigationRailDestination(
+            destinations: List.generate(names.length, (i) => NavigationRailDestination(
               icon: Icon(symbols[i]), label: Text(names[i]),
             )),
           ),
@@ -574,7 +580,7 @@ class _DentalAppState extends State<DentalApp> {
       bottomNavigationBar: wide ? null : NavigationBar(
         selectedIndex: selected,
         onDestinationSelected: (value) => setState(() => selected = value),
-        destinations: List.generate(4, (i) => NavigationDestination(icon: Icon(symbols[i]), label: names[i])),
+        destinations: List.generate(names.length, (i) => NavigationDestination(icon: Icon(symbols[i]), label: names[i])),
       ),
     );
   }
