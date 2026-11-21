@@ -7,11 +7,18 @@ void main() {
     await tester.pumpWidget(const ClinicApp());
     await tester.pump();
     expect(find.textContaining('البيانات المحلية غير مشفرة'), findsOneWidget);
-    final navBars = find.byType(NavigationBar).evaluate().length;
-    final navRails = find.byType(NavigationRail).evaluate().length;
-    expect(navBars + navRails, 1, reason: 'One responsive navigation component expected');
-    final destinations = find.byType(NavigationDestination).evaluate().length
-        + find.byType(NavigationRailDestination).evaluate().length;
-    expect(destinations, 5, reason: 'All five clinic sections must be accessible');
+
+    final barFinder = find.byType(NavigationBar);
+    final railFinder = find.byType(NavigationRail);
+    expect(barFinder.evaluate().length + railFinder.evaluate().length, 1,
+        reason: 'Exactly one responsive navigation component expected');
+
+    if (railFinder.evaluate().isNotEmpty) {
+      final rail = tester.widget<NavigationRail>(railFinder);
+      expect(rail.destinations.length, 5);
+    } else {
+      final bar = tester.widget<NavigationBar>(barFinder);
+      expect(bar.destinations.length, 5);
+    }
   });
 }
