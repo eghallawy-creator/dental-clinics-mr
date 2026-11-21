@@ -27,9 +27,9 @@ It verifies deployment/configuration concepts without exposing personal data.
 3. From repository root, encode the supplied PowerSync config:
 
    ```sh
-   export POWERSYNC_CONFIG_B64="$(base64 < infra/powersync-lab/powersync.yaml | tr -d '\\n')"
-   docker compose --env-file infra/powersync-lab/.env \\
-     -f infra/powersync-lab/compose.yaml \\
+   export POWERSYNC_CONFIG_B64="$(base64 < infra/powersync-lab/powersync.yaml | tr -d '\n')"
+   docker compose --env-file infra/powersync-lab/.env \
+     -f infra/powersync-lab/compose.yaml \
      --profile powersync-lab up -d
    ```
 
