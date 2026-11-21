@@ -1,0 +1,28 @@
+name: PowerSync synthetic-only safeguards
+on:
+  push:
+    paths:
+      - 'infra/powersync-lab/**'
+      - 'scripts/check_powersync_lab.py'
+      - 'apps/clinic_app/lib/powersync_lab.dart'
+      - '.github/workflows/powersync-sandbox-guards.yml'
+  pull_request:
+    paths:
+      - 'infra/powersync-lab/**'
+      - 'scripts/check_powersync_lab.py'
+      - 'apps/clinic_app/lib/powersync_lab.dart'
+      - '.github/workflows/powersync-sandbox-guards.yml'
+jobs:
+  verify-synthetic-boundary:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate isolated lab configuration
+        run: python3 scripts/check_powersync_lab.py
+      - name: Check example container compose syntax
+        run: |
+          cp infra/powersync-lab/.env.example infra/powersync-lab/.env
+          POWERSYNC_CONFIG_B64="$(base64 < infra/powersync-lab/powersync.yaml | tr -d '\\n')" \\
+            docker compose --env-file infra/powersync-lab/.env \\
+            -f infra/powersync-lab/compose.yaml \\
+            --profile powersync-lab config --quiet
