@@ -21,8 +21,17 @@ public sealed class ClinicTenantStore(DbContextOptions<DentalDb> options)
     private DentalDb OpenDirectoryContext() =>
         MultiTenantDbContext.Create<DentalDb, TenantInfo>(DirectoryTenant, options);
 
+    private static TenantInfo PlatformTenantInfo() => new()
+    {
+        Id = Security.PlatformTenantId,
+        Identifier = Security.PlatformTenantId,
+        Name = "Platform control plane"
+    };
+
     public async Task<TenantInfo?> GetByIdentifierAsync(string identifier)
     {
+        if (string.Equals(identifier, Security.PlatformTenantId, StringComparison.Ordinal))
+            return PlatformTenantInfo();
         if (!Guid.TryParse(identifier, out var id) || id == Guid.Empty)
             return null;
         return await GetAsync(id.ToString("D"));
@@ -30,6 +39,8 @@ public sealed class ClinicTenantStore(DbContextOptions<DentalDb> options)
 
     public async Task<TenantInfo?> GetAsync(string id)
     {
+        if (string.Equals(id, Security.PlatformTenantId, StringComparison.Ordinal))
+            return PlatformTenantInfo();
         if (!Guid.TryParse(id, out var clinicId) || clinicId == Guid.Empty)
             return null;
 

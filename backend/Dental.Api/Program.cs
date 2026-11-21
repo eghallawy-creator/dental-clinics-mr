@@ -1,4 +1,5 @@
 using System.Data;
+using System.Net.Mail;
 using System.Security.Claims;
 using System.Text;
 using System.Threading.RateLimiting;
@@ -25,6 +26,7 @@ builder.Services.AddMultiTenant<TenantInfo>()
     .WithStore<ClinicTenantStore>(ServiceLifetime.Scoped);
 builder.Services.AddDbContext<DentalDb>(o=>o.UseNpgsql(connection));
 builder.Services.AddSingleton<IPasswordHasher<StaffUser>,PasswordHasher<StaffUser>>();
+builder.Services.AddSingleton<IPasswordHasher<PlatformAdmin>,PasswordHasher<PlatformAdmin>>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o=>{
     o.MapInboundClaims=false;
     o.TokenValidationParameters=new TokenValidationParameters{
@@ -42,6 +44,7 @@ builder.Services.AddAuthorization(o=>{
     o.AddPolicy("medical_write",p=>p.RequireRole(Roles.Owner,Roles.Dentist));
     o.AddPolicy("booking",p=>p.RequireRole(Roles.Owner,Roles.Dentist,Roles.Reception));
     o.AddPolicy("billing",p=>p.RequireRole(Roles.Owner,Roles.Accountant,Roles.Reception));
+    o.AddPolicy("platform_admin",p=>p.RequireRole(Roles.PlatformAdmin));
 });
 builder.Services.AddRateLimiter(o=>{
     o.RejectionStatusCode=429;
@@ -61,15 +64,38 @@ app.UseAuthentication();
 // Token signatures alone would otherwise allow a removed staff user to retain access.
 app.Use(async (context, next) => {
     if (context.User.Identity?.IsAuthenticated == true) {
-        var clinicId = Security.Clinic(context.User);
-        var staffId = Security.Actor(context.User);
-        var role = context.User.FindFirst(ClaimTypes.Role)?.Value;
         var db = context.RequestServices.GetRequiredService<DentalDb>();
-        var active = await db.Staff.AsNoTracking().AnyAsync(u =>
-            u.Id == staffId && u.TenantId==clinicId.ToString("D") && u.Active && u.Role == role);
-        if (!active) {
+        if (!Guid.TryParse(context.User.FindFirst("sub")?.Value, out var actorId) || actorId == Guid.Empty) {
             context.Response.StatusCode = StatusCodes.Status401Unauthorized;
             return;
+        }
+
+        var role = context.User.FindFirst(ClaimTypes.Role)?.Value;
+        if (string.Equals(role, Roles.PlatformAdmin, StringComparison.Ordinal)) {
+            // Platform tokens use the reserved all-zero tenant. The admin is
+            // revalidated online so deactivation takes effect immediately.
+            if (!string.Equals(context.User.FindFirst("clinic_id")?.Value, Security.PlatformTenantId, StringComparison.Ordinal) ||
+                !await db.PlatformAdmins.AsNoTracking().AnyAsync(a => a.Id == actorId && a.Active)) {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return;
+            }
+        } else {
+            if (!Guid.TryParse(context.User.FindFirst("clinic_id")?.Value, out var clinicId) || clinicId == Guid.Empty) {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return;
+            }
+            var active = await db.Staff.AsNoTracking().AnyAsync(u =>
+                u.Id == actorId && u.TenantId == clinicId.ToString("D") && u.Active && u.Role == role);
+            if (!active) {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return;
+            }
+            var clinicActive = await db.Clinics.AsNoTracking().AnyAsync(c =>
+                c.Id == clinicId && c.Status == ClinicStatuses.Active);
+            if (!clinicActive) {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
         }
     }
     await next();
@@ -79,6 +105,7 @@ if(app.Environment.IsDevelopment()&&config["DENTAL_DEMO_SCHEMA"]=="true"){
     // Startup schema bootstrap has no HTTP tenant scope; use a direct context.
     await using var schemaDb=MultiTenantDbContext.Create<DentalDb,TenantInfo>(systemTenant,dbOptions);
     await schemaDb.Database.EnsureCreatedAsync();
+    await PlatformSchemaBootstrap.EnsureDevelopmentSchemaAsync(schemaDb);
 }
 if(args.Contains("--bootstrap-demo")){
     if(!app.Environment.IsDevelopment()||config["DENTAL_DEMO_SCHEMA"]!="true")throw new InvalidOperationException("Demo bootstrap only");
@@ -99,6 +126,29 @@ if(args.Contains("--bootstrap-demo")){
     }
     return; // bootstrap-only mode: exit instead of keeping the web server alive
 }
+if(args.Contains("--bootstrap-platform-admin")){
+    if(!app.Environment.IsDevelopment()||config["DENTAL_DEMO_SCHEMA"]!="true")
+        throw new InvalidOperationException("Platform-admin bootstrap is Development-only until production provisioning is reviewed");
+    var email=config["DENTAL_PLATFORM_ADMIN_EMAIL"]?.Trim().ToUpperInvariant();
+    var password=config["DENTAL_PLATFORM_ADMIN_PASSWORD"];
+    var displayName=config["DENTAL_PLATFORM_ADMIN_NAME"]?.Trim();
+    if(string.IsNullOrWhiteSpace(email)||email.Length>254||!MailAddress.TryCreate(email,out _)||
+       string.IsNullOrWhiteSpace(password)||password.Length is <16 or >256)
+        throw new InvalidOperationException("Set a valid DENTAL_PLATFORM_ADMIN_EMAIL and a 16+ character DENTAL_PLATFORM_ADMIN_PASSWORD");
+    await using var db=MultiTenantDbContext.Create<DentalDb,TenantInfo>(systemTenant,dbOptions);
+    await PlatformSchemaBootstrap.EnsureDevelopmentSchemaAsync(db);
+    if(await db.PlatformAdmins.AnyAsync(a=>a.EmailNormalized==email))
+        throw new InvalidOperationException("Platform administrator already exists; bootstrap never resets an existing password");
+    var admin=new PlatformAdmin {
+        DisplayName=string.IsNullOrWhiteSpace(displayName)?"Platform Administrator":displayName,
+        EmailNormalized=email
+    };
+    admin.PasswordHash=app.Services.GetRequiredService<IPasswordHasher<PlatformAdmin>>()
+        .HashPassword(admin,password);
+    db.PlatformAdmins.Add(admin);
+    await db.SaveChangesAsync();
+    return; // one-time bootstrap; no server is started
+}
 app.MapGet("/health",()=>Results.Ok(new{status="ok",release="prototype"}));
 app.MapPost("/api/v1/auth/login",async(Login input,DentalDb db,IPasswordHasher<StaffUser> hasher,IConfiguration cfg)=>{
     if(string.IsNullOrWhiteSpace(input.Email)||string.IsNullOrWhiteSpace(input.Password))return Results.Unauthorized();
@@ -106,10 +156,21 @@ app.MapPost("/api/v1/auth/login",async(Login input,DentalDb db,IPasswordHasher<S
     var user=await db.Staff.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(x=>x.EmailNormalized==email&&x.Active);
     if(user==null||hasher.VerifyHashedPassword(user,user.PasswordHash,input.Password)==PasswordVerificationResult.Failed)
         return Results.Unauthorized();
+    var clinicActive=await db.Clinics.AsNoTracking().AnyAsync(c=>
+        c.Id==user.ClinicId && c.Status==ClinicStatuses.Active);
+    if(!clinicActive)return Results.Json(new{error="clinic_suspended"},statusCode:StatusCodes.Status403Forbidden);
     return Results.Ok(new{accessToken=Security.Token(user,cfg),expiresInSeconds=1800,clinicId=user.TenantId,role=user.Role});
 }).RequireRateLimiting("login");
 app.MapGet("/api/v1/me",async(ClaimsPrincipal user,DentalDb db)=>{
-    var tenant=Security.Clinic(user);var actor=Security.Actor(user);
+    var actor=Security.Actor(user);
+    if(user.IsInRole(Roles.PlatformAdmin)){
+        var admin=await db.PlatformAdmins.AsNoTracking()
+            .Where(x=>x.Id==actor&&x.Active)
+            .Select(x=>new{x.Id,Name=x.DisplayName,Role=Roles.PlatformAdmin,Scope="platform"})
+            .FirstOrDefaultAsync();
+        return admin==null?Results.Unauthorized():Results.Ok(admin);
+    }
+    var tenant=Security.Clinic(user);
     var me=await db.Staff.AsNoTracking().Where(x=>x.Id==actor&&x.TenantId==tenant.ToString("D")&&x.Active)
         .Select(x=>new{x.Id,x.Name,x.Role,ClinicId=x.TenantId}).FirstOrDefaultAsync();
     return me==null?Results.Unauthorized():Results.Ok(me);
@@ -352,6 +413,7 @@ app.MapSyntheticImages();
 app.MapClinicalModules();
 app.MapAuditEvents();
 app.MapMedicalAlerts();
+app.MapPlatformAdminRoutes();
 app.MapFhirPreview();
 app.Run();
 public sealed record Login(string Email,string Password);

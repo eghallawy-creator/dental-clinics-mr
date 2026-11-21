@@ -5,16 +5,36 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace Dental.Api;
 public static class Security {
+    // Reserved all-zero tenant ID is accepted only for signed platform-admin tokens.
+    // It maps to no Clinic row and therefore exposes no clinic-owned records.
+    public const string PlatformTenantId = "00000000-0000-0000-0000-000000000000";
+
     public static Guid Clinic(ClaimsPrincipal user)=>Guid.Parse(user.FindFirst("clinic_id")?.Value??throw new UnauthorizedAccessException());
     public static Guid Actor(ClaimsPrincipal user)=>Guid.Parse(user.FindFirst("sub")?.Value??throw new UnauthorizedAccessException());
+
     public static string Token(StaffUser user,IConfiguration cfg) {
-        var secret=cfg["DENTAL_JWT_SECRET"]??throw new InvalidOperationException("Missing DENTAL_JWT_SECRET");
         var claims=new[]{
             new Claim(JwtRegisteredClaimNames.Sub,user.Id.ToString()),
-            new Claim("clinic_id",user.ClinicId.ToString()),
+            new Claim("clinic_id",user.ClinicId.ToString("D")),
             new Claim(ClaimTypes.Role,user.Role),
             new Claim(JwtRegisteredClaimNames.Jti,Guid.NewGuid().ToString())
         };
+        return Issue(claims,cfg);
+    }
+
+    public static string PlatformToken(PlatformAdmin admin,IConfiguration cfg) {
+        var claims=new[]{
+            new Claim(JwtRegisteredClaimNames.Sub,admin.Id.ToString()),
+            new Claim("clinic_id",PlatformTenantId),
+            new Claim(ClaimTypes.Role,Roles.PlatformAdmin),
+            new Claim("scope","platform"),
+            new Claim(JwtRegisteredClaimNames.Jti,Guid.NewGuid().ToString())
+        };
+        return Issue(claims,cfg);
+    }
+
+    private static string Issue(IEnumerable<Claim> claims,IConfiguration cfg) {
+        var secret=cfg["DENTAL_JWT_SECRET"]??throw new InvalidOperationException("Missing DENTAL_JWT_SECRET");
         var jwt=new JwtSecurityToken(
             issuer:cfg["DENTAL_JWT_ISSUER"]??"dental-mr",
             audience:cfg["DENTAL_JWT_AUDIENCE"]??"dental-app",
@@ -23,6 +43,7 @@ public static class Security {
                 new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret)),SecurityAlgorithms.HmacSha256));
         return new JwtSecurityTokenHandler().WriteToken(jwt);
     }
+
     public static void Audit(DentalDb db,ClaimsPrincipal user,string action,string subject,Guid id)=>
         db.Audit.Add(new AuditEvent {ClinicId=Clinic(user),ActorId=Actor(user),Action=action,Subject=subject,SubjectId=id});
 }
