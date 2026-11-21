@@ -98,4 +98,28 @@ expect(409, call("PUT", "/api/v1/patients/" + patient_a, a, {
     "version": 999, "name": "Stale", "phone": "",
 })[0], "reject stale patient revision")
 
+# Staff provisioning: one owner + four staff accounts maximum per clinic.
+roles = ["dentist", "assistant", "reception", "accountant"]
+for index, role in enumerate(roles):
+    expect(201, call("POST", "/api/v1/staff", a, {
+        "name": "Synthetic User " + str(index),
+        "email": "staff-" + str(index) + "@example.invalid",
+        "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"],
+        "role": role,
+    })[0], "create permitted staff role " + role)
+expect(409, call("POST", "/api/v1/staff", a, {
+    "name": "Sixth Account",
+    "email": "sixth@example.invalid",
+    "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"],
+    "role": "assistant",
+})[0], "reject sixth active clinic account")
+assert len(call("GET", "/api/v1/staff", a)[1]) == 5
+accountant = login("staff-3@example.invalid")
+expect(403, call("GET", "/api/v1/patients", accountant)[0], "accountant cannot view patient list")
+expect(403, call("POST", "/api/v1/staff", accountant, {
+    "name": "Unauthorized", "email": "bad@example.invalid",
+    "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"], "role": "assistant",
+})[0], "non-owner cannot provision staff")
+expect(200, call("GET", "/api/v1/invoices", accountant)[0], "accountant may view clinic invoices")
+
 print("All synthetic API smoke tests passed.")
