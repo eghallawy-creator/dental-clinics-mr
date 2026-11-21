@@ -87,7 +87,7 @@ class _MedicalAlertsPageState extends State<MedicalAlertsPage> {
                 items: [for (final item in severities.entries)
                   DropdownMenuItem(value: item.key, child: Text(item.value))],
                 onChanged: (v) { if (v != null) redraw(() => severity = v); },
-                decoration: const InputDecoration(labelText: 'الدرجة')),
+                decoration: const InputDecoration(labelText: 'الدرجة'),
               ),
               const SizedBox(height: 8),
               TextField(controller: details, maxLength: 1200, maxLines: 3,
