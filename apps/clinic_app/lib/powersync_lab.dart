@@ -27,7 +27,7 @@ class PowerSyncSyntheticLab {
     await database.execute(
       'INSERT INTO fake_events (id, fake_label, created_at) VALUES (?, ?, ?)',
       [
-        ps.Uuid.v4(),
+        ps.uuid.v4(),
         label,
         DateTime.now().toUtc().toIso8601String(),
       ],
