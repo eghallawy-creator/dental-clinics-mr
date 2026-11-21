@@ -184,7 +184,7 @@ expect(200, code, "accountant can select billing patients without clinical notes
 assert all(set(p.keys()) == {"id", "name"} for p in billing_options)
 assert any(row["id"] == patient_a for row in billing_options)
 assert all(row["id"] != patient_b for row in billing_options)
-expect(403, call("GET", "/api/v1/billing/patient-options", None)[0],
+expect(401, call("GET", "/api/v1/billing/patient-options", None)[0],
        "billing directory authentication required")
 expect(403, call("POST", "/api/v1/staff", accountant, {
     "name": "Unauthorized", "email": "bad@example.invalid",
