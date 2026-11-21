@@ -31,7 +31,7 @@ public static class PlatformAdminEndpoints
 
     public static bool ValidPlanCode(string? code) =>
         !string.IsNullOrWhiteSpace(code) &&
-        Regex.IsMatch(code.Trim().ToLowerInvariant(), "^[a-z][a-z0-9-]{1,31}$");
+        Regex.IsMatch(code.Trim(), "^[a-z][a-z0-9-]{1,31}$");
 
     public static bool ValidPlan(string? name, string? description, decimal priceMru, int maxUsers) =>
         !string.IsNullOrWhiteSpace(name) && name.Trim().Length <= 120 &&
@@ -189,7 +189,7 @@ public static class PlatformAdminEndpoints
         endpoints.MapPost("/api/v1/platform/plans", async (
             PlatformCreatePlanRequest input, ClaimsPrincipal principal, DentalDb db) =>
         {
-            var code = input.Code?.Trim().ToLowerInvariant();
+            var code = input.Code?.Trim();
             if (!ValidPlanCode(code) ||
                 !ValidPlan(input.Name, input.Description, input.MonthlyPriceMru, input.MaxUsers))
                 return Results.BadRequest(new { error = "invalid_plan_input" });
