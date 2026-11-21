@@ -3,6 +3,8 @@ import 'api.dart';
 import 'odontogram_page.dart';
 import 'offline_demo_page.dart';
 import 'clinic_workflows.dart';
+import 'medical_alerts_page.dart';
+import 'staff_management_page.dart';
 
 void main() => runApp(const DentalApp());
 
@@ -15,6 +17,7 @@ class DentalApp extends StatefulWidget {
 
 class _DentalAppState extends State<DentalApp> {
   final messenger = GlobalKey<ScaffoldMessengerState>();
+  final appNavigator = GlobalKey<NavigatorState>();
   final address = TextEditingController(text: const String.fromEnvironment(
     'API_BASE_URL', defaultValue: 'http://127.0.0.1:5000',
   ));
@@ -46,6 +49,7 @@ class _DentalAppState extends State<DentalApp> {
         'email': email.text.trim(), 'password': password.text,
       });
       client.accessToken = result['accessToken'] as String;
+      client.onUnauthorized = () { if (mounted) logout(); };
       final me = await client.call('GET', '/api/v1/me');
       if (!mounted) return;
       setState(() {
@@ -85,6 +89,8 @@ class _DentalAppState extends State<DentalApp> {
   }
 
   void logout() {
+    if (!mounted) return;
+    appNavigator.currentState?.popUntil((route) => route.isFirst);
     setState(() {
       api = null;
       role = '';
@@ -156,12 +162,28 @@ class _DentalAppState extends State<DentalApp> {
               Text(patient['name'].toString(), style: Theme.of(context).textTheme.headlineSmall),
               Text('الهاتف: ' + (patient['phone']?.toString() ?? '')),
               const SizedBox(height: 8),
+              if (role == 'owner' || role == 'dentist' || role == 'assistant')
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.health_and_safety_outlined),
+                  label: const Text('الحساسية والأمراض والأدوية'),
+                  onPressed: () {
+                    Navigator.pop(context);
+                    appNavigator.currentState?.push(MaterialPageRoute(
+                      builder: (_) => MedicalAlertsPage(
+                        api: api!,
+                        patientId: patient['id'].toString(),
+                        patientName: patient['name'].toString(),
+                        canWrite: role == 'owner' || role == 'dentist',
+                      ),
+                    ));
+                  },
+                ),
               OutlinedButton.icon(
                 icon: const Icon(Icons.grid_view),
                 label: const Text('مخطط الأسنان وخطة العلاج'),
                 onPressed: () {
                   Navigator.pop(context);
-                  Navigator.of(this.context).push(MaterialPageRoute(
+                  appNavigator.currentState?.push(MaterialPageRoute(
                     builder: (_) => OdontogramPage(
                       api: api!,
                       patientId: patient['id'].toString(),
@@ -425,6 +447,14 @@ class _DentalAppState extends State<DentalApp> {
       appBar: AppBar(
         title: const Text('عيادات الأسنان MR'),
         actions: [
+          if (role == 'owner')
+            Builder(builder: (navContext) => IconButton(
+              tooltip: 'إدارة حسابات العيادة',
+              icon: const Icon(Icons.manage_accounts_outlined),
+              onPressed: () => Navigator.of(navContext).push(MaterialPageRoute(
+                builder: (_) => ClinicStaffPage(api: api!),
+              )),
+            )),
           IconButton(onPressed: refresh, tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
           IconButton(onPressed: logout, tooltip: 'خروج', icon: const Icon(Icons.logout)),
         ],
@@ -467,6 +497,7 @@ class _DentalAppState extends State<DentalApp> {
     debugShowCheckedModeBanner: false,
     title: 'منصة عيادات الأسنان',
     scaffoldMessengerKey: messenger,
+    navigatorKey: appNavigator,
     theme: ThemeData(
       useMaterial3: true,
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF087C78)),
