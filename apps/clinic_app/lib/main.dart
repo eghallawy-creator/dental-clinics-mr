@@ -186,6 +186,7 @@ class _DentalAppState extends State<DentalApp> {
       return true;
     } catch (exception) {
       message('انتهت صلاحية العمل دون اتصال أو تعذر فتح البيانات المحلية: $exception');
+      await logout();
       return false;
     }
   }
@@ -435,6 +436,11 @@ class _DentalAppState extends State<DentalApp> {
           message('تم حفظ المريض محلياً بصورة مشفرة؛ ستتم مزامنته عند عودة الاتصال.');
           await _refreshLocal();
         } catch (offlineException) {
+          try {
+            await session.leaseManager.verifyStoredLease();
+          } catch (_) {
+            await logout();
+          }
           message('لم يتم الحفظ: ' + offlineException.toString());
         }
       } else {
@@ -557,6 +563,14 @@ class _DentalAppState extends State<DentalApp> {
         ),
       );
     } catch (exception) {
+      final session = clinicalSession;
+      if (session != null) {
+        try {
+          await session.leaseManager.verifyStoredLease();
+        } catch (_) {
+          await logout();
+        }
+      }
       message('تعذر قراءة الملف: ' + exception.toString());
     }
   }
