@@ -71,6 +71,7 @@ public static class PowerSyncTokenEndpoints
                     accessToken = token,
                     expiresInSeconds = PowerSyncTokenService.TokenLifetimeSeconds,
                     audience = signer.Audience,
+                    endpoint = signer.Endpoint,
                     deviceId = input.DeviceId
                 });
             }
