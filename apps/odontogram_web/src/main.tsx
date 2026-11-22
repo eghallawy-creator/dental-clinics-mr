@@ -4,6 +4,15 @@ import { OdontogramShell, exportStatus } from "react-advanced-odontogram";
 import "react-advanced-odontogram/style.css";
 import "./styles.css";
 
+function registerOfflineShell(): void {
+  if (!("serviceWorker" in navigator) || !import.meta.env.PROD) return;
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch((error: unknown) => {
+      console.error("PWA service worker registration failed", error);
+    });
+  });
+}
+
 function saveDemo(): void {
   const snapshot = exportStatus();
   const json = JSON.stringify({
@@ -36,6 +45,7 @@ function App() {
       <div className="warning" role="alert">
         نموذج برمجي باستخدام React Advanced Odontogram بترخيص MIT.
         لا تدخل بيانات مرضى حقيقية؛ لا توجد مصادقة أو مزامنة أو تشفير في هذه الصفحة المستقلة.
+        يعمل التخزين دون اتصال لملفات واجهة التطبيق الثابتة فقط، وليس لسجلات المرضى.
       </div>
       <section className="chart" dir="ltr" aria-label="Odontogram FDI interactive editor">
         <OdontogramShell language="ar" numberingSystem="FDI" darkMode={false} />
@@ -53,4 +63,5 @@ function App() {
 }
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing root element");
+registerOfflineShell();
 createRoot(root).render(<React.StrictMode><App /></React.StrictMode>);
