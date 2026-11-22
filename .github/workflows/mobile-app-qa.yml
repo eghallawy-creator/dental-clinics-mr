@@ -61,12 +61,19 @@ jobs:
       - name: Build Android QA APK with Fastlane
         run: fastlane android qa
 
-      - name: Install Maestro CLI
+      - name: Install checksum-verified Maestro CLI 2.12.1
         shell: bash
+        env:
+          MAESTRO_VERSION: "2.12.1"
         run: |
-          curl -fsSL "https://get.maestro.mobile.dev" | bash
-          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
-
+          set -euo pipefail
+          base="https://github.com/mobile-dev-inc/maestro/releases/download/cli-${MAESTRO_VERSION}"
+          install_dir="$HOME/.maestro-cli"
+          mkdir -p "$install_dir"
+          curl -fsSLo "$RUNNER_TEMP/maestro.zip" "$base/maestro.zip"
+          curl -fsSLo "$RUNNER_TEMP/maestro-checksums.txt" "$base/checksums_sha256.txt"
+          cd "$RUNNER_TEMP"
+          grep -E '(^|[[:space:]])maestro.zip
       - name: Free runner disk space for Android emulator
         run: |
           df -h
@@ -149,6 +156,182 @@ jobs:
         run: |
           curl -fsSL "https://get.maestro.mobile.dev" | bash
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Boot iPhone simulator and install app
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available
+          DEVICE_ID="$(xcrun simctl list devices available | awk -F'[()]' '/iPhone/ { print $2; exit }')"
+          if [ -z "$DEVICE_ID" ]; then
+            echo "::error::No available iPhone simulator was found on this runner."
+            exit 1
+          fi
+          xcrun simctl boot "$DEVICE_ID" || true
+          xcrun simctl bootstatus "$DEVICE_ID" -b
+          xcrun simctl install "$DEVICE_ID" apps/clinic_app/build/ios/iphonesimulator/Runner.app
+          echo "Booted iPhone simulator: $DEVICE_ID"
+
+      - name: Run Maestro UI smoke test on iPhone simulator
+        run: |
+          maestro --version
+          maestro test .maestro/flows/clinic-app-smoke.yaml
+
+      - name: Upload iOS Simulator app
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dental-clinics-mr-ios-simulator-app-${{ github.run_number }}
+          path: apps/clinic_app/build/ios/iphonesimulator/Runner.app
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload iOS Maestro diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dental-clinics-mr-ios-maestro-${{ github.run_number }}
+          path: ~/.maestro/tests
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
+ maestro-checksums.txt | sha256sum --check --strict -
+          unzip -q maestro.zip -d "$install_dir"
+          echo "$install_dir/maestro/bin" >> "$GITHUB_PATH"
+          "$install_dir/maestro/bin/maestro" --version | grep -F "2.12.1"
+
+      - name: Free runner disk space for Android emulator
+        run: |
+          df -h
+          sudo rm -rf /usr/local/lib/android/sdk/system-images /opt/ghc /usr/share/dotnet
+          df -h
+
+      - name: Install APK and run Maestro on Android emulator
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            adb install -r apps/clinic_app/build/app/outputs/flutter-apk/app-debug.apk
+            maestro --version
+            maestro test .maestro/flows/clinic-app-smoke.yaml
+
+      - name: Upload Android debug APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dental-clinics-mr-android-debug-apk-${{ github.run_number }}
+          path: apps/clinic_app/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload Android Maestro diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dental-clinics-mr-android-maestro-${{ github.run_number }}
+          path: ~/.maestro/tests
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
+
+  ios-simulator-install-test:
+    name: iOS Simulator build, install and UI smoke test
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java for Maestro
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@4cab68ce0f1c7c924f688bff4792e044f1aeb30c
+        with:
+          channel: stable
+          cache: true
+          pub-cache: true
+
+      - name: Generate iOS native scaffold
+        working-directory: apps/clinic_app
+        run: flutter create --platforms=ios --org=com.dentalclinics --project-name=mr --no-pub .
+
+      - name: Configure iOS Keychain entitlements for flutter_secure_storage
+        run: python3 scripts/configure_ios_keychain_entitlements.py
+
+      - name: Set up Ruby for Fastlane
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+
+      - name: Install pinned Fastlane
+        run: gem install fastlane --version 2.242.0 --no-document
+
+      - name: Build iOS Simulator app with Fastlane
+        run: fastlane ios simulator
+
+      - name: Install checksum-verified Maestro CLI 2.12.1
+        shell: bash
+        env:
+          MAESTRO_VERSION: "2.12.1"
+        run: |
+          set -euo pipefail
+          base="https://github.com/mobile-dev-inc/maestro/releases/download/cli-${MAESTRO_VERSION}"
+          install_dir="$HOME/.maestro-cli"
+          mkdir -p "$install_dir"
+          curl -fsSLo "$RUNNER_TEMP/maestro.zip" "$base/maestro.zip"
+          curl -fsSLo "$RUNNER_TEMP/maestro-checksums.txt" "$base/checksums_sha256.txt"
+          cd "$RUNNER_TEMP"
+          grep -E '(^|[[:space:]])maestro.zip
+      - name: Boot iPhone simulator and install app
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available
+          DEVICE_ID="$(xcrun simctl list devices available | awk -F'[()]' '/iPhone/ { print $2; exit }')"
+          if [ -z "$DEVICE_ID" ]; then
+            echo "::error::No available iPhone simulator was found on this runner."
+            exit 1
+          fi
+          xcrun simctl boot "$DEVICE_ID" || true
+          xcrun simctl bootstatus "$DEVICE_ID" -b
+          xcrun simctl install "$DEVICE_ID" apps/clinic_app/build/ios/iphonesimulator/Runner.app
+          echo "Booted iPhone simulator: $DEVICE_ID"
+
+      - name: Run Maestro UI smoke test on iPhone simulator
+        run: |
+          maestro --version
+          maestro test .maestro/flows/clinic-app-smoke.yaml
+
+      - name: Upload iOS Simulator app
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dental-clinics-mr-ios-simulator-app-${{ github.run_number }}
+          path: apps/clinic_app/build/ios/iphonesimulator/Runner.app
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload iOS Maestro diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dental-clinics-mr-ios-maestro-${{ github.run_number }}
+          path: ~/.maestro/tests
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
+ maestro-checksums.txt | sha256sum --check --strict -
+          unzip -q maestro.zip -d "$install_dir"
+          echo "$install_dir/maestro/bin" >> "$GITHUB_PATH"
+          "$install_dir/maestro/bin/maestro" --version | grep -F "2.12.1"
 
       - name: Boot iPhone simulator and install app
         shell: bash
