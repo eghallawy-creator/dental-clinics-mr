@@ -54,10 +54,10 @@ streams:
     query: |
       SELECT
         "Id" AS id,
-        "Name" AS name
+        "Name" AS name,
+        "Active" AS active
       FROM "DentalChairs"
       WHERE "ClinicId" = auth.parameter('clinic_id')
-        AND "Active" = true
         AND auth.parameter('role') IN ('owner', 'dentist', 'reception')
 
   clinic_dentist_resources:
@@ -65,11 +65,11 @@ streams:
     query: |
       SELECT
         "Id" AS id,
-        "Name" AS name
+        "Name" AS name,
+        "Active" AS active
       FROM "Staff"
       WHERE "ClinicId" = auth.parameter('clinic_id')
         AND "Role" = 'dentist'
-        AND "Active" = true
         AND auth.parameter('role') IN ('owner', 'dentist', 'reception')
 
   clinic_billing_patient_options:
