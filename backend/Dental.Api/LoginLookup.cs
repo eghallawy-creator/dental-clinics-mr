@@ -50,6 +50,37 @@ public static class LoginLookup
             },
             cancellationToken);
 
+    /// <summary>
+    /// Checks a single normalized email through a narrow platform-context-only function.
+    /// It does not return staff identity or credential material.
+    /// </summary>
+    public static async Task<bool> StaffEmailExistsAsync(
+        DentalDb db, string normalizedEmail, CancellationToken cancellationToken = default)
+    {
+        var connection = db.Database.GetDbConnection();
+        var openedHere = connection.State != ConnectionState.Open;
+        if (openedHere)
+            await db.Database.OpenConnectionAsync(cancellationToken);
+
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT public.dental_staff_email_exists(@p_email)";
+            command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = "p_email";
+            parameter.Value = normalizedEmail;
+            command.Parameters.Add(parameter);
+            var result = await command.ExecuteScalarAsync(cancellationToken);
+            return result is bool exists && exists;
+        }
+        finally
+        {
+            if (openedHere)
+                await db.Database.CloseConnectionAsync();
+        }
+    }
+
     private static async Task<T?> ReadOneAsync<T>(
         DentalDb db,
         string sql,
