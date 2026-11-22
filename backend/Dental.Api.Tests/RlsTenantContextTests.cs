@@ -86,4 +86,13 @@ public sealed class RlsTenantContextTests
         Assert.Throws<UnauthorizedAccessException>(() =>
             RlsTenantContext.CreateSignature(clinicId, "superuser", Config()));
     }
+
+    [Fact]
+    public void InternalTenantResolverCanSignOnlyANonReservedClinic()
+    {
+        Assert.Matches("^[0-9a-f]{64}$", RlsTenantContext.CreateSignature(
+            Guid.NewGuid(), RlsTenantContext.TenantResolverRole, Config()));
+        Assert.Throws<UnauthorizedAccessException>(() => RlsTenantContext.CreateSignature(
+            Guid.Empty, RlsTenantContext.TenantResolverRole, Config()));
+    }
 }

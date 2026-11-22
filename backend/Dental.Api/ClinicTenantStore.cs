@@ -46,7 +46,7 @@ public sealed class ClinicTenantStore(DbContextOptions<DentalDb> options, IConfi
 
         await using var db = OpenDirectoryContext();
         await using var transaction = await db.Database.BeginTransactionAsync();
-        const string resolverRole = "tenant_resolver";
+        const string resolverRole = RlsTenantContext.TenantResolverRole;
         var signature = RlsTenantContext.CreateSignature(clinicId, resolverRole, config);
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT set_config('app.clinic_id', {clinicId.ToString("D")}, true)");

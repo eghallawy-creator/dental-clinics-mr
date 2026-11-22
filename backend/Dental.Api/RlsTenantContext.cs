@@ -10,6 +10,7 @@ namespace Dental.Api;
 public static class RlsTenantContext
 {
     private const int KeyBytes = 32;
+    public const string TenantResolverRole = "tenant_resolver";
 
     private static byte[] ReadKey(IConfiguration config)
     {
@@ -53,7 +54,7 @@ public static class RlsTenantContext
             throw new ArgumentException(
                 "A role is required for RLS context.", nameof(role));
 
-        if (!PowerSyncTokenService.CanSyncRole(role) && role != Roles.PlatformAdmin)
+        if (!PowerSyncTokenService.CanSyncRole(role) && role != Roles.PlatformAdmin && role != TenantResolverRole)
             throw new UnauthorizedAccessException("Unknown roles cannot establish an RLS context.");
 
         // The all-zero GUID is the reserved platform tenant, not an invalid
