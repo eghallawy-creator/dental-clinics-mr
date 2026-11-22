@@ -15,8 +15,8 @@ jobs:
       run:
         working-directory: apps/clinic_app
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - uses: subosito/flutter-action@4cab68ce0f1c7c924f688bff4792e044f1aeb30c
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           channel: stable
           flutter-version: "3.50.1"
@@ -47,7 +47,7 @@ jobs:
           flutter test --reporter expanded 2>&1 | tee ../../artifacts/flutter/flutter-test.log
       - name: Upload Flutter test evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: flutter-ci-results-${{ github.run_id }}
           path: artifacts/flutter/**

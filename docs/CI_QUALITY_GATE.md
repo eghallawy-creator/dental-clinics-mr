@@ -19,13 +19,15 @@ Each suite uploads a separate artifact even when its test/build step fails:
 
 | Artifact | Evidence |
 |---|---|
-| backend-ci-results-<run_id> | .NET SDK details, restore/build/test logs, TRX test report |
-| postgres-api-smoke-<run_id> | .NET build, synthetic clinic bootstrap logs, API logs, smoke output, PostgreSQL container diagnostics |
-| flutter-ci-results-<run_id> | Flutter version/doctor output, dependency resolution, analyzer output, widget/unit test output, generated lockfile |
-| odontogram-web-results-<run_id> | Node/npm versions, dependency tree, generated lockfile, Vite build, preview HTML, JS bundle and server logs |
-| ci-quality-gate-summary-<run_id> | Machine-readable JSON and human-readable Markdown with commit, ref, run URL and all four job results |
+| backend-ci-results-<run_id>-<run_attempt> | .NET SDK details, restore/build/test logs, TRX test report |
+| postgres-api-smoke-<run_id>-<run_attempt> | .NET build, synthetic clinic bootstrap logs, API logs, smoke output, PostgreSQL container diagnostics |
+| flutter-ci-results-<run_id>-<run_attempt> | Flutter version/doctor output, dependency resolution, analyzer output, widget/unit test output, generated lockfile |
+| odontogram-web-results-<run_id>-<run_attempt> | Node/npm versions, dependency tree, generated lockfile, Vite build, preview HTML, JS bundle and server logs |
+| ci-quality-gate-summary-<run_id>-<run_attempt> | Machine-readable JSON and human-readable Markdown with commit, ref, run URL and all four job results |
 
-Artifacts are retained for 14 days. All fixtures and credentials used by these jobs are synthetic and CI-only. Never place real patient records, medical images, credentials or production secrets in CI artifacts.
+Artifacts are retained for 14 days. Names include both the workflow run ID and attempt number so retries preserve distinct evidence. All fixtures and credentials used by these jobs are synthetic and CI-only. Never place real patient records, medical images, credentials or production secrets in CI artifacts.
+
+All direct GitHub Actions dependencies are pinned to full commit SHAs rather than mutable tags: checkout v7.0.1, setup-dotnet v6.1.0, setup-node v7.1.0, Flutter action v2.23.0, and upload-artifact v7.0.2. The version labels are comments for maintainers; the SHA is the actual immutable reference.
 
 ## Run locally
 
@@ -87,9 +89,11 @@ Recent runs were recorded as failed within seconds with runner_id=0, an empty ru
 - PR #54 run 45030621197: Flutter, Backend, Odontogram, PostgreSQL and the final ci-gate all ended in approximately 2–3 seconds; each job had runner_id=0 and steps=[].
 - PR #47 mobile QA run 45032102091 and the associated PR-check run 45032102158 failed before any test step; downstream platform jobs were skipped because their prerequisite job did not run.
 - PR #60 SeaweedFS SSE-KMS/restore run 45032963697 also failed before runner assignment.
+- Latest PR #54 run 45033661713 (2026-11-22 14:35 UTC, head `4d0f7ffb56d3118b7b888352db12d77b1a265a17`): all five jobs completed in 3–7 seconds with `runner_id=0`, empty `runner_name`, `runner_group_id=0`, `steps=[]`, and no log URL. The run produced no artifacts.
+- Independent PR #61 run 45033071999 (2026-11-22 14:29 UTC): its PostgreSQL smoke job 137240735727 had the same `runner_id=0`, empty runner name and `steps=[]` signature. This shows the symptom is not limited to the new reusable workflows in PR #54.
 - Downloading the failed job log returned Azure Blob BlobNotFound. The private job-page annotation is not exposed through the current integration, so the repository owner must inspect the annotation in the GitHub UI.
-- GitHub Status API reported All Systems Operational at 2026-11-22 12:05 UTC. This rules out a known broad GitHub Actions incident at that timestamp, but does not rule out an account-, repository- or runner-pool-specific problem.
-- GitHub's current billing documentation lists included Actions compute of $12/month for Free and $18/month for Pro. If included usage is exhausted and there is no valid payment method, additional usage can be blocked. This is a diagnostic possibility, not a confirmed cause for this repository.
+- GitHub Status reports no incidents for 2026-11-22. This makes a known broad outage less likely, but does not rule out an account-, repository- or runner-pool-specific problem.
+- GitHub-hosted runner compute for private repositories draws from the account's included compute usage; additional usage is billed subject to the account's billing and spending controls. Check the current Usage page and payment/spending settings. This is a diagnostic possibility, not a confirmed cause for this repository.
 
 Do not keep rerunning all workflows until the owner has checked the private job annotation, included compute usage, payment method, spending/budget controls and organization runner policy. Preserve the run IDs above for GitHub Support if the account settings do not explain the rejection.
 

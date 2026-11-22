@@ -43,30 +43,29 @@ jobs:
           FLUTTER_RESULT: ${{ needs.flutter.result }}
           ODONTOGRAM_RESULT: ${{ needs.odontogram.result }}
         run: |
+          set -euo pipefail
           mkdir -p artifacts/ci-gate
-          cat > artifacts/ci-gate/summary.json <<EOF
-          {
-            "repository": "$GITHUB_REPOSITORY",
-            "workflow": "$GITHUB_WORKFLOW",
-            "run_id": "$GITHUB_RUN_ID",
-            "run_attempt": "$GITHUB_RUN_ATTEMPT",
-            "commit": "$GITHUB_SHA",
-            "ref": "$GITHUB_REF",
-            "event": "$GITHUB_EVENT_NAME",
-            "jobs": {
-              "backend": "$BACKEND_RESULT",
-              "postgresql_api_smoke": "$POSTGRES_RESULT",
-              "flutter": "$FLUTTER_RESULT",
-              "odontogram": "$ODONTOGRAM_RESULT"
-            }
-          }
-          EOF
+          jq -n \
+            --arg repository "$GITHUB_REPOSITORY" \
+            --arg workflow "$GITHUB_WORKFLOW" \
+            --arg run_id "$GITHUB_RUN_ID" \
+            --arg run_attempt "$GITHUB_RUN_ATTEMPT" \
+            --arg commit "$GITHUB_SHA" \
+            --arg ref "$GITHUB_REF" \
+            --arg event "$GITHUB_EVENT_NAME" \
+            --arg backend "$BACKEND_RESULT" \
+            --arg postgresql "$POSTGRES_RESULT" \
+            --arg flutter "$FLUTTER_RESULT" \
+            --arg odontogram "$ODONTOGRAM_RESULT" \
+            '{repository: $repository, workflow: $workflow, run_id: $run_id, run_attempt: $run_attempt, commit: $commit, ref: $ref, event: $event, jobs: {backend: $backend, postgresql_api_smoke: $postgresql, flutter: $flutter, odontogram: $odontogram}}' \
+            > artifacts/ci-gate/summary.json
           {
             echo "# Dental Clinics MR - CI Quality Gate"
             echo ""
             echo "Commit: $GITHUB_SHA"
             echo "Ref: $GITHUB_REF"
             echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "Run attempt: $GITHUB_RUN_ATTEMPT"
             echo ""
             echo "| Required suite | Result |"
             echo "|---|---|"
@@ -79,9 +78,9 @@ jobs:
           } > artifacts/ci-gate/summary.md
       - name: Upload final CI summary
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ci-quality-gate-summary-${{ github.run_id }}
+          name: ci-quality-gate-summary-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/ci-gate/**
           if-no-files-found: warn
           retention-days: 14
