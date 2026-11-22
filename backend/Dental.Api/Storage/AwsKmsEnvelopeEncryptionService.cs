@@ -1,0 +1,124 @@
+using System.Security.Cryptography;
+using System.Text;
+using Amazon;
+using Amazon.KeyManagementService;
+using Amazon.KeyManagementService.Model;
+using Microsoft.Extensions.Options;
+
+namespace Dental.Api.Storage;
+
+public sealed class KmsEnvelopeOptions
+{
+    public bool Enabled { get; set; }
+    public string KeyId { get; set; } = "";
+    public string Region { get; set; } = "";
+    public long MaxPlaintextBytes { get; set; } = 20L * 1024 * 1024;
+
+    public bool IsValid(out string error)
+    {
+        if (!Enabled || string.IsNullOrWhiteSpace(KeyId) || KeyId.Length > 2048 ||
+            string.IsNullOrWhiteSpace(Region) || Region.Length > 64 ||
+            MaxPlaintextBytes is < 1 or > 20L * 1024 * 1024)
+        {
+            error = "KMS envelope encryption requires an enabled key ID, AWS region, and a maximum plaintext size no greater than 20 MiB.";
+            return false;
+        }
+        error = "";
+        return true;
+    }
+}
+
+public sealed record EnvelopeEncryptionMetadata(
+    string KeyId, string EncryptedDataKeyBase64, string Algorithm, long CiphertextLength,
+    string CiphertextSha256);
+
+public interface IEnvelopeEncryptionService
+{
+    Task<EnvelopeEncryptionMetadata> EncryptFileAsync(
+        string plaintextPath, string ciphertextPath, Guid clinicId, Guid fileId,
+        string plaintextSha256, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Per-object AES-256-GCM data encryption. The data key is generated and wrapped
+/// by AWS KMS; only the wrapped data key and KMS key identifier are persisted.
+/// Plaintext data keys are zeroed after each operation.
+/// </summary>
+public sealed class AwsKmsEnvelopeEncryptionService(
+    IAmazonKeyManagementService kms,
+    IOptions<KmsEnvelopeOptions> options) : IEnvelopeEncryptionService
+{
+    private static readonly byte[] Magic = Encoding.ASCII.GetBytes("DCL1");
+    private const int NonceBytes = 12;
+    private const int TagBytes = 16;
+    private const string AlgorithmName = "AES-256-GCM-DCL1";
+    private readonly KmsEnvelopeOptions _options = options.Value;
+
+    public async Task<EnvelopeEncryptionMetadata> EncryptFileAsync(
+        string plaintextPath, string ciphertextPath, Guid clinicId, Guid fileId,
+        string plaintextSha256, CancellationToken cancellationToken)
+    {
+        if (!_options.IsValid(out var error)) throw new InvalidOperationException(error);
+        if (clinicId == Guid.Empty || fileId == Guid.Empty ||
+            plaintextSha256.Length != 64 || !plaintextSha256.All(Uri.IsHexDigit))
+            throw new ArgumentException("Valid clinic/file UUIDs and plaintext SHA-256 are required.");
+
+        var info = new FileInfo(plaintextPath);
+        if (!info.Exists || info.Length < 1 || info.Length > _options.MaxPlaintextBytes)
+            throw new InvalidDataException("Plaintext file is missing, empty, or exceeds the KMS envelope size limit.");
+
+        var context = new Dictionary<string, string>
+        {
+            ["application"] = "dental-clinics-mr",
+            ["purpose"] = "clinical-file",
+            ["clinic_id"] = clinicId.ToString("D"),
+            ["file_id"] = fileId.ToString("D")
+        };
+        var generated = await kms.GenerateDataKeyAsync(new GenerateDataKeyRequest
+        {
+            KeyId = _options.KeyId,
+            KeySpec = DataKeySpec.AES_256,
+            EncryptionContext = context
+        }, cancellationToken);
+
+        var dataKey = generated.Plaintext.ToArray();
+        try
+        {
+            if (dataKey.Length != 32 || generated.CiphertextBlob is null ||
+                generated.CiphertextBlob.Length == 0)
+                throw new CryptographicException("KMS did not return a valid AES-256 data key.");
+
+            var plaintext = await File.ReadAllBytesAsync(plaintextPath, cancellationToken);
+            var ciphertext = new byte[plaintext.Length];
+            var nonce = RandomNumberGenerator.GetBytes(NonceBytes);
+            var tag = new byte[TagBytes];
+            var aad = Encoding.UTF8.GetBytes(
+                $"dental-clinics-mr|DCL1|{clinicId:D}|{fileId:D}|{plaintextSha256.ToUpperInvariant()}");
+
+            using (var aes = new AesGcm(dataKey, TagBytes))
+                aes.Encrypt(nonce, plaintext, ciphertext, tag, aad);
+
+            await using (var output = new FileStream(ciphertextPath, FileMode.CreateNew,
+                FileAccess.Write, FileShare.None, 128 * 1024,
+                FileOptions.Asynchronous | FileOptions.SequentialScan))
+            {
+                await output.WriteAsync(Magic, cancellationToken);
+                await output.WriteAsync(nonce, cancellationToken);
+                await output.WriteAsync(tag, cancellationToken);
+                await output.WriteAsync(ciphertext, cancellationToken);
+                await output.FlushAsync(cancellationToken);
+            }
+
+            var digest = Convert.ToHexString(SHA256.HashData(
+                await File.ReadAllBytesAsync(ciphertextPath, cancellationToken)));
+            return new EnvelopeEncryptionMetadata(
+                generated.KeyId ?? _options.KeyId,
+                Convert.ToBase64String(generated.CiphertextBlob.ToArray()),
+                AlgorithmName, new FileInfo(ciphertextPath).Length, digest);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(dataKey);
+        }
+    }
+}
