@@ -14,10 +14,10 @@ The source snapshot's `weed/command/mini.go` exposes `-s3.encryptVolumeData`, `-
 
 - SeaweedFS S3 is called only by the ASP.NET Core backend. Flutter/web clients never receive S3 credentials, bucket names, object keys or presigned URLs.
 - `MedicalFiles` metadata is stored in PostgreSQL with the Finbuckle tenant filter, composite patient/staff foreign keys, unique per-clinic operation IDs, a FORCE-RLS policy and an RLS startup-guard requirement.
-- Upload route: `POST /api/v1/patients/{patientId}/medical-files`. It expects a raw binary request body, `X-Operation-Id`, `X-File-Name` and a matching `Content-Type`. Max size: 64 MiB. Accepted signatures: PNG, JPEG, PDF and DICOM (DICM preamble).
+- Upload route: `POST /api/v1/patients/{patientId}/medical-files` accepts a raw binary body with `X-Operation-Id`, `X-File-Name` and matching `Content-Type`. The resumable tus route is `POST /api/v1/patients/{patientId}/medical-file-uploads`; finalize with `POST /api/v1/patients/{patientId}/medical-file-uploads/{uploadId}/finalize` and the same operation ID. Tus rejects deferred/unknown lengths, enforces the 64 MiB limit, expires incomplete uploads after 24 hours, and binds metadata to clinic, patient and actor. Only owner/dentist roles can upload.
 - List route: `GET /api/v1/patients/{patientId}/medical-files`. It returns metadata only and never returns object keys. List/upload/download responses are marked `Cache-Control: no-store`.
 - Download route: `GET /api/v1/patients/{patientId}/medical-files/{fileId}`. It checks tenant+patient metadata before object access, verifies byte length and SHA-256, and sends `no-store` / `nosniff` headers.
-- Upload requests ask S3 for SSE-S3 AES256, and the API refuses the write/read path unless SeaweedFS confirms AES256 in the S3 response. Upload payload buffers are zeroed after scanning/storage on every return path. The lab supplies a KEK and wrapping passphrase; CI runs a synthetic put/head/get/delete round-trip and checks the S3 encryption response. The dedicated runtime workflow starts the pinned SeaweedFS 4.54 image and performs an authenticated bucket check plus synthetic put/head/get/delete.
+- The local SeaweedFS lab uses SSE-S3 AES256 with a synthetic KEK. Production configuration is fail-closed and requires SSE-KMS plus an explicit managed key ID; the API verifies the returned encryption algorithm and key ID on object writes and reads. The new OpenBao Transit lab exercises SeaweedFS 4.54 SSE-KMS with a restricted KMS token and a bucket-scoped S3 identity. Both labs use synthetic payloads only.
 - A transaction compensation hook is registered before the S3 PUT. It removes the object on definite pre-commit failure and known PostgreSQL serialization/deadlock aborts. If a generic connection/commit failure leaves the commit outcome ambiguous, the object is retained rather than risk deleting a committed medical file. A process/power loss between object upload and DB commit can still leave an orphan; a durable reconciliation worker is not implemented.
 
 ## Local synthetic lab
@@ -64,7 +64,7 @@ ClamAV is configured with `StreamMaxLength=80M`, `MaxFileSize=80M`, `MaxScanSize
 ## Release and security limitations
 
 - This is a one-node lab, not highly available storage or a backup.
-- SSE-S3 is requested and tested in the lab, but production KEK custody must move to a managed secret/KMS system with tested rotation and independently protected recovery copies. Losing the KEK can make encrypted objects unrecoverable.
+- Production storage uses SeaweedFS SSE-KMS backed by OpenBao Transit. The integration configuration, least-privilege policy and synthetic put/head/get/delete lab are included, but production HA, token lifecycle/rolling restart, key rotation, snapshot recovery and restore have not yet been certified. Losing the KMS key material or OpenBao recovery state can make encrypted objects unrecoverable.
 - Production S3 credentials must be a restricted service identity limited to the intended bucket and object read/write operations; do not use an administrator credential. Bucket policy must deny public access.
 - HTTPS is required outside Development. No public bucket, direct mobile storage credentials or unbounded presigned URLs.
 - Upload sends the bounded payload to ClamAV using the clamd INSTREAM protocol before writing the object to SeaweedFS. An infected verdict returns 422; unavailable, timed-out or malformed scanner responses fail closed with 503. The CI smoke script includes the harmless EICAR test signature and verifies rejection before persistence. Runtime CI has not executed yet because GitHub Actions runners are not being allocated. This does not replace deep format validation, PDF sanitization, EXIF stripping or DICOM de-identification.
@@ -90,3 +90,14 @@ A green CI run is necessary but is not clinical or production security certifica
 
 
 The backend verifies that S3 confirms `AES256` on both object creation and retrieval; an object without that confirmation is rejected. Server-generated object keys are constrained to the exact `medical-files/{32 lowercase hex}` format for PUT/GET/DELETE. Temporary download buffers are cleared after the response completes.
+
+
+## Resumable tus uploads and OpenBao SSE-KMS
+
+The resumable route is protected by the medical_write policy and requires HTTPS outside Development. Before accepting the first upload bytes, the API validates the signed clinic/actor claims, the route patient, the metadata allowlist, the upload length, active staff status, active clinic status and patient ownership. Authorization is rechecked on tus requests and again during finalization.
+
+Tus staging is private and outside wwwroot. Production startup refuses to enable resumable uploads unless TusStagingVolumeEncrypted is explicitly true and TusStagingPath is configured. This boolean is an operator attestation; it does not cryptographically inspect the mount. The operator must verify the actual LUKS, BitLocker or cloud-volume encryption and restrict the directory to the API service account. Incomplete uploads expire after 24 hours. The API scans the completed stream with ClamAV before it writes to SeaweedFS, calculates SHA-256, then commits tenant-scoped metadata and audit data. The tus upload ID and operation ID are unique per clinic for retry safety.
+
+The KMS integration is in infra/seaweedfs-kms-lab. It uses OpenBao Transit, with a separate KMS token limited to read key metadata and update encrypt/decrypt operations for one key. The SeaweedFS 4.54 provider performs DescribeKey and uses the Transit encrypt/decrypt endpoints. The provider obtains its token during initialization and does not renew it in-process; production therefore needs a controlled token lifetime, expiry alerts and a rolling SeaweedFS restart before expiry. This operational limitation must be addressed or accepted explicitly before launch.
+
+The KMS lab is not a production deployment: OpenBao dev mode and SeaweedFS storage are ephemeral. Production requires HA OpenBao, TLS, audit devices, persistent Raft, independently protected snapshots, key rotation and a restore rehearsal that restores KMS before object data and PostgreSQL metadata.
