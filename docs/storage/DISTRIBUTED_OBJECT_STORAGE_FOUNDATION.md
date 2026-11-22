@@ -46,7 +46,7 @@ The Compose file requires an explicit image tag and the local S3 identity file. 
 
 The application must generate opaque UUIDs. Never put patient names, national IDs, diagnoses, or other PHI in bucket names, object keys, paths, or logs.
 
-Suggested metadata fields in PostgreSQL (implementation still pending):
+Metadata fields are implemented in the ClinicalFile entity and the idempotent SQL schema script; production application and RLS remain pending:
 
 - `id` (UUID), `clinic_id` (tenant FK), `patient_id` (nullable FK), `created_by`;
 - `object_key` (opaque, server-generated), `media_type`, `byte_length`;
@@ -54,7 +54,7 @@ Suggested metadata fields in PostgreSQL (implementation still pending):
 - `created_at`, `verified_at`, `scan_state`, `encryption_key_version`;
 - optional DICOM metadata only when explicitly required and protected as clinical data.
 
-Use a unique object key per logical upload, for example `objects/<clinic-uuid>/<file-uuid>`. Content-addressed deduplication across clinics is **disabled by default**: shared hashes can leak whether another clinic has a particular file and complicate deletion/retention boundaries. Any within-clinic deduplication requires a separate threat/privacy review.
+Use a unique object key per logical upload. The current adapter writes `quarantine/clinics/<clinic-uuid>/<file-uuid>` and exposes an explicit promotion method to `objects/clinics/<clinic-uuid>/<file-uuid>` after a trusted scan. Content-addressed deduplication across clinics is **disabled by default**: shared hashes can leak whether another clinic has a particular file and complicate deletion/retention boundaries. Any within-clinic deduplication requires a separate threat/privacy review.
 
 ## Required upload lifecycle
 
