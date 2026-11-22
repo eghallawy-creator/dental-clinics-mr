@@ -4,7 +4,6 @@ on:
     paths:
       - 'infra/powersync-lab/**'
       - 'scripts/check_powersync_lab.py'
-      - 'scripts/generate_powersync_lab_token.py'
       - 'scripts/test_powersync_lab_auth.py'
       - 'apps/clinic_app/lib/powersync_lab.dart'
       - '.github/workflows/powersync-sandbox-guards.yml'
@@ -12,7 +11,6 @@ on:
     paths:
       - 'infra/powersync-lab/**'
       - 'scripts/check_powersync_lab.py'
-      - 'scripts/generate_powersync_lab_token.py'
       - 'scripts/test_powersync_lab_auth.py'
       - 'apps/clinic_app/lib/powersync_lab.dart'
       - '.github/workflows/powersync-sandbox-guards.yml'
@@ -28,6 +26,7 @@ jobs:
       - name: Check example container compose syntax
         run: |
           cp infra/powersync-lab/.env.example infra/powersync-lab/.env
+          cp infra/powersync-lab/jwks.json.example infra/powersync-lab/jwks.json
           POWERSYNC_CONFIG_B64="$(base64 < infra/powersync-lab/powersync.yaml | tr -d '\n')" \
             docker compose --env-file infra/powersync-lab/.env \
             -f infra/powersync-lab/compose.yaml \
