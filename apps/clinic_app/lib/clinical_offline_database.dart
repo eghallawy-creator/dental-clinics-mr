@@ -224,6 +224,20 @@ class ClinicalOfflineDatabase {
   Future<int> pendingUploadCount() async =>
       (await database.getUploadQueueStats()).count;
 
+  Future<List<Map<String, Object?>>> unresolvedConflicts() =>
+      database.getAll(
+        'SELECT id, table_name, record_id, reason, local_payload_json, '
+        'server_payload_json, created_at FROM sync_conflicts '
+        'WHERE resolved_at IS NULL ORDER BY created_at',
+      );
+
+  Future<void> markConflictResolved(String conflictId) async {
+    await database.execute(
+      'UPDATE sync_conflicts SET resolved_at = ? WHERE id = ? AND resolved_at IS NULL',
+      [DateTime.now().toUtc().toIso8601String(), conflictId],
+    );
+  }
+
   static String testFilePath(Directory directory) =>
       '${directory.path}${Platform.pathSeparator}dental-clinical.sqlite';
 }
