@@ -15,6 +15,7 @@ on:
       - "infra/backup/restic.s3.env.example"
       - "scripts/test_restic_backup_offsite.sh"
       - "scripts/restic_backup_offsite.sh"
+      - "scripts/restic_init_offsite.sh"
       - "scripts/restic_backup.sh"
       - ".github/workflows/restic-synthetic.yml"
   workflow_dispatch:
@@ -38,6 +39,11 @@ jobs:
           bash -n scripts/restic_verify.sh
           bash -n scripts/restic_backup_offsite.sh
           bash -n scripts/test_restic_backup_offsite.sh
+          bash -n scripts/restic_init_offsite.sh
+          if bash scripts/restic_init_offsite.sh 2>/dev/null; then
+            echo "ERROR: Restic initialization bypassed its explicit confirmation guard"
+            exit 1
+          fi
           bash scripts/test_restic_backup_offsite.sh
           bash scripts/test_restic_backup.sh
           if bash scripts/drill_restic_synthetic.sh 2>/dev/null; then
