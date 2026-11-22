@@ -33,7 +33,7 @@ def require_private(path: Path, *, directory: bool = False) -> None:
             fail(f"Expected a directory: {path.name}")
     elif not path.is_file():
         fail(f"Expected a regular file: {path.name}")
-    mode = stat.S_IMODE(path.stat(follow_symlinks=False).st_mode)
+    mode = stat.S_IMODE(path.lstat().st_mode)
     if mode & 0o077:
         fail(f"Backup source must be private (no group/other permissions): {path.name}")
 
