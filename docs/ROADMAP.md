@@ -12,6 +12,8 @@
 - [ ] MFA, refresh-token rotation, secure onboarding, full device/session revocation and audit coverage.
 - [x] Executable Drift and PowerSync local-only synthetic SQLite labs (UNENCRYPTED).
 - [x] Experimental OS-backed device key store for a non-clinical test key only.
+- [x] Separate five-minute, clinic/role-scoped PowerSync JWT issuer and audit trail (review branch; no clinical replication enabled).
+- [x] Opt-in PowerSync 1.29.1 PostgreSQL storage and role-filtered Sync Streams configuration examples (not yet schema-validated or deployed).
 - [x] Local-only restic backup/check/restore drill using an auto-generated fake fixture.
 - [ ] Encrypted offline-first clinical store and durable outbox. Secure token storage does NOT encrypt the SQLite clinical database.
 - [x] Prototype UUID retry guards for patients, appointments, invoices, payments, tooth findings.
