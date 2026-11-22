@@ -1,5 +1,6 @@
-# Based on uploaded Apache-2.0 PowerSync Service config grammar.
-# Only a SEPARATE fake_events table; no dental clinic database connections.
+# Synthetic-only PowerSync Service lab. Never connect to the clinical database.
+telemetry:
+  disable_telemetry_sharing: true
 replication:
   connections:
     - type: postgresql
@@ -8,20 +9,19 @@ replication:
 storage:
   type: mongodb
   uri: !env PS_LAB_MONGO_URI
-port: 8080
+port: 80
 sync_config:
   content: |
     config:
       edition: 3
-    streams:
-      synthetic_events:
-        auto_subscribe: true
-        queries:
-          - SELECT id, fake_label, created_at FROM fake_events
+      streams:
+        synthetic_patient_summaries:
+          auto_subscribe: true
+          queries:
+            - SELECT id, fake_name, fake_phone, created_at FROM fake_patients WHERE clinic_id = auth.parameter('clinic_id') AND auth.parameter('scope') = 'clinic_sync:read' AND auth.parameter('device_id') IS NOT NULL AND auth.parameter('role') IN ('owner', 'dentist', 'assistant', 'reception')
 client_auth:
-  supabase: true
-  supabase_jwt_secret: !env PS_LAB_JWT_SECRET
-  audience: ["authenticated"]
+  jwks_uri: http://jwks-synthetic/jwks.json
+  audience: ["dental-powersync"]
 system:
   logging:
     level: info
