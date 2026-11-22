@@ -28,7 +28,7 @@ public static class PowerSyncTokenIssuer
         ClaimsPrincipal principal,
         IConfiguration configuration,
         DateTimeOffset? issuedAt = null,
-        Guid? deviceId = null)
+        Guid deviceId)
     {
         var actorId = Security.Actor(principal);
         var clinicId = Security.Clinic(principal);
@@ -62,8 +62,7 @@ public static class PowerSyncTokenIssuer
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("D")),
             new("scope", "clinic_sync:read")
         };
-        if (deviceId.HasValue)
-            claims.Add(new Claim("device_id", deviceId.Value.ToString("D")));
+        claims.Add(new Claim("device_id", deviceId.ToString("D")));
 
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret))
         {
@@ -87,8 +86,7 @@ public static class PowerSyncTokenIssuer
             ["clinic_id"] = clinicId.ToString("D"),
             ["role"] = role
         };
-        if (deviceId.HasValue)
-            parameters["device_id"] = deviceId.Value.ToString("D");
+        parameters["device_id"] = deviceId.ToString("D");
         payload["parameters"] = parameters;
 
         var token = new JwtSecurityToken(new JwtHeader(credentials), payload);
