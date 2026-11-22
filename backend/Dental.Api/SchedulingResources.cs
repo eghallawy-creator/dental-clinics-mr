@@ -9,7 +9,7 @@ public static class SchedulingResources
 {
     public static IEndpointRouteBuilder MapSchedulingResources(this IEndpointRouteBuilder routes)
     {
-        routes.MapGet("/api/v1/scheduling/resources", async (
+        routes.MapGet("scheduling/resources", async (
             ClaimsPrincipal user, DentalDb db) =>
         {
             var clinic = Security.Clinic(user);
@@ -27,7 +27,7 @@ public static class SchedulingResources
         // Owner may register a chair in their own clinic; no clinic ID is
         // accepted from the request. Unused appointments may remain unassigned
         // in this prototype until staffing/resources are configured.
-        routes.MapPost("/api/v1/scheduling/chairs", async (
+        routes.MapPost("scheduling/chairs", async (
             CreateDentalChair input, ClaimsPrincipal user, DentalDb db) =>
         {
             if (string.IsNullOrWhiteSpace(input.Name) || input.Name.Trim().Length > 80)

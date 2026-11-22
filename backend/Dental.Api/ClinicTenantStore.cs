@@ -8,7 +8,7 @@ namespace Dental.Api;
 /// Read-only Finbuckle 10.x store backed by the existing Clinic directory.
 /// The identifier is a canonical GUID string from the signed JWT claim.
 /// </summary>
-public sealed class ClinicTenantStore(DbContextOptions<DentalDb> options)
+public sealed class ClinicTenantStore(DbContextOptions<DentalDb> options, IConfiguration config)
     : IMultiTenantStore<TenantInfo>
 {
     private static readonly TenantInfo DirectoryTenant = new()
@@ -45,10 +45,20 @@ public sealed class ClinicTenantStore(DbContextOptions<DentalDb> options)
             return null;
 
         await using var db = OpenDirectoryContext();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        const string resolverRole = "tenant_resolver";
+        var signature = RlsTenantContext.CreateSignature(clinicId, resolverRole, config);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT set_config('app.clinic_id', {clinicId.ToString("D")}, true)");
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT set_config('app.actor_role', {resolverRole}, true)");
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT set_config('app.clinic_signature', {signature}, true)");
         var clinic = await db.Clinics.AsNoTracking()
             .Where(x => x.Id == clinicId)
             .Select(x => new { x.Id, x.Name })
             .SingleOrDefaultAsync();
+        await transaction.CommitAsync();
 
         return clinic is null
             ? null
@@ -60,41 +70,16 @@ public sealed class ClinicTenantStore(DbContextOptions<DentalDb> options)
             };
     }
 
-    public async Task<IEnumerable<TenantInfo>> GetAllAsync()
-    {
-        await using var db = OpenDirectoryContext();
-        var clinics = await db.Clinics.AsNoTracking()
-            .OrderBy(x => x.CreatedAt)
-            .Select(x => new { x.Id, x.Name })
-            .ToListAsync();
+    // Enumeration is disabled for the API login. Resolution accepts one signed clinic
+    // identifier at a time and never exposes the platform-wide directory.
+    public Task<IEnumerable<TenantInfo>> GetAllAsync() =>
+        Task.FromResult<IEnumerable<TenantInfo>>(Array.Empty<TenantInfo>());
 
-        return clinics.Select(x => new TenantInfo
-        {
-            Id = x.Id.ToString("D"),
-            Identifier = x.Id.ToString("D"),
-            Name = x.Name
-        }).ToArray();
-    }
-
-    public async Task<IEnumerable<TenantInfo>> GetAllAsync(int take, int skip)
+    public Task<IEnumerable<TenantInfo>> GetAllAsync(int take, int skip)
     {
         if (take < 0 || skip < 0)
             throw new ArgumentOutOfRangeException(take < 0 ? nameof(take) : nameof(skip));
-
-        await using var db = OpenDirectoryContext();
-        var clinics = await db.Clinics.AsNoTracking()
-            .OrderBy(x => x.CreatedAt)
-            .Skip(skip)
-            .Take(take)
-            .Select(x => new { x.Id, x.Name })
-            .ToListAsync();
-
-        return clinics.Select(x => new TenantInfo
-        {
-            Id = x.Id.ToString("D"),
-            Identifier = x.Id.ToString("D"),
-            Name = x.Name
-        }).ToArray();
+        return Task.FromResult<IEnumerable<TenantInfo>>(Array.Empty<TenantInfo>());
     }
 
     // Clinic lifecycle is owned by the Clinic domain/service. This request-time

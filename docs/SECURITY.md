@@ -1,19 +1,84 @@
 # Security and medical data
 
-**Prototype only. Do not use real patient data.**
+**Engineering prototype only. Do not use real patient data.**
 
-Already present: .NET Identity password hashing, JWT validation, endpoint role checks, clinic-scoped database queries, login throttling, metadata-only audit events, patient revision checks, patient/payment idempotency. This draft branch adds Finbuckle 10.2.0 claim-based tenant resolution and EF Core global query filters to 13 clinic-owned entity types while preserving the existing ClinicId PostgreSQL column. The resolver trusts only the signed JWT clinic_id claim, checks the Clinic directory, and retains the active-staff/role revalidation middleware. The Flutter app stores its short-lived access token in flutter_secure_storage (Android Keystore-backed encryption, Apple Keychain, and platform-specific secure storage on supported desktop targets), verifies it with /api/v1/me on startup, and clears it on logout or HTTP 401.
+## Database isolation
 
-Platform control-plane prototype: a separate platform-admin identity and JWT scope can view clinic-directory metadata and aggregate active-account counts, suspend/reactivate clinics with a reason, and read platform audit metadata. It cannot read clinic-owned records. A suspended clinic is blocked both at login and on every existing authenticated request. The reserved all-zero tenant ID is accepted only for platform-admin tokens and maps to no Clinic row. One explicit `IgnoreQueryFilters()` query groups active staff by tenant and returns counts only.
+The API uses Finbuckle claim-based tenant resolution and EF Core query filters,
+plus PostgreSQL row-level security as the database boundary. The ordered RLS boundary uses:
+- `20261121_postgres_rls_tenant_isolation.sql` for clinical tables and platform identity/audit.
+- `20261122_platform_subscription_management.sql` for the plan/subscription schema.
+- `20261122_platform_subscription_rls.sql` for platform-only plan/subscription access and restricted first-owner provisioning.
+- `20261122_powersync_device_security.sql` for tenant-isolated trusted devices and append-only sync receipts.
+- `20261122_audit_append_only.sql` for append-only clinical/platform audit history and receipt permissions.
 
-Not yet complete: production platform-admin provisioning and recovery, MFA, refresh-token rotation, device revocation, encrypted offline clinical database (SQLCipher or equivalent), comprehensive audit coverage, backup/restore drills, production EF migrations, consent flow, granular sharing, independent penetration testing, deployment secrets management, privacy notices and compliance approvals. Finbuckle integration still requires CI confirmation, PostgreSQL-level tests, a complete audit of IgnoreQueryFilters/raw SQL paths, cross-tenant foreign-key review and independent security assessment. Secure token storage protects the token at rest; it does not encrypt patient data in SQLite or provide offline clinical authorization.
+- Each protected table uses `ENABLE ROW LEVEL SECURITY` and
+  `FORCE ROW LEVEL SECURITY`.
+- Each table has a PERMISSIVE policy granted only to `dental_app` and the
+  trusted `dental_migrator` bootstrap/migration login, plus a RESTRICTIVE
+  tenant/platform floor for `PUBLIC`. The floor prevents a future permissive
+  policy from widening access beyond the tenant boundary. The API never uses
+  the migrator login.
+- Clinic-owned policies compare the existing UUID `ClinicId` column to a
+  transaction-local `app.clinic_id` value.
+- The shared clinic directory permits a clinic to resolve only its own row.
+  Platform administrators can view/update clinic metadata, but not clinical rows.
+- PlatformAdmins, PlatformAuditEvents, SubscriptionPlans and ClinicSubscriptions require a valid signed platform-admin context bound in PostgreSQL to the reserved all-zero platform tenant ID; a platform_admin role signed for an ordinary clinic ID is rejected.
+- Platform admins may INSERT a first clinic owner during provisioning, but the Staff policy's USING predicate remains clinic-scoped, so platform admins cannot SELECT, UPDATE or DELETE cross-clinic Staff rows. Boolean-only SECURITY DEFINER functions check duplicate email and first-owner eligibility; the latter requires a transaction-local target clinic and no existing Staff row.
+- Composite foreign keys include ClinicId, preventing cross-clinic references
+  even when an attacker supplies a valid ID belonging to another clinic.
 
-Before real clinical usage:
-1. Confirm requirements with Mauritania's Autorité de Protection des Données à caractère Personnel, including interconnection of health files and location of hosting.
-2. Add explicit documented patient consent and revocation for every permitted cross-clinic disclosure.
-3. Audit every cross-tenant query and role policy, including malicious staff and stolen-device scenarios. Review every IgnoreQueryFilters call, raw SQL path, background job and cross-tenant foreign key; global filters are defense in depth, not a replacement for authorization.
-4. Implement encrypted native device storage, hardened transport, key rotation and backups.
-5. Run automated clinic-isolation tests, threat model, security assessment and restoration drills.
-6. Obtain independent legal and clinical review; document incident response and data retention.
+Every authenticated API route starts one transaction, sets tenant and role
+context with parameterized transaction-local settings, revalidates the account,
+and commits before the HTTP result is written. A DbCommandInterceptor rejects
+EF commands outside a transaction. SERIALIZABLE isolation is retained for
+staff and clinic provisioning, subscription assignment/cancellation, appointments and payments.
 
-Do not publish a public demo with real names, photos, diagnoses, credentials, radiographs or medical documents.
+## Database roles
+
+- `dental_root`: database provisioning only.
+- `dental_migrator`: owns schema objects and applies migrations.
+- `dental_app`: runtime login only; NOINHERIT, no SUPERUSER, BYPASSRLS,
+  CREATEDB, CREATEROLE or REPLICATION, no database/schema CREATE, no object
+  ownership and no direct or transitive role memberships.
+- `dental_migrator`: NOINHERIT migration login with no elevated cluster
+  attributes; its only deliberate role membership is SET-only access to
+  `dental_auth_definer` for reviewed function ownership changes.
+- `dental_auth_definer`: NOLOGIN, NOINHERIT, BYPASSRLS; column-level reads and seven
+  fixed-search-path SECURITY DEFINER functions for HMAC context validation,
+  secret-presence checks, exact-email login lookup, platform-only grouped staff
+  counts and a boolean-only platform duplicate-email check. Their search path pins `pg_temp` last.
+
+The API startup guard checks role flags and memberships, database/schema
+creation rights, object ownership, the exact PERMISSIVE/RESTRICTIVE policy
+structure, unknown ClinicId-bearing tables, exact SECURITY DEFINER search paths,
+and append-only privileges. The runtime role must have only SELECT/INSERT on
+`Audit`, `PlatformAuditEvents` and `SyncOperationReceipts`; UPDATE, DELETE,
+TRUNCATE, REFERENCES, TRIGGER and MAINTAIN are denied. It refuses to serve
+traffic if these checks drift. The runtime role is also denied TRUNCATE,
+REFERENCES, TRIGGER and MAINTAIN on every protected relation; in particular,
+TRUNCATE bypasses row-level security and is never granted to the API.
+
+CI additionally runs the pinned pgrls auditor against the disposable PostgreSQL
+17 database. It lints the live catalog and runs Z3 anonymous-read, cross-tenant
+SELECT/write and view-reachability proofs using
+`public.dental_current_clinic_id` as the project auth helper.
+The direct HMAC-aware PostgreSQL smoke tests remain authoritative for the
+application's custom transaction context. CI reapplies the complete ordered
+security migration set to the same PostgreSQL 17 database to prove idempotence,
+then retains the smoke-test and pgrls reports as downloadable artifacts.
+
+## Still required before clinical use
+
+- Production EF migration baseline, schema-drift control and reviewed rollout/rollback.
+- Independent threat model, penetration testing and database privilege review.
+- MFA, refresh-token rotation, device revocation and hardened secrets management.
+- Encrypted offline clinical storage (SQLCipher or equivalent), key lifecycle and backup/restore drills.
+- Consent/revocation for any permitted inter-clinic sharing; sharing remains disabled.
+- Legal/privacy review with Mauritania's data-protection authority, hosting-location
+  assessment, retention and incident-response procedures.
+- Clinical governance and explicit release approval.
+
+The current Flutter app remains online-only. Secure token storage does not encrypt
+the clinical database. Never publish real identities, diagnoses, photographs,
+radiographs, credentials or medical documents in a demo.

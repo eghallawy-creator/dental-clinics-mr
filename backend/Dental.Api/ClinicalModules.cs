@@ -18,7 +18,7 @@ public static class ClinicalModules
 
     public static IEndpointRouteBuilder MapClinicalModules(this IEndpointRouteBuilder api)
     {
-        api.MapGet("/api/v1/patients/{patientId:guid}/tooth-findings", async (
+        api.MapGet("patients/{patientId:guid}/tooth-findings", async (
             Guid patientId, ClaimsPrincipal user, DentalDb db) =>
         {
             var clinic = Security.Clinic(user);
@@ -35,7 +35,7 @@ public static class ClinicalModules
             return Results.Ok(findings);
         }).RequireAuthorization("medical");
 
-        api.MapPost("/api/v1/patients/{patientId:guid}/tooth-findings", async (
+        api.MapPost("patients/{patientId:guid}/tooth-findings", async (
             Guid patientId, CreateToothFinding input, ClaimsPrincipal user, DentalDb db) =>
         {
             var clinic = Security.Clinic(user);
@@ -68,7 +68,7 @@ public static class ClinicalModules
                 new{item.Id,repeated=false});
         }).RequireAuthorization("medical_write");
 
-        api.MapGet("/api/v1/patients/{patientId:guid}/treatment-plan", async (
+        api.MapGet("patients/{patientId:guid}/treatment-plan", async (
             Guid patientId, ClaimsPrincipal user, DentalDb db) =>
         {
             var clinic=Security.Clinic(user);
@@ -77,14 +77,14 @@ public static class ClinicalModules
             var items=await db.TreatmentPlanItems.AsNoTracking()
                 .Where(x=>x.TenantId==clinic.ToString("D")&&x.PatientId==patientId)
                 .OrderBy(x=>x.CreatedAt).Take(200)
-                .Select(x=>new{x.Id,x.ToothFdi,x.ProcedureName,x.FeeMru,x.Status,x.Version,x.CreatedAt})
+                .Select(x=>new{x.Id,x.ToothFdi,x.ProcedureName,x.FeeMru,x.Status,x.Version,x.InvoiceId,x.BilledAt,x.CreatedAt})
                 .ToListAsync();
             Security.Audit(db,user,"treatment_plan.read","patient",patientId);
             await db.SaveChangesAsync();
             return Results.Ok(items);
         }).RequireAuthorization("medical");
 
-        api.MapPost("/api/v1/patients/{patientId:guid}/treatment-plan", async (
+        api.MapPost("patients/{patientId:guid}/treatment-plan", async (
             Guid patientId, CreateTreatmentPlanItem input, ClaimsPrincipal user, DentalDb db) =>
         {
             var clinic=Security.Clinic(user);
@@ -119,7 +119,7 @@ public static class ClinicalModules
                 new{item.Id,item.Status,item.Version,repeated=false});
         }).RequireAuthorization("medical_write");
 
-        api.MapPut("/api/v1/treatment-plan/{id:guid}/status", async (
+        api.MapPut("treatment-plan/{id:guid}/status", async (
             Guid id, UpdateTreatmentStatus input, ClaimsPrincipal user, DentalDb db) =>
         {
             var clinic=Security.Clinic(user);
@@ -128,6 +128,8 @@ public static class ClinicalModules
             var item=await db.TreatmentPlanItems
                 .FirstOrDefaultAsync(x=>x.Id==id&&x.TenantId==clinic.ToString("D"));
             if(item==null)return Results.NotFound();
+            if(item.InvoiceId is not null || item.BilledAt is not null)
+                return Results.Conflict(new{error="billed_treatment_is_locked"});
             if(item.Version!=input.Version)return Results.Conflict(new{error="stale_version"});
             item.Status=input.Status;item.Version++;item.UpdatedAt=DateTimeOffset.UtcNow;
             Security.Audit(db,user,"treatment_plan.updated","treatment_plan",item.Id);
