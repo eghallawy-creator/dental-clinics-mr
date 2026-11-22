@@ -61,7 +61,10 @@ transaction and sets only the requested clinic identifier.
   - one staff lookup by exact normalized email;
   - one platform-admin lookup by exact normalized email;
   - one grouped active-staff count function, which returns data only for the
-    platform-admin transaction role.
+    platform-admin transaction role;
+  - one boolean tenant-context validator; and
+  - one boolean secret-presence validator. Neither validation function exposes
+    the signing key or any tenant data.
 
 The API does not use `IgnoreQueryFilters()` for login or platform reporting.
 The only cross-tenant results are the narrow authentication rows and grouped

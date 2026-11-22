@@ -56,6 +56,20 @@ AS $$
     )
 $$;
 
+CREATE OR REPLACE FUNCTION public.dental_rls_secret_is_configured()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $
+    SELECT EXISTS (
+        SELECT 1
+        FROM public."DentalRlsSecrets"
+        WHERE "Id" = 1 AND octet_length("Secret") = 32
+    )
+$;
+
 CREATE OR REPLACE FUNCTION public.dental_current_clinic_id()
 RETURNS uuid
 LANGUAGE sql
@@ -144,12 +158,14 @@ GRANT SELECT ("Id", "DisplayName", "EmailNormalized", "PasswordHash", "Active")
 
 GRANT CREATE ON SCHEMA public TO dental_auth_definer;
 ALTER FUNCTION public.dental_context_is_valid() OWNER TO dental_auth_definer;
+ALTER FUNCTION public.dental_rls_secret_is_configured() OWNER TO dental_auth_definer;
 ALTER FUNCTION public.dental_lookup_staff_for_login(text) OWNER TO dental_auth_definer;
 ALTER FUNCTION public.dental_lookup_platform_admin_for_login(text) OWNER TO dental_auth_definer;
 ALTER FUNCTION public.dental_platform_clinic_staff_counts() OWNER TO dental_auth_definer;
 REVOKE CREATE ON SCHEMA public FROM dental_auth_definer;
 
 REVOKE ALL ON FUNCTION public.dental_context_is_valid() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.dental_rls_secret_is_configured() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.dental_current_clinic_id() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.dental_is_platform_admin() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.dental_lookup_staff_for_login(text) FROM PUBLIC;
@@ -157,6 +173,7 @@ REVOKE ALL ON FUNCTION public.dental_lookup_platform_admin_for_login(text) FROM 
 REVOKE ALL ON FUNCTION public.dental_platform_clinic_staff_counts() FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION public.dental_context_is_valid() TO dental_app, dental_migrator, dental_auth_definer;
+GRANT EXECUTE ON FUNCTION public.dental_rls_secret_is_configured() TO dental_app, dental_migrator, dental_auth_definer;
 GRANT EXECUTE ON FUNCTION public.dental_current_clinic_id() TO dental_app, dental_migrator;
 GRANT EXECUTE ON FUNCTION public.dental_is_platform_admin() TO dental_app, dental_migrator, dental_auth_definer;
 GRANT EXECUTE ON FUNCTION public.dental_lookup_staff_for_login(text) TO dental_app, dental_migrator;
