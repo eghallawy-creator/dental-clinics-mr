@@ -12,6 +12,35 @@ public static class MedicalFileEndpoints
     // Each transfer buffers at most 64 MiB; two shared slots cap aggregate in-memory pressure.
     private static readonly SemaphoreSlim TransferSlots = new(2, 2);
 
+    private sealed class SensitiveFileBufferLease(byte[] content) : IDisposable
+    {
+        private int _disposed;
+        public byte[] Content { get; } = content;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            CryptographicOperations.ZeroMemory(Content);
+            TransferSlots.Release();
+        }
+    }
+
+    private sealed class ZeroingFileResult(
+        SensitiveFileBufferLease lease, string contentType, string fileName) : IResult
+    {
+        public async Task ExecuteAsync(HttpContext context)
+        {
+            try
+            {
+                await Results.File(lease.Content, contentType, fileName).ExecuteAsync(context);
+            }
+            finally
+            {
+                lease.Dispose();
+            }
+        }
+    }
+
     public static bool TryDetectContentType(ReadOnlySpan<byte> bytes, out string contentType)
     {
         contentType = "";
@@ -270,6 +299,8 @@ public static class MedicalFileEndpoints
 
             if (!await TransferSlots.WaitAsync(TimeSpan.FromSeconds(2), context.RequestAborted))
                 return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+            byte[]? sensitiveDownloadBuffer = null;
+            var transferSlotHandedOff = false;
             try
             {
             var clinic = Security.Clinic(user);
@@ -284,6 +315,11 @@ public static class MedicalFileEndpoints
             try
             {
                 bytes = await store.GetAsync(file.ObjectKey, context.RequestAborted);
+                sensitiveDownloadBuffer = bytes;
+            }
+            catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception exception)
             {
@@ -305,11 +341,30 @@ public static class MedicalFileEndpoints
             context.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
             context.Response.Headers.Pragma = "no-cache";
             context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-            return Results.File(bytes, file.ContentType, file.OriginalFileName);
+
+            // Hold the transfer slot until ASP.NET finishes writing the response, then zero the bytes.
+            var lease = new SensitiveFileBufferLease(bytes);
+            TransactionCompensation.Register(context, _ =>
+            {
+                lease.Dispose();
+                return Task.CompletedTask;
+            });
+            context.Response.OnCompleted(() =>
+            {
+                lease.Dispose();
+                return Task.CompletedTask;
+            });
+            transferSlotHandedOff = true;
+            return new ZeroingFileResult(lease, file.ContentType, file.OriginalFileName);
             }
             finally
             {
-                TransferSlots.Release();
+                if (!transferSlotHandedOff)
+                {
+                    if (sensitiveDownloadBuffer is not null)
+                        CryptographicOperations.ZeroMemory(sensitiveDownloadBuffer);
+                    TransferSlots.Release();
+                }
             }
         }).RequireAuthorization("medical");
 
