@@ -54,10 +54,9 @@ services:
   s3:
     image: ${SEAWEEDFS_IMAGE:?Set SEAWEEDFS_IMAGE to a pinned SeaweedFS image}
     profiles: ["storage-lab"]
-    command: ["s3", "-filer=filer:8888", "-ip.bind=0.0.0.0", "-port=8333"]
-    environment:
-      AWS_ACCESS_KEY_ID: ${SEAWEEDFS_S3_ACCESS_KEY:?Set a unique S3 access key in .env}
-      AWS_SECRET_ACCESS_KEY: ${SEAWEEDFS_S3_SECRET_KEY:?Set a strong S3 secret in .env}
+    command: ["s3", "-filer=filer:8888", "-ip.bind=0.0.0.0", "-port=8333", "-config=/etc/seaweedfs/s3.json"]
+    volumes:
+      - ./s3.json:/etc/seaweedfs/s3.json:ro
     ports:
       # Loopback only. Never expose this lab directly to the public Internet.
       - "127.0.0.1:8333:8333"
