@@ -16,6 +16,11 @@ chmod 600 "$work/password"
 cat > "$work/bin/restic" <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ "$1" != "version" && ( -n "${AWS_PROFILE:-}" || -n "${AWS_DEFAULT_PROFILE:-}" || -n "${AWS_ENDPOINT_URL:-}" || -n "${AWS_ENDPOINT_URL_S3:-}" ) ]]; then
+  printf '%s\n' 'ambient AWS profile/endpoint leaked into Restic process' >&2
+  exit 10
+fi
+printf '%s\n' "$*" >> "$RESTIC_TEST_LOG"
 case "$1" in
   version) printf '%s\n' 'restic 0.20.0 compiled with go1.23.0' ;;
   snapshots) printf '%s\n' '[]' ;;
@@ -36,8 +41,15 @@ export DENTAL_BACKUP_SOURCE_DIR="$work/source"
 export AWS_ACCESS_KEY_ID="synthetic-access-key"
 export AWS_SECRET_ACCESS_KEY="synthetic-secret-key"
 export AWS_DEFAULT_REGION="us-east-1"
+export AWS_PROFILE="must-be-ignored"
+export AWS_ENDPOINT_URL="http://attacker.invalid"
+export RESTIC_TEST_LOG="$work/restic.log"
 
 bash "$script"
+grep -F -- "--one-file-system" "$RESTIC_TEST_LOG" >/dev/null || {
+  printf '%s\n' 'FAIL: off-site backup did not restrict traversal to one filesystem.' >&2
+  exit 1
+}
 
 RESTIC_REPOSITORY="local:$work/not-offsite" bash "$script" >/dev/null 2>&1 && {
   printf '%s\n' 'FAIL: local Restic repository was accepted by off-site wrapper.' >&2
@@ -64,5 +76,18 @@ bash "$script" >/dev/null 2>&1 && {
   printf '%s\n' 'FAIL: weak Restic password permissions were accepted.' >&2
   exit 1
 }
+chmod 600 "$work/password"
 
-printf '%s\n' 'PASS: off-site Restic endpoint, source and secret-file guards.'
+ln -s "$work/password" "$work/password-link"
+RESTIC_PASSWORD_FILE="$work/password-link" bash "$script" >/dev/null 2>&1 && {
+  printf '%s\n' 'FAIL: symlinked Restic password file was accepted.' >&2
+  exit 1
+}
+
+ln -s "$work/cache" "$work/cache-link"
+RESTIC_CACHE_DIR="$work/cache-link" bash "$script" >/dev/null 2>&1 && {
+  printf '%s\n' 'FAIL: symlinked Restic cache directory was accepted.' >&2
+  exit 1
+}
+
+printf '%s\n' 'PASS: off-site Restic endpoint, source, AWS environment, cache and secret-file guards.'
