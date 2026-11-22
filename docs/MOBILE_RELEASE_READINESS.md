@@ -7,7 +7,7 @@
 - Automated Flutter static analysis and unit/widget tests.
 - Android API 36 emulator QA: debug APK build, install, Maestro UI flow, secure-storage integration test.
 - iOS Simulator QA: app build/install, Maestro UI flow, secure-storage integration test.
-- Windows x64 QA: generate native scaffold, run secure-storage integration test, build release executable and package unsigned portable output.
+- Windows x64 QA: generate native scaffold, brand CMake/EXE/resource/window metadata as Dental Clinics MR, run secure-storage integration test, build release executable and package unsigned portable output.
 - Maestro CLI 2.12.1 pinned; archive SHA-256 checked before extraction.
 - Fastlane 2.242.0 pinned in Gemfile and QA lanes.
 - Android generated manifest: Arabic label, Android OS backup disabled; Gradle compile SDK >=36 and target SDK 36.
@@ -16,8 +16,8 @@
 - Workflow uses immutable action SHAs and read-only repository permissions.
 
 ## Current CI state — 2026-11-22
-Latest mobile workflow run: [run #30](https://github.com/eghallawy-creator/dental-clinics-mr/actions/runs/45030836900).
-The run reports failure in the first Flutter static-test job; Android, iOS and Windows jobs were skipped because they depend on that job. The GitHub Actions job API returned no step details or logs for this attempt. Earlier maintainer investigation recorded a runner-allocation failure before any step ran (runner ID 0); confirm the latest attempt's runner/Actions billing and policy state before treating it as a code failure. No current pass result is claimed for this workflow.
+Latest mobile workflow run: [run #44](https://github.com/eghallawy-creator/dental-clinics-mr/actions/runs/45031601460).
+The run reports failure in the first Flutter static-test job; Android, iOS and Windows jobs were skipped because they depend on that job. The GitHub Actions job API returned logs_url=null and steps=null for the failed job. Earlier maintainer investigation recorded a runner-allocation failure before any step ran (runner ID 0); this attempt has the same no-step/no-log signature. Confirm the repository/organization Actions policy, hosted-runner quota and billing state before treating this as a code failure. No passing result is claimed for this workflow.
 
 The PR remains Draft. No merge to main, release signing, store upload, or clinical deployment is authorized by this work.
 
