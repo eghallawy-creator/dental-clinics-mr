@@ -122,6 +122,8 @@ if [[ "$archived" != "1" ]]; then
   exit 1
 fi
 archived_after="$archived_now"
+# Confirm repo2 can retrieve the archive, not merely that PostgreSQL queued a WAL segment.
+"${compose[@]}" exec -T -u postgres postgres pgbackrest --repo=2 --stanza=dental check
 
 backup_info="$("${compose[@]}" exec -T -u postgres postgres pgbackrest --repo=2 --stanza=dental --output=json info)"
 python3 -c '
@@ -166,12 +168,26 @@ docker run --rm --user postgres --network "${project}_default" --entrypoint pgba
   --mount "type=bind,source=$config_file,target=/etc/pgbackrest/pgbackrest.conf,readonly" \
   "$image" --repo=2 --stanza=dental --type=time --target="$target_time" --target-action=promote restore
 
-docker run --detach --name "$restore_container" --network none \
+docker run --detach --name "$restore_container" --network "${project}_default" \
   --env "POSTGRES_USER=dental_dev" \
   --env "POSTGRES_PASSWORD=$DENTAL_DB_PASSWORD" \
   --env "POSTGRES_DB=dental_demo" \
+  --env "PGBACKREST_REPO2_TYPE=s3" \
+  --env "PGBACKREST_REPO2_PATH=/dental-clinics" \
+  --env "PGBACKREST_REPO2_S3_BUCKET=$PGBACKREST_S3_BUCKET" \
+  --env "PGBACKREST_REPO2_S3_ENDPOINT=$PGBACKREST_S3_ENDPOINT" \
+  --env "PGBACKREST_REPO2_S3_REGION=${PGBACKREST_S3_REGION:-us-east-1}" \
+  --env "PGBACKREST_REPO2_S3_URI_STYLE=path" \
+  --env "PGBACKREST_REPO2_STORAGE_PORT=$PGBACKREST_S3_PORT" \
+  --env "PGBACKREST_REPO2_STORAGE_VERIFY_TLS=$PGBACKREST_S3_VERIFY_TLS" \
+  --env "PGBACKREST_REPO2_S3_KEY=$PGBACKREST_S3_ACCESS_KEY" \
+  --env "PGBACKREST_REPO2_S3_KEY_SECRET=$PGBACKREST_S3_SECRET_KEY" \
+  --env "PGBACKREST_REPO2_CIPHER_TYPE=aes-256-cbc" \
+  --env "PGBACKREST_REPO2_CIPHER_PASS=$PGBACKREST_S3_CIPHER_PASS" \
   --mount "type=volume,source=$restore_volume,target=/var/lib/postgresql/data" \
-  "$image" postgres -c archive_mode=off >/dev/null
+  --mount "type=bind,source=$config_file,target=/etc/pgbackrest/pgbackrest.conf,readonly" \
+  "$image" postgres -c archive_mode=off \
+    -c "restore_command=pgbackrest --repo=2 --stanza=dental archive-get %f \"%p\"" >/dev/null
 
 recovered=0
 for _ in $(seq 1 90); do
