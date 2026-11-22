@@ -1,0 +1,31 @@
+{
+  "identities": [
+    {
+      "name": "dental-medical-api",
+      "credentials": [
+        {
+          "accessKey": "INJECT_FROM_SECRET_MANAGER",
+          "secretKey": "INJECT_FROM_SECRET_MANAGER"
+        }
+      ],
+      "actions": [
+        "Read:dental-medical-files",
+        "Write:dental-medical-files"
+      ]
+    }
+  ],
+  "kms": {
+    "default_provider": "openbao",
+    "providers": {
+      "openbao": {
+        "type": "openbao",
+        "address": "https://openbao.internal.example",
+        "role_id": "INJECT_FROM_SECRET_MANAGER",
+        "secret_id": "INJECT_FROM_SECRET_MANAGER",
+        "transit_path": "transit",
+        "request_timeout": 30,
+        "ca_cert": "/run/secrets/openbao-ca.pem"
+      }
+    }
+  }
+}

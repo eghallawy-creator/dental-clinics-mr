@@ -1,0 +1,50 @@
+# SYNTHETIC-ONLY integration lab. OpenBao dev mode is NOT production configuration.
+name: dental-seaweedfs-kms-lab
+services:
+  openbao:
+    image: openbao/openbao:2.7.3
+    command:
+      - server
+      - -dev
+      - -dev-root-token-id=dental-kms-lab-root
+      - -dev-listen-address=0.0.0.0:8200
+    ports:
+      - "127.0.0.1:8200:8200"
+    cap_add:
+      - IPC_LOCK
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "bao", "status", "-address=http://127.0.0.1:8200"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.54
+    command:
+      - mini
+      - -dir=/data
+      - -ip=seaweedfs
+      - -ip.bind=0.0.0.0
+      - -s3.port=8333
+      - -s3.config=/etc/seaweedfs/s3-kms.json
+      - -s3.port.iceberg=0
+      - -s3.port.lance=0
+      - -admin.ui=false
+      - -webdav=false
+      - -master.telemetry=false
+    depends_on:
+      openbao:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8333:8333"
+    volumes:
+      - ./s3-kms.json:/etc/seaweedfs/s3-kms.json:ro
+    tmpfs:
+      - /data
+    security_opt:
+      - no-new-privileges:true
+
+# Both the OpenBao dev key and SeaweedFS data are ephemeral. Do not mount production
+# volumes or use this compose file for patient data.

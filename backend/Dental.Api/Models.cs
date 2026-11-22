@@ -293,6 +293,8 @@ public sealed class MedicalFile {
     public Guid UploadedById {get;set;}
     public Guid OperationId {get;set;}
     [JsonIgnore]
+    public string? TusUploadId {get;set;}
+    [JsonIgnore]
     public string ObjectKey {get;set;}="";
     public string OriginalFileName {get;set;}="";
     public string ContentType {get;set;}="";
@@ -372,6 +374,8 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<SyntheticPatientImage>().IsMultiTenant();
         b.Entity<MedicalFile>().Property(x=>x.TenantId).IsRequired().HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
         b.Entity<MedicalFile>().IsMultiTenant();
+        b.Entity<MedicalFile>().Property(x=>x.TusUploadId).HasMaxLength(32);
+        b.Entity<MedicalFile>().HasIndex(x=>new{x.TenantId,x.TusUploadId}).IsUnique().HasFilter("\"TusUploadId\" IS NOT NULL");
         b.Entity<StaffUser>().HasKey(x=>x.Id);
         b.Entity<StaffUser>().HasIndex(x=>x.EmailNormalized).IsUnique();
         b.Entity<StaffUser>().HasIndex(x=>new{x.TenantId,x.Role});
