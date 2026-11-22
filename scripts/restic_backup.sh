@@ -3,42 +3,37 @@
 # Never backs up PostgreSQL's live data directory or Docker volumes.
 set -euo pipefail
 umask 077
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 fail() { printf 'ERROR: %s\n' "$1" >&2; exit 1; }
 
 : "${RESTIC_REPOSITORY:?Set RESTIC_REPOSITORY to an off-site S3 repository}"
 : "${RESTIC_PASSWORD_FILE:?Set RESTIC_PASSWORD_FILE to a mounted secret file}"
 : "${RESTIC_SOURCE_PATHS_FILE:?Set RESTIC_SOURCE_PATHS_FILE to the approved source-path list}"
+: "${AWS_ACCESS_KEY_ID:?Set AWS_ACCESS_KEY_ID to the dedicated off-site backup identity}"
+: "${AWS_SECRET_ACCESS_KEY:?Set AWS_SECRET_ACCESS_KEY to the dedicated off-site backup identity}"
+: "${AWS_DEFAULT_REGION:?Set AWS_DEFAULT_REGION for the S3-compatible provider}"
 command -v restic >/dev/null || fail "Restic binary is not installed."
 command -v realpath >/dev/null || fail "realpath is required."
 command -v python3 >/dev/null || fail "Python 3 is required for repository URL validation."
 
-case "$RESTIC_REPOSITORY" in
-  s3:https://*) ;;
-  *) fail "Scheduled Restic backups require an off-site s3:https:// repository." ;;
-esac
-python3 - "$RESTIC_REPOSITORY" <<'PY'
-import ipaddress
-import re
-import sys
+python3 - "$RESTIC_REPOSITORY" "$SCRIPT_DIR/validate_offsite_s3_host.py" <<'PY'
+import re, sys
+from pathlib import Path
 from urllib.parse import urlsplit
+sys.path.insert(0, str(Path(sys.argv[2]).resolve().parent))
+from validate_offsite_s3_host import validate_host
 
 repository = sys.argv[1]
+if not repository.startswith("s3:"):
+    raise SystemExit("Scheduled Restic backups require an s3: repository.")
 parsed = urlsplit(repository[3:])
 if (parsed.scheme != "https" or not parsed.hostname or parsed.username or
         parsed.password or parsed.query or parsed.fragment):
     raise SystemExit("RESTIC_REPOSITORY must be HTTPS S3 without embedded credentials, query or fragment.")
-if parsed.hostname.lower() == "localhost":
-    raise SystemExit("Scheduled off-site backups cannot target a loopback endpoint.")
+validate_host(parsed.hostname)
 try:
-    address = ipaddress.ip_address(parsed.hostname)
-    if address.is_loopback or address.is_unspecified:
-        raise SystemExit("Scheduled off-site backups cannot target a loopback endpoint.")
-except ValueError:
-    pass
-try:
-    if parsed.port is not None and not 1 <= parsed.port <= 65535:
-        raise SystemExit("RESTIC_REPOSITORY contains an invalid port.")
+    _ = parsed.port
 except ValueError as error:
     raise SystemExit("RESTIC_REPOSITORY contains an invalid port.") from error
 parts = [part for part in parsed.path.split("/") if part]
@@ -89,7 +84,7 @@ done < "$RESTIC_SOURCE_PATHS_FILE"
 
 (( ${#paths[@]} > 0 )) || fail "No approved backup source paths were configured."
 
-cache_dir="${RESTIC_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/restic}"
+cache_dir="${RESTIC_CACHE_DIR:-/var/cache/restic}"
 [[ "$cache_dir" == /* && ! -L "$cache_dir" ]] || fail "RESTIC_CACHE_DIR must be an absolute non-symlink path."
 mkdir -p "$cache_dir"
 [[ -d "$cache_dir" && ! -L "$cache_dir" ]] || fail "RESTIC_CACHE_DIR must resolve to a real directory."
@@ -98,16 +93,20 @@ chmod 700 "$cache_dir"
 # Prefer explicit credentials or the host's instance role, not ambient profiles/endpoints.
 unset AWS_PROFILE AWS_DEFAULT_PROFILE AWS_SHARED_CREDENTIALS_FILE AWS_CONFIG_FILE \
   AWS_ENDPOINT_URL AWS_ENDPOINT_URL_S3 AWS_WEB_IDENTITY_TOKEN_FILE AWS_ROLE_ARN \
-  AWS_CONTAINER_CREDENTIALS_RELATIVE_URI AWS_CONTAINER_CREDENTIALS_FULL_URI || true
-export RESTIC_PASSWORD_FILE
-: "${AWS_DEFAULT_REGION:=us-east-1}"
-export AWS_DEFAULT_REGION
+  AWS_CONTAINER_CREDENTIALS_RELATIVE_URI AWS_CONTAINER_CREDENTIALS_FULL_URI AWS_SESSION_TOKEN || true
+export AWS_EC2_METADATA_DISABLED=true
+export RESTIC_PASSWORD_FILE RESTIC_REPOSITORY
+RESTIC_S3_BUCKET_LOOKUP="${RESTIC_S3_BUCKET_LOOKUP:-auto}"
+case "$RESTIC_S3_BUCKET_LOOKUP" in
+  auto|dns|path) ;;
+  *) fail "RESTIC_S3_BUCKET_LOOKUP must be auto, dns or path." ;;
+esac
+restic_cmd=(restic --repo "$RESTIC_REPOSITORY" --password-file "$RESTIC_PASSWORD_FILE" \
+  -o "s3.region=$AWS_DEFAULT_REGION" -o "s3.bucket-lookup=$RESTIC_S3_BUCKET_LOOKUP")
 
-restic --repo "$RESTIC_REPOSITORY" --password-file "$RESTIC_PASSWORD_FILE" \
-  backup --quiet --one-file-system --host "$(hostname -f 2>/dev/null || hostname)" \
+"${restic_cmd[@]}" backup --quiet --one-file-system --host "$(hostname -f 2>/dev/null || hostname)" \
   --tag dental-clinic-files "${paths[@]}"
 
-restic --repo "$RESTIC_REPOSITORY" --password-file "$RESTIC_PASSWORD_FILE" \
-  check --read-data-subset="$read_subset"
+"${restic_cmd[@]}" check --read-data-subset="$read_subset"
 
 printf 'PASS: off-site Restic backup and %s repository data check completed.\n' "$read_subset"
