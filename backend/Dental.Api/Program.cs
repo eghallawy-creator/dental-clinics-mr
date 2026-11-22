@@ -442,6 +442,8 @@ api.MapSyntheticImages();
 api.MapClinicalModules();
 api.MapAuditEvents();
 api.MapMedicalAlerts();
+api.MapAppointmentWorkflow();
+api.MapBillingDetails();
 api.MapPlatformAdminRoutes();
 api.MapFhirPreview();
 api.MapDeviceEndpoints();
