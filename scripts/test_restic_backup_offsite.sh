@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Offline tests for the off-site Restic wrapper. All data and credentials are fake.
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+script="$repo_root/scripts/restic_backup_offsite.sh"
+work="$(mktemp -d "${TMPDIR:-/tmp}/dental-restic-offsite-test.XXXXXXXX")"
+cleanup() { rm -rf -- "$work"; }
+trap cleanup EXIT
+
+mkdir -p "$work/bin" "$work/source" "$work/cache"
+printf '%s\n' 'synthetic file only' > "$work/source/fake.txt"
+printf '%s\n' 'fake-restic-password' > "$work/password"
+chmod 600 "$work/password"
+
+cat > "$work/bin/restic" <<'MOCK'
+#!/usr/bin/env bash
+set -euo pipefail
+case "$1" in
+  version) printf '%s\n' 'restic 0.20.0 compiled with go1.23.0' ;;
+  snapshots) printf '%s\n' '[]' ;;
+  backup)
+    printf '%s\n' '{"message_type":"summary","snapshot_id":"0123456789abcdef","total_files_processed":1,"total_bytes_processed":19}'
+    ;;
+  check) printf '%s\n' 'repository ok' ;;
+  *) printf 'unexpected restic command: %s\n' "$*" >&2; exit 9 ;;
+esac
+MOCK
+chmod 0755 "$work/bin/restic"
+
+export PATH="$work/bin:$PATH"
+export RESTIC_REPOSITORY="s3:https://example.invalid/dental-clinic/medical-objects"
+export RESTIC_PASSWORD_FILE="$work/password"
+export RESTIC_CACHE_DIR="$work/cache"
+export DENTAL_BACKUP_SOURCE_DIR="$work/source"
+export AWS_ACCESS_KEY_ID="synthetic-access-key"
+export AWS_SECRET_ACCESS_KEY="synthetic-secret-key"
+export AWS_DEFAULT_REGION="us-east-1"
+
+bash "$script"
+
+RESTIC_REPOSITORY="local:$work/not-offsite" bash "$script" >/dev/null 2>&1 && {
+  printf '%s\n' 'FAIL: local Restic repository was accepted by off-site wrapper.' >&2
+  exit 1
+}
+
+printf '%s\n' '/proc' > "$work/invalid-source"
+DENTAL_BACKUP_SOURCE_DIR=/proc bash "$script" >/dev/null 2>&1 && {
+  printf '%s\n' 'FAIL: protected system path was accepted by off-site wrapper.' >&2
+  exit 1
+}
+
+chmod 644 "$work/password"
+bash "$script" >/dev/null 2>&1 && {
+  printf '%s\n' 'FAIL: weak Restic password permissions were accepted.' >&2
+  exit 1
+}
+
+printf '%s\n' 'PASS: off-site Restic endpoint, source and secret-file guards.'
