@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import os
+import time
 import uuid
 import urllib.error
 import urllib.request
@@ -92,6 +93,94 @@ assert any(event["action"] == "sync.token.issued" and
            event["subject"] == "sync_session" for event in sync_audit)
 assert all("accessToken" not in event and "token" not in event
            for event in sync_audit), "Sync audit must never contain bearer tokens"
+
+# Trusted-device registration and bounded offline lease use a separate,
+# per-installation secret. Only the encrypted form is persisted by the API.
+device_id = str(uuid.uuid4())
+device_secret = "YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODk"
+device_secret_bytes = base64.urlsafe_b64decode(
+    device_secret + "=" * (-len(device_secret) % 4)
+)
+device_name = "Synthetic CI Device"
+code, registration = call("POST", "/api/v1/devices/register", a, {
+    "deviceId": device_id,
+    "deviceName": device_name,
+    "deviceSecret": device_secret,
+})
+expect(201, code, "register trusted synthetic device over loopback development transport")
+assert registration["deviceId"] == device_id and registration["active"] is True
+
+code, devices = call("GET", "/api/v1/devices", a)
+expect(200, code, "clinic owner lists trusted devices")
+assert any(item["deviceId"] == device_id and item["active"] for item in devices)
+assert all("secret" not in key.lower() and "ciphertext" not in key.lower()
+           for item in devices for key in item), "device list must not expose proof keys"
+expect(200, call("GET", "/api/v1/devices", b)[0],
+       "other clinic can only see its own device registry")
+assert all(item["deviceId"] != device_id for item in call("GET", "/api/v1/devices", b)[1])
+
+issued_at = int(time.time())
+nonce = base64.urlsafe_b64encode(os.urandom(24)).decode("ascii").rstrip("=")
+proof_message = (
+    "dental-offline-lease-request-v1\n"
+    f"{me_a['clinicId']}\n{me_a['id']}\n{device_id}\n{issued_at}\n{nonce}"
+).encode("utf-8")
+proof = base64.urlsafe_b64encode(
+    hmac.new(device_secret_bytes, proof_message, hashlib.sha256).digest()
+).decode("ascii").rstrip("=")
+lease_request = {
+    "deviceId": device_id,
+    "issuedAt": issued_at,
+    "nonce": nonce,
+    "proof": proof,
+}
+code, lease_result = call("POST", "/api/v1/devices/offline-lease", a, lease_request)
+expect(200, code, "issue a device-bound offline authorization lease")
+lease_token = lease_result["leaseToken"]
+lease_header_b64, lease_payload_b64, lease_signature_b64 = lease_token.split(".")
+lease_signing_input = (lease_header_b64 + "." + lease_payload_b64).encode("ascii")
+expected_lease_signature = base64.urlsafe_b64encode(
+    hmac.new(device_secret_bytes, lease_signing_input, hashlib.sha256).digest()
+).decode("ascii").rstrip("=")
+assert hmac.compare_digest(lease_signature_b64, expected_lease_signature)
+lease_header = json.loads(base64.urlsafe_b64decode(
+    lease_header_b64 + "=" * (-len(lease_header_b64) % 4)
+).decode("utf-8"))
+lease_claims = json.loads(base64.urlsafe_b64decode(
+    lease_payload_b64 + "=" * (-len(lease_payload_b64) % 4)
+).decode("utf-8"))
+assert lease_header["alg"] == "HS256" and lease_header["kid"] == device_id
+assert lease_claims["iss"] == "dental-mr-offline"
+assert lease_claims["aud"] == "dental-offline"
+assert lease_claims["sub"] == me_a["id"]
+assert lease_claims["clinic_id"] == me_a["clinicId"]
+assert lease_claims["device_id"] == device_id
+assert lease_claims["role"] == "owner"
+assert lease_claims["scope"] == "clinical_offline:read"
+assert lease_claims["offline_write"] == "patients"
+assert lease_claims["exp"] - lease_claims["iat"] == 12 * 60 * 60
+print("PASS: offline lease is HMAC-signed, role-scoped and expires within 12 hours")
+
+code, device_sync = call("POST", "/api/v1/sync/token", a, {"deviceId": device_id})
+expect(200, code, "PowerSync token is issued for an active trusted device")
+device_sync_payload = json.loads(base64.urlsafe_b64decode(
+    device_sync["accessToken"].split(".")[1] +
+    "=" * (-len(device_sync["accessToken"].split(".")[1]) % 4)
+).decode("utf-8"))
+assert device_sync_payload["device_id"] == device_id
+assert device_sync_payload["parameters"]["device_id"] == device_id
+
+expect(403, call("POST", "/api/v1/devices/offline-lease", b, lease_request)[0],
+       "another clinic cannot renew a device offline lease")
+code, revoked = call("POST", "/api/v1/devices/" + device_id + "/revoke", a)
+expect(200, code, "clinic owner revokes trusted device")
+assert revoked["active"] is False
+expect(200, call("POST", "/api/v1/devices/" + device_id + "/revoke", a)[0],
+       "device revocation is idempotent")
+expect(403, call("POST", "/api/v1/sync/token", a, {"deviceId": device_id})[0],
+       "revoked device cannot obtain another PowerSync token")
+expect(403, call("POST", "/api/v1/devices/offline-lease", a, lease_request)[0],
+       "revoked device cannot renew its offline lease")
 
 op_id = str(uuid.uuid4())
 data = {"operationId": op_id, "name": "Synthetic Patient A", "phone": "0000"}
