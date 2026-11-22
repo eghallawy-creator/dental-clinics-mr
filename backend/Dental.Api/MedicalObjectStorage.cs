@@ -2,6 +2,7 @@ using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
 using System.Net;
+using System.Security.Cryptography;
 
 namespace Dental.Api;
 
@@ -121,19 +122,28 @@ public sealed class SeaweedS3ObjectStore(IAmazonS3 client, string bucket) : IMed
         if (response.ServerSideEncryptionMethod != ServerSideEncryptionMethod.AES256)
             throw new InvalidDataException("Stored medical object is not confirmed as SSE-S3 AES256 encrypted.");
 
-        await using var output = new MemoryStream();
+        await using var output = new MemoryStream(0, writable: true, publiclyVisible: true);
         var buffer = new byte[64 * 1024];
-        long total = 0;
-        while (true)
+        try
         {
-            var read = await response.ResponseStream.ReadAsync(buffer.AsMemory(), cancellationToken);
-            if (read == 0) break;
-            total += read;
-            if (total > MedicalFileEndpoints.MaxFileBytes)
-                throw new InvalidDataException("Stored medical object exceeds the permitted size.");
-            await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+            long total = 0;
+            while (true)
+            {
+                var read = await response.ResponseStream.ReadAsync(buffer.AsMemory(), cancellationToken);
+                if (read == 0) break;
+                total += read;
+                if (total > MedicalFileEndpoints.MaxFileBytes)
+                    throw new InvalidDataException("Stored medical object exceeds the permitted size.");
+                await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+            }
+            return output.ToArray();
         }
-        return output.ToArray();
+        finally
+        {
+            CryptographicOperations.ZeroMemory(buffer);
+            if (output.TryGetBuffer(out var internalBuffer))
+                CryptographicOperations.ZeroMemory(internalBuffer.AsSpan());
+        }
     }
 
     public Task DeleteAsync(string objectKey, CancellationToken cancellationToken) =>
