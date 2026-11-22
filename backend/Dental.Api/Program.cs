@@ -24,6 +24,12 @@ var migratorConnection=config.GetConnectionString("Migrator");
 var bootstrapDbOptions=string.IsNullOrWhiteSpace(migratorConnection)
     ? null
     : new DbContextOptionsBuilder<DentalDb>().UseNpgsql(migratorConnection).Options;
+// Schema creation uses dental_migrator. Demo seed operations use dental_app and
+// signed platform/clinic contexts so FORCE RLS is exercised rather than bypassed.
+var appDbOptions=new DbContextOptionsBuilder<DentalDb>()
+    .UseNpgsql(connection)
+    .AddInterceptors(new TenantCommandGuardInterceptor())
+    .Options;
 var systemTenant=new TenantInfo {Id="dental-system-directory",Identifier="dental-system-directory",Name="Directory/bootstrap context"};
 builder.Services.AddMultiTenant<TenantInfo>()
     .WithClaimStrategy("clinic_id")
@@ -69,7 +75,6 @@ app.UseRateLimiter();
 app.UseMultiTenant();
 app.UseAuthentication();
 app.UseAuthorization();
-app.UseAuthorization();
 if(args.Contains("--ensure-demo-schema")){
     if(!app.Environment.IsDevelopment()||config["DENTAL_DEMO_SCHEMA"]!="true")
         throw new InvalidOperationException("Demo schema bootstrap is Development-only");
@@ -83,8 +88,7 @@ if(args.Contains("--ensure-demo-schema")){
 if(args.Contains("--bootstrap-demo")){
     if(!app.Environment.IsDevelopment()||config["DENTAL_DEMO_SCHEMA"]!="true")
         throw new InvalidOperationException("Demo bootstrap only");
-    var options=bootstrapDbOptions??throw new InvalidOperationException(
-        "Set ConnectionStrings__Migrator for the one-time demo bootstrap");
+    var options=appDbOptions;
     var email=config["DENTAL_BOOTSTRAP_EMAIL"]?.Trim().ToUpperInvariant();
     var pw=config["DENTAL_BOOTSTRAP_PASSWORD"];
     if(string.IsNullOrEmpty(email)||string.IsNullOrEmpty(pw)||pw.Length<12)
@@ -133,8 +137,7 @@ if(args.Contains("--bootstrap-demo")){
 if(args.Contains("--bootstrap-platform-admin")){
     if(!app.Environment.IsDevelopment()||config["DENTAL_DEMO_SCHEMA"]!="true")
         throw new InvalidOperationException("Platform-admin bootstrap is Development-only");
-    var options=bootstrapDbOptions??throw new InvalidOperationException(
-        "Set ConnectionStrings__Migrator for the one-time platform-admin bootstrap");
+    var options=appDbOptions;
     var email=config["DENTAL_PLATFORM_ADMIN_EMAIL"]?.Trim().ToUpperInvariant();
     var password=config["DENTAL_PLATFORM_ADMIN_PASSWORD"];
     var displayName=config["DENTAL_PLATFORM_ADMIN_NAME"]?.Trim();
@@ -426,6 +429,8 @@ api.MapPost("/payments",async(CreatePayment input,ClaimsPrincipal user,DentalDb 
 
 api.MapStaffRoutes();
 api.MapSchedulingResources();
+api.MapAppointmentWorkflow();
+api.MapBillingDetails();
 api.MapLabCases();
 api.MapSyntheticImages();
 api.MapClinicalModules();

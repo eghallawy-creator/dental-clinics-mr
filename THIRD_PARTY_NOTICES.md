@@ -129,3 +129,40 @@ Apexo, OpenEMR, and ERPNext were studied as references, but no substantial GPL-3
 - License: Apache-2.0 (upstream service license).
 - The container image is pinned to journeyapps/powersync-service:1.29.1; this remains a synthetic-only sandbox. No real clinical tables or device credentials are connected.
 - Uploaded source archive commit: b12e7776fd842c58cc774f3af97eb05ffbdb47c5.
+
+## Testcontainers.PostgreSql 4.17.0 (development/test dependency)
+- Source: https://github.com/testcontainers/testcontainers-dotnet
+- Package: https://www.nuget.org/packages/Testcontainers.PostgreSql/4.17.0
+- Role: disposable PostgreSQL 17 integration tests on CI; not included in production runtime.
+- License: MIT. The upstream source tree was reviewed, not copied or vendored.
+- Copyright (c) 2019–2026 Andre Hofmeister and other authors; license: https://github.com/testcontainers/testcontainers-dotnet/blob/develop/LICENSE
+
+
+## pgrls 0.57.1 (CI-only PostgreSQL RLS security tooling)
+- Source: https://github.com/pgrls/pgrls
+- Package: `pgrls==0.57.1` from PyPI; installed only in the PostgreSQL security CI job.
+- Role: live-catalog RLS linting and Z3 cross-tenant / write-isolation proofs.
+- License: MIT. The uploaded upstream source archive was reviewed; no upstream source was vendored into the application.
+- Not included in the production API or mobile/desktop application.
+
+MIT License
+
+Copyright (c) 2026 Dmitry Maranik
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
