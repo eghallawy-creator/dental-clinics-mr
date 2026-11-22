@@ -99,6 +99,53 @@ void main() {
     }
   });
 
+  test('encrypted DB backup can be restored with the separate recovery bundle', () async {
+    final originalFolder = await Directory.systemTemp.createTemp('dental-clinical-backup-source-');
+    final restoredFolder = await Directory.systemTemp.createTemp('dental-clinical-backup-target-');
+    const patientId = '0f50a8c0-01f2-4d67-99e8-3a9e3a9c2f71';
+    try {
+      final originalPath = ClinicalOfflineDatabase.testFilePath(originalFolder);
+      final originalVault = ClinicalDeviceKeyVault(MemoryClinicalSecretStore());
+      final original = ClinicalOfflineDatabase(path: originalPath, keyVault: originalVault);
+      await original.open();
+      await original.database.execute(
+        'INSERT INTO patients (id, operation_id, name, phone, version, updated_at) '
+        'VALUES (?, ?, ?, ?, ?, ?)',
+        [
+          patientId,
+          '4c10b9d1-bbf5-4e08-92a2-75c4b8cb6d9a',
+          'FAKE-BACKUP-RESTORE-PATIENT',
+          '00000000',
+          1,
+          DateTime.now().toUtc().toIso8601String(),
+        ],
+      );
+      final recovery = await originalVault.createRecoveryMaterial();
+      await original.close();
+
+      final restoredPath = ClinicalOfflineDatabase.testFilePath(restoredFolder);
+      final restoredVault = ClinicalDeviceKeyVault(MemoryClinicalSecretStore());
+      await restoredVault.restoreFromRecoveryMaterial(
+        encryptedBundle: recovery.encryptedBundle,
+        recoveryCode: recovery.recoveryCode,
+        databaseFileExists: false,
+      );
+      await File(originalPath).copy(restoredPath);
+
+      final restored = ClinicalOfflineDatabase(path: restoredPath, keyVault: restoredVault);
+      await restored.open();
+      final rows = await restored.database.getAll(
+        'SELECT name FROM patients WHERE id = ?',
+        [patientId],
+      );
+      expect(rows.single['name'], 'FAKE-BACKUP-RESTORE-PATIENT');
+      await restored.close();
+    } finally {
+      await originalFolder.delete(recursive: true);
+      await restoredFolder.delete(recursive: true);
+    }
+  });
+
   test('clinical schema exposes the twelve sync streams and a local-only conflict table', () {
     final names = ClinicalOfflineDatabase.schema.tables.map((table) => table.name).toSet();
     expect(names, containsAll([
