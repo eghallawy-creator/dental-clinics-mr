@@ -26,6 +26,7 @@ public static class ClinicalFileEndpoints
             ClaimsPrincipal user,
             DentalDb db,
             IClinicObjectStore store,
+            IClinicalFileScanner scanner,
             IOptions<SeaweedS3Options> storageOptions,
             CancellationToken cancellationToken) =>
         {
@@ -159,15 +160,33 @@ public static class ClinicalFileEndpoints
                         FileShare.Read, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
                     await store.PutAsync(clinicId, file.Id, input, copied, mediaType, sha256, cancellationToken);
 
-                    file.State = "quarantined";
+                    // Scan the exact immutable temporary payload that was streamed to
+                    // quarantine. Any scanner/network/protocol failure falls through
+                    // to the fail-closed handler below; promotion never occurs.
+                    await using var scanInput = new FileStream(tempPath, FileMode.Open, FileAccess.Read,
+                        FileShare.Read, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                    var verdict = await scanner.ScanAsync(scanInput, cancellationToken);
+                    if (verdict == ClinicalFileScanResult.Infected)
+                    {
+                        await store.DeleteAsync(clinicId, file.Id, cancellationToken);
+                        file.State = "rejected";
+                        file.Version++;
+                        Security.Audit(db, user, "clinical_file.malware_rejected", "clinical_file", file.Id);
+                        await db.SaveChangesAsync(cancellationToken);
+                        return Results.UnprocessableEntity(new { error = "malware_detected", file.Id, file.State });
+                    }
+
+                    await store.PromoteAsync(clinicId, file.Id, cancellationToken);
+                    file.State = "available";
+                    file.VerifiedAt = DateTimeOffset.UtcNow;
                     file.Version++;
-                    Security.Audit(db, user, "clinical_file.quarantined", "clinical_file", file.Id);
+                    Security.Audit(db, user, "clinical_file.scan_clean_and_promoted", "clinical_file", file.Id);
                     await db.SaveChangesAsync(cancellationToken);
 
                     return Results.Accepted($"/api/v1/patients/{patientId:D}/files", new
                     {
-                        file.Id, file.State, file.ByteLength, file.Sha256Hex,
-                        message = "Upload stored in quarantine; it is not downloadable until malware scanning and integrity verification pass.",
+                        file.Id, file.State, file.ByteLength, file.Sha256Hex, file.VerifiedAt,
+                        message = "Upload passed ClamAV and was promoted from quarantine.",
                         repeated = false
                     });
                 }
