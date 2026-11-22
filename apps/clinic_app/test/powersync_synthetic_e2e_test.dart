@@ -29,7 +29,7 @@ const _enabled = bool.fromEnvironment('POWERSYNC_E2E', defaultValue: false);
 
 void main() {
   test(
-    'encrypted download-only PowerSync sync isolates two synthetic clinics',
+    'encrypted PowerSync stream enforces clinic and staff-role access offline',
     () async {
       final base = Platform.environment['DENTAL_TEST_BASE'] ?? 'http://127.0.0.1:5000';
       final password = Platform.environment['DENTAL_BOOTSTRAP_PASSWORD'];
@@ -37,41 +37,50 @@ void main() {
         throw StateError('DENTAL_BOOTSTRAP_PASSWORD is required for this E2E test');
       }
 
-      await _verifyClinic(
+      // Owner and dentist in clinic A can read its patient summary stream.
+      await _verifyStaff(
         baseUrl: base,
         email: 'clinic-a@example.invalid',
         password: password,
-        expectedLabel: 'FAKE-CLINIC-A-ONLY',
-        forbiddenLabels: const [
-          'FAKE-CLINIC-B-ONLY',
-          'FAKE-CLINIC-A-OTHER-STAFF-DECOY',
-          'FAKE-CROSS-CLINIC-STAFF-DECOY',
-          'FAKE-CROSS-CLINIC-DECOY',
-        ],
+        expectedLabels: const ['FAKE-CLINIC-A-PATIENT'],
+        forbiddenLabels: const ['FAKE-CLINIC-B-PATIENT'],
       );
-      await _verifyClinic(
+      await _verifyStaff(
+        baseUrl: base,
+        email: 'staff-0@example.invalid',
+        password: password,
+        expectedLabels: const ['FAKE-CLINIC-A-PATIENT'],
+        forbiddenLabels: const ['FAKE-CLINIC-B-PATIENT'],
+      );
+
+      // Accountants can obtain a sync token but must not receive this clinical stream.
+      await _verifyStaff(
+        baseUrl: base,
+        email: 'staff-3@example.invalid',
+        password: password,
+        expectedLabels: const [],
+        forbiddenLabels: const ['FAKE-CLINIC-A-PATIENT', 'FAKE-CLINIC-B-PATIENT'],
+      );
+
+      // Clinic B receives only its own synthetic patient summary.
+      await _verifyStaff(
         baseUrl: base,
         email: 'clinic-b@example.invalid',
         password: password,
-        expectedLabel: 'FAKE-CLINIC-B-ONLY',
-        forbiddenLabels: const [
-          'FAKE-CLINIC-A-ONLY',
-          'FAKE-CLINIC-A-OTHER-STAFF-DECOY',
-          'FAKE-CROSS-CLINIC-STAFF-DECOY',
-          'FAKE-CROSS-CLINIC-DECOY',
-        ],
+        expectedLabels: const ['FAKE-CLINIC-B-PATIENT'],
+        forbiddenLabels: const ['FAKE-CLINIC-A-PATIENT'],
       );
     },
     skip: !_enabled,
-    timeout: const Timeout(Duration(minutes: 4)),
+    timeout: const Timeout(Duration(minutes: 5)),
   );
 }
 
-Future<void> _verifyClinic({
+Future<void> _verifyStaff({
   required String baseUrl,
   required String email,
   required String password,
-  required String expectedLabel,
+  required List<String> expectedLabels,
   required List<String> forbiddenLabels,
 }) async {
   final api = DentalApi(baseUrl);
@@ -97,8 +106,9 @@ Future<void> _verifyClinic({
   final folder = await Directory.systemTemp.createTemp('powersync-fake-e2e-');
   final path = '${folder.path}/encrypted-cache.sqlite';
   final schema = ps.Schema([
-    ps.Table('fake_events', [
-      ps.Column.text('fake_label'),
+    ps.Table('fake_patients', [
+      ps.Column.text('fake_name'),
+      ps.Column.text('fake_phone'),
       ps.Column.text('created_at'),
     ]),
   ]);
@@ -114,13 +124,13 @@ Future<void> _verifyClinic({
     await database.initialize();
     databaseOpen = true;
     await auth.connectReadOnly(database);
-    await database.waitForFirstSync().timeout(const Duration(seconds: 90));
+    await database.waitForFirstSync().timeout(const Duration(seconds: 60));
 
     final onlineRows = await database.getAll(
-      'SELECT fake_label FROM fake_events ORDER BY fake_label',
+      'SELECT fake_name FROM fake_patients ORDER BY fake_name',
     );
-    final onlineLabels = onlineRows.map((row) => row['fake_label'] as String).toList();
-    expect(onlineLabels, [expectedLabel]);
+    final onlineLabels = onlineRows.map((row) => row['fake_name'] as String).toList();
+    expect(onlineLabels, expectedLabels);
     for (final forbidden in forbiddenLabels) {
       expect(onlineLabels, isNot(contains(forbidden)));
     }
@@ -128,19 +138,21 @@ Future<void> _verifyClinic({
     // Disconnect to simulate offline operation; already-synced data stays local.
     await database.disconnect();
     final offlineRows = await database.getAll(
-      'SELECT fake_label FROM fake_events ORDER BY fake_label',
+      'SELECT fake_name FROM fake_patients ORDER BY fake_name',
     );
-    expect(offlineRows.map((row) => row['fake_label'] as String).toList(), [expectedLabel]);
+    expect(offlineRows.map((row) => row['fake_name'] as String).toList(), expectedLabels);
 
     await database.close();
     databaseOpen = false;
 
-    // The on-disk SQLite file and any WAL sidecars must not contain the marker in plaintext.
+    // The on-disk SQLite file and WAL sidecars must not contain any patient marker in plaintext.
     for (final entity in folder.listSync()) {
       if (entity is File) {
         final bytes = await entity.readAsBytes();
         final plaintext = utf8.decode(bytes, allowMalformed: true);
-        expect(plaintext, isNot(contains(expectedLabel)));
+        for (final marker in [...expectedLabels, ...forbiddenLabels]) {
+          expect(plaintext, isNot(contains(marker)));
+        }
       }
     }
 
@@ -153,9 +165,9 @@ Future<void> _verifyClinic({
     try {
       await reopened.initialize();
       final persistedRows = await reopened.getAll(
-        'SELECT fake_label FROM fake_events ORDER BY fake_label',
+        'SELECT fake_name FROM fake_patients ORDER BY fake_name',
       );
-      expect(persistedRows.map((row) => row['fake_label'] as String).toList(), [expectedLabel]);
+      expect(persistedRows.map((row) => row['fake_name'] as String).toList(), expectedLabels);
     } finally {
       try {
         await reopened.disconnectAndClear();
