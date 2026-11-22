@@ -161,6 +161,9 @@ class ClinicalDeviceKeyVault {
   }
 
   static List<int> _decodeKey(String encoded) {
+    if (encoded.length > 64) {
+      throw StateError('The clinical key material is invalid or corrupted.');
+    }
     try {
       final bytes = base64Url.decode(base64Url.normalize(encoded));
       if (bytes.length == keyLengthBytes) return bytes;
@@ -334,6 +337,9 @@ class ClinicalDeviceKeyVault {
     required String recoveryCode,
     required bool databaseFileExists,
   }) async {
+    if (encryptedBundle.length > 4096 || recoveryCode.length > 64) {
+      throw FormatException('The clinical recovery material exceeds its size limit.');
+    }
     if (databaseFileExists) {
       throw StateError(
         'Restore the key before placing the encrypted database file on this device.',
@@ -357,8 +363,8 @@ class ClinicalDeviceKeyVault {
     }
 
     final keyId = bundle['keyId'];
-    if (keyId is! String || keyId.isEmpty) {
-      throw FormatException('The clinical recovery bundle has no key ID.');
+    if (keyId is! String || !_isUuid(keyId)) {
+      throw FormatException('The clinical recovery bundle has an invalid key ID.');
     }
 
     final recoveryBytes = _decodeKey(recoveryCode);
@@ -418,8 +424,8 @@ class ClinicalDeviceKeyVault {
   }
 
   static List<int> _decodeBytes(Object? value, String field) {
-    if (value is! String) {
-      throw FormatException('Clinical recovery field $field is missing.');
+    if (value is! String || value.length > 128) {
+      throw FormatException('Clinical recovery field $field is missing or too large.');
     }
     try {
       return base64Url.decode(base64Url.normalize(value));
