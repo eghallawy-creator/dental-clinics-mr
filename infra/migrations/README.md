@@ -7,9 +7,9 @@ with the root or migration login. Use distinct roles:
 - `dental_migrator`: owns schema objects and applies reviewed migrations.
 - `dental_app`: runtime API login; no SUPERUSER, BYPASSRLS, table ownership,
   schema CREATE, or membership in either privileged role.
-- `dental_auth_definer`: NOLOGIN BYPASSRLS role. It owns only three reviewed
+- `dental_auth_definer`: NOLOGIN BYPASSRLS role. It owns only five reviewed
   SECURITY DEFINER functions and has column-level SELECT on authentication
-  fields needed by those functions.
+  fields and the RLS signing secret needed by those functions.
 
 ## Local synthetic environment
 
@@ -62,9 +62,14 @@ Before applying this migration to any database with data:
 
 The migration uses `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY`
 on every clinic-owned table, the clinic directory, and platform identity/audit
-tables. Policies use transaction-local `app.clinic_id` and `app.actor_role`;
-application requests must set them inside a transaction. This is compatible
-with transaction-pooling connection reuse.
+tables. Each protected relation receives a PERMISSIVE policy scoped to
+`dental_app` and a RESTRICTIVE floor scoped to `PUBLIC`; both enforce the same
+tenant predicate (or platform-admin predicate). Policies use transaction-local
+`app.clinic_id` and `app.actor_role`; application requests must set them inside
+a transaction. This is compatible with transaction-pooling connection reuse.
+
+The SECURITY DEFINER functions pin `search_path = pg_catalog, public, pg_temp`
+so temporary objects cannot shadow unqualified relations or types.
 
 If foreign-key validation fails, the transaction rolls back. Do not disable
 constraints or bypass RLS to force the migration through. Identify and repair
