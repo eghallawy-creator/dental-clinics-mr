@@ -53,7 +53,7 @@ dotnet run --project backend/Dental.Api
 # docker compose --env-file .env down -v
 ```
 
-The `.env` is created with mode 0600 on POSIX and is Git-ignored. It contains S3 credentials plus SSE-S3 KEK secrets. Keep it private and never copy it to the app, phone, screenshots or support logs. The only published port is S3 on host loopback `127.0.0.1:8333`; Admin UI, WebDAV, Iceberg, Lance and IAM are disabled in this single-node lab. Telemetry is explicitly disabled. The local endpoint uses HTTP only because it is loopback development; production must use TLS.
+The `.env` is created with mode 0600 on POSIX and is Git-ignored. It contains S3 credentials plus SSE-S3 KEK secrets. Keep it private and never copy it to the app, phone, screenshots or support logs. The only published port is S3 on host loopback `127.0.0.1:8333`; Admin UI and WebDAV are disabled; Iceberg/Lance listeners are disabled; IAM write operations remain read-only in this single-node lab. Telemetry is explicitly disabled. The local endpoint uses HTTP only because it is loopback development; production must use TLS.
 
 ## Release and security limitations
 
