@@ -642,7 +642,8 @@ public static class PowerSyncSyncUploadEndpoints
                 await transaction.RollbackAsync();
                 return Results.Conflict(new { error = "sync_retry_same_transaction" });
             }
-        }).RequireAuthorization("patient_write");
+        }).RequireAuthorization("patient_write")
+          .RequireRateLimiting("sync-upload");
 
         return routes;
     }
