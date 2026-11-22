@@ -27,6 +27,7 @@ public static class ClinicalFileEndpoints
             DentalDb db,
             IClinicObjectStore store,
             IClinicalFileScanner scanner,
+            IEnvelopeEncryptionService envelopeEncryption,
             IOptions<SeaweedS3Options> storageOptions,
             IOptions<ClamAvOptions> clamAvOptions,
             CancellationToken cancellationToken) =>
@@ -60,6 +61,7 @@ public static class ClinicalFileEndpoints
                 bodyLimit.MaxRequestBodySize = maxBytes;
 
             var tempPath = Path.Combine(Path.GetTempPath(), $"dental-upload-{Guid.NewGuid():N}.tmp");
+            var encryptedTempPath = Path.Combine(Path.GetTempPath(), $"dental-encrypted-{Guid.NewGuid():N}.tmp");
             try
             {
                 string sha256;
@@ -167,19 +169,12 @@ public static class ClinicalFileEndpoints
 
                 try
                 {
-                    await using var input = new FileStream(tempPath, FileMode.Open, FileAccess.Read,
-                        FileShare.Read, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-                    await store.PutAsync(clinicId, file.Id, input, copied, mediaType, sha256, cancellationToken);
-
-                    // Scan the exact immutable temporary payload that was streamed to
-                    // quarantine. Any scanner/network/protocol failure falls through
-                    // to the fail-closed handler below; promotion never occurs.
+                    // Malware scanning is performed on the original plaintext bytes.
                     await using var scanInput = new FileStream(tempPath, FileMode.Open, FileAccess.Read,
                         FileShare.Read, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
                     var verdict = await scanner.ScanAsync(scanInput, cancellationToken);
                     if (verdict == ClinicalFileScanResult.Infected)
                     {
-                        await store.DeleteAsync(clinicId, file.Id, cancellationToken);
                         file.State = "rejected";
                         file.Version++;
                         Security.Audit(db, user, "clinical_file.malware_rejected", "clinical_file", file.Id);
@@ -187,11 +182,28 @@ public static class ClinicalFileEndpoints
                         return Results.UnprocessableEntity(new { error = "malware_detected", file.Id, file.State });
                     }
 
+                    // Encrypt the clean plaintext with a per-file AES-256-GCM data key
+                    // wrapped by KMS. Only ciphertext is sent to SeaweedFS.
+                    var encryption = await envelopeEncryption.EncryptFileAsync(
+                        tempPath, encryptedTempPath, clinicId, file.Id, sha256, cancellationToken);
+                    await using var encryptedInput = new FileStream(encryptedTempPath, FileMode.Open, FileAccess.Read,
+                        FileShare.Read, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                    await store.PutAsync(clinicId, file.Id, encryptedInput,
+                        encryption.CiphertextLength, "application/octet-stream",
+                        encryption.CiphertextSha256, cancellationToken);
+
                     await store.PromoteAsync(clinicId, file.Id, cancellationToken);
                     var objectVerified = await store.VerifyAsync(
-                        clinicId, file.Id, copied, sha256, cancellationToken);
+                        clinicId, file.Id, encryption.CiphertextLength,
+                        encryption.CiphertextSha256, cancellationToken);
                     if (!objectVerified)
-                        throw new IOException("Stored clinical object failed post-promotion length/SHA-256 verification.");
+                        throw new IOException("Stored encrypted clinical object failed post-promotion length/SHA-256 verification.");
+
+                    file.CiphertextByteLength = encryption.CiphertextLength;
+                    file.CiphertextSha256Hex = encryption.CiphertextSha256;
+                    file.EncryptionKeyId = encryption.KeyId;
+                    file.EncryptedDataKeyBase64 = encryption.EncryptedDataKeyBase64;
+                    file.EncryptionAlgorithm = encryption.Algorithm;
 
                     file.State = "available";
                     file.VerifiedAt = DateTimeOffset.UtcNow;
@@ -240,6 +252,8 @@ public static class ClinicalFileEndpoints
             finally
             {
                 try { if (File.Exists(tempPath)) File.Delete(tempPath); }
+                catch { /* temporary-file sweeper handles locked leftovers */ }
+                try { if (File.Exists(encryptedTempPath)) File.Delete(encryptedTempPath); }
                 catch { /* temporary-file sweeper handles locked leftovers */ }
             }
         }).RequireAuthorization("medical_write");
