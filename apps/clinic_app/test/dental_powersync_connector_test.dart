@@ -73,6 +73,10 @@ void main() {
         api: api,
         powerSyncEndpoint: 'http://127.0.0.1:${server.port}',
         deviceId: 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f2',
+        clinicId: '10000000-0000-4000-8000-000000000001',
+        userId: '20000000-0000-4000-8000-000000000002',
+        loadDeviceSecret: () async =>
+            'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       );
       final credentials = await connector.fetchCredentials();
 
@@ -111,6 +115,10 @@ void main() {
           api: api,
           powerSyncEndpoint: 'http://127.0.0.1:${server.port}',
           deviceId: 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f2',
+        clinicId: '10000000-0000-4000-8000-000000000001',
+        userId: '20000000-0000-4000-8000-000000000002',
+        loadDeviceSecret: () async =>
+            'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
           onDeviceRejected: () async { rejected = true; },
         );
         await expectLater(
@@ -164,6 +172,10 @@ void main() {
         api: api,
         powerSyncEndpoint: 'http://127.0.0.1:${server.port}',
         deviceId: 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f2',
+        clinicId: '10000000-0000-4000-8000-000000000001',
+        userId: '20000000-0000-4000-8000-000000000002',
+        loadDeviceSecret: () async =>
+            'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       );
       await connector.uploadData(database.database);
 
@@ -219,6 +231,10 @@ void main() {
         api: api,
         powerSyncEndpoint: 'http://127.0.0.1:${server.port}',
         deviceId: 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f2',
+        clinicId: '10000000-0000-4000-8000-000000000001',
+        userId: '20000000-0000-4000-8000-000000000002',
+        loadDeviceSecret: () async =>
+            'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       );
 
       await connector.uploadData(database.database);
@@ -280,6 +296,10 @@ void main() {
           ..accessToken = 'FAKE_API_ACCESS_TOKEN',
         powerSyncEndpoint: 'http://127.0.0.1:${server.port}',
         deviceId: 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f2',
+        clinicId: '10000000-0000-4000-8000-000000000001',
+        userId: '20000000-0000-4000-8000-000000000002',
+        loadDeviceSecret: () async =>
+            'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       );
       await connector.uploadData(database.database);
 
@@ -347,6 +367,10 @@ void main() {
           ..accessToken = 'FAKE_API_ACCESS_TOKEN',
         powerSyncEndpoint: 'http://127.0.0.1:${server.port}',
         deviceId: 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f2',
+        clinicId: '10000000-0000-4000-8000-000000000001',
+        userId: '20000000-0000-4000-8000-000000000002',
+        loadDeviceSecret: () async =>
+            'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       );
 
       await expectLater(
@@ -406,6 +430,10 @@ void main() {
           ..accessToken = 'FAKE_API_ACCESS_TOKEN',
         powerSyncEndpoint: 'http://127.0.0.1:${server.port}',
         deviceId: 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f2',
+        clinicId: '10000000-0000-4000-8000-000000000001',
+        userId: '20000000-0000-4000-8000-000000000002',
+        loadDeviceSecret: () async =>
+            'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       );
 
       await expectLater(
