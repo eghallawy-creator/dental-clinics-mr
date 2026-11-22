@@ -72,6 +72,13 @@ class LabConfigTests(unittest.TestCase):
         self.assertIn('RESTIC_PASSWORD_FILE=', restore)
         self.assertIn('password file (mode 0600)', restore)
 
+    def test_api_workflow_keeps_openbao_root_token_out_of_api_environment(self):
+        workflow = (ROOT.parent.parent / ".github" / "workflows" / "api-smoke.yml").read_text(encoding="utf-8")
+        self.assertNotIn('cat infra/seaweedfs-lab/.env >> "$GITHUB_ENV"', workflow)
+        self.assertNotIn('echo "OPENBAO_ROOT_TOKEN=', workflow)
+        self.assertIn('Only the API\'s scoped S3 identity', workflow)
+        self.assertIn('zPING\\0', workflow)
+
     def test_seaweedfs_receives_approle_not_openbao_root_token(self):
         init = (ROOT / "init_openbao.py").read_text(encoding="utf-8")
         compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
