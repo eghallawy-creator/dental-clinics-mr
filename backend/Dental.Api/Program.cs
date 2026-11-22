@@ -291,7 +291,8 @@ app.MapPost("/api/v1/appointments",async(CreateAppointment input,ClaimsPrincipal
             return Results.BadRequest(new{error="invalid_chair_resource"});
 
         var overlaps=await db.Appointments.AsNoTracking().AnyAsync(x=>
-            x.TenantId==clinic.ToString("D") && x.PatientId==input.PatientId && x.Status=="scheduled" &&
+            x.TenantId==clinic.ToString("D") && x.PatientId==input.PatientId &&
+            (x.Status==AppointmentWorkflowRules.Scheduled || x.Status==AppointmentWorkflowRules.CheckedIn) &&
             x.StartsAt<end && x.EndsAt>start);
         if(overlaps)
             return Results.Conflict(new{error="patient_appointment_overlap"});
@@ -299,11 +300,11 @@ app.MapPost("/api/v1/appointments",async(CreateAppointment input,ClaimsPrincipal
         // overlapping intervals, including concurrent requests from two clients.
         if (input.DentistId.HasValue && await db.Appointments.AsNoTracking().AnyAsync(x=>
             x.TenantId==clinic.ToString("D") && x.DentistId==input.DentistId &&
-            x.Status=="scheduled" && x.StartsAt<end && x.EndsAt>start))
+            (x.Status==AppointmentWorkflowRules.Scheduled || x.Status==AppointmentWorkflowRules.CheckedIn) && x.StartsAt<end && x.EndsAt>start))
             return Results.Conflict(new{error="dentist_appointment_overlap"});
         if (input.ChairId.HasValue && await db.Appointments.AsNoTracking().AnyAsync(x=>
             x.TenantId==clinic.ToString("D") && x.ChairId==input.ChairId &&
-            x.Status=="scheduled" && x.StartsAt<end && x.EndsAt>start))
+            (x.Status==AppointmentWorkflowRules.Scheduled || x.Status==AppointmentWorkflowRules.CheckedIn) && x.StartsAt<end && x.EndsAt>start))
             return Results.Conflict(new{error="chair_appointment_overlap"});
 
         var appointment=new Appointment{
@@ -333,6 +334,8 @@ app.MapPost("/api/v1/appointments/{id:guid}/cancel",async(
     if(appointment==null)return Results.NotFound();
     if(appointment.Status=="cancelled")
         return Results.Ok(new{appointment.Id,appointment.Status,appointment.Version,repeated=true});
+    if(!AppointmentWorkflowRules.CanCancel(appointment.Status))
+        return Results.Conflict(new{error="appointment_cannot_cancel_after_arrival"});
     appointment.Status="cancelled";
     appointment.Version++;
     appointment.CancelledAt=DateTimeOffset.UtcNow;
@@ -408,6 +411,8 @@ app.MapPost("/api/v1/payments",async(CreatePayment input,ClaimsPrincipal user,De
 
 app.MapStaffRoutes();
 app.MapSchedulingResources();
+app.MapAppointmentWorkflow();
+app.MapBillingDetails();
 app.MapLabCases();
 app.MapSyntheticImages();
 app.MapClinicalModules();
