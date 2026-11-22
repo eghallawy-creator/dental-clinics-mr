@@ -31,24 +31,37 @@ has passed.
    sync-config.yaml.example to sync-config.yaml.
 5. Set PS_DENTAL_SOURCE_URI and PS_DENTAL_STORAGE_URI to TLS-verified
    connection URIs. Never use the synthetic lab database for clinical records.
-6. Set DENTAL_POWERSYNC_JWT_SECRET in the API secret store to a unique,
-   random value of at least 32 UTF-8 bytes. Do not reuse DENTAL_JWT_SECRET.
-7. Set PS_DENTAL_POWERSYNC_JWK_K to Base64URL(UTF-8(secret)) for the Service
-   JWK. With the secret already exported in the protected shell, generate it
-   using this command:
+6. Generate a dedicated RSA-3072 signing key pair outside the repository.
+   Mount the private PEM into the API container as a read-only secret file,
+   owned by the API user with mode 0400 or 0600:
 
-   python3 -c 'import os,base64; print(base64.urlsafe_b64encode(os.environ["DENTAL_POWERSYNC_JWT_SECRET"].encode()).decode().rstrip("="))'
+   ```sh
+   install -d -m 700 ./secrets
+   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 \
+     -out ./secrets/dental-powersync-private.pem
+   chmod 600 ./secrets/dental-powersync-private.pem
+   ```
 
+   Set DENTAL_SYNC_RSA_PRIVATE_KEY_PATH to the mounted path,
+   DENTAL_SYNC_KEY_ID to a unique versioned key ID,
+   DENTAL_SYNC_ISSUER to dental-mr-sync, and
+   DENTAL_SYNC_AUDIENCE to dental-powersync. Never reuse the API JWT
+   signing key. The API rejects private-key files readable by group/other users.
+7. Set DENTAL_POWERSYNC_ENDPOINT to the exact HTTPS PowerSync service URL
+   configured in the Flutter build. Set PS_DENTAL_JWKS_URI in the Service
+   environment to the API's reachable /api/v1/sync/jwks URL. The Service
+   receives only the public RSA key through JWKS; the private key remains in
+   the API secret mount.
 8. Set DENTAL_DEVICE_SECRET_ENCRYPTION_KEY to Base64URL(32 random bytes).
    It protects per-device HMAC proof keys at rest and must differ from the API,
-   PowerSync and database keys.
+   PowerSync signing and database keys.
 9. Keep the Service on a private network behind TLS. Do not expose its admin
    endpoints or database ports publicly.
 
 ## Authentication contract
 
 The API endpoint POST /api/v1/sync/token issues a separate five-minute
-read-only JWT after the normal API authentication middleware has revalidated
+read-only RS256 JWT after the normal API authentication middleware has revalidated
 the active staff account and clinic.
 
 The token has:
@@ -57,16 +70,13 @@ The token has:
 - clinic_id: signed clinic ID.
 - aud: dental-powersync.
 - iat and exp: explicit issue and expiry times (five-minute lifetime).
-- kid: dental-powersync-v1.
+- kid: the configured versioned DENTAL_SYNC_KEY_ID.
 - scope: clinic_sync:read.
 - parameters: a JSON object containing clinic_id and role; device-bound
   tokens also contain device_id and are issued only for an active registered
   device.
 
-The JSON parameters object is important: PowerSync Sync Streams'
-auth.parameter('clinic_id') and auth.parameter('role') read this signed
-object. They do not read arbitrary top-level custom claims. The JWK in
-powersync.yaml must use the same key ID, HS256 algorithm and Base64URL key.
+The JSON parameters object is important: PowerSync Sync Streams'\nauth.parameter('clinic_id') and auth.parameter('role') read this signed\nobject. They do not read arbitrary top-level custom claims. The Service resolves\nthe API's public JWKS URI in powersync.yaml and verifies RS256 with the matching\nkey ID. The API never exposes the private signing key.
 
 The current ordinary API token is not reused as the PowerSync token. This
 prevents an API audience or expiry policy from being silently assumed to fit
