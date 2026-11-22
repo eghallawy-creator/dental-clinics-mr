@@ -104,9 +104,9 @@ production backup/restore orchestration are not yet integrated.
 
 Trusted-device and offline-lease foundations are now present:
 
-- Each installation has a separate random 256-bit device proof key in OS secure
-  storage. It is distinct from the SQLite key and is not included in the
-  database recovery bundle.
+- Each clinic/user/role identity on an installation has a separate random
+  256-bit device proof key in OS secure storage. It is distinct from the scoped
+  SQLite key and is not included in the database recovery bundle.
 - POST /api/v1/devices/register sends the proof key over HTTPS; the API stores
   only an AES-256-GCM encrypted envelope using the separate
   DENTAL_DEVICE_SECRET_ENCRYPTION_KEY. The database row binds the envelope to
