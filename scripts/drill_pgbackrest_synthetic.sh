@@ -232,8 +232,8 @@ path = Path(report_path)
 path.parent.mkdir(parents=True, exist_ok=True)
 with path.open("x", encoding="utf-8") as stream:
     json.dump(report, stream, indent=2, sort_keys=True)
-    stream.write("\\n")
+    stream.write("\n")
 PY
 fi
 
-printf '%s\\n' 'PASS: encrypted pgBackRest full/diff/incr backups, WAL archive and isolated PITR restore.'
+printf '%s\n' 'PASS: encrypted pgBackRest full/diff/incr backups, WAL archive and isolated PITR restore.'
