@@ -20,6 +20,7 @@
 - [x] Added real PostgreSQL CI stream-query test for two clinics/five roles (awaiting successful GitHub Actions execution).
 - [x] Trusted-device registry with encrypted per-device HMAC proof keys, owner listing/revocation and replay-resistant offline lease issuance (12-hour maximum).
 - [x] Flutter offline lease signature/identity/role/expiry verifier and mandatory database-open authorization callback.
+- [x] Chunked AES-256-GCM clinical backup/restore helper with clinic-bound AAD and synthetic multi-chunk/tamper tests.
 - [ ] Connect encrypted clinical DB and PowerSync connector to Flutter login/session lifecycle.
 - [ ] Validate PowerSync Service YAML and streams using the pinned Service runtime.
 - [ ] Extend transactional uploads to appointments, visits, billing, alerts, odontogram, treatment plans and lab cases.
