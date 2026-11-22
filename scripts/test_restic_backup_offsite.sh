@@ -44,6 +44,15 @@ RESTIC_REPOSITORY="local:$work/not-offsite" bash "$script" >/dev/null 2>&1 && {
   exit 1
 }
 
+RESTIC_REPOSITORY="s3:http://example.invalid/bucket/prefix" bash "$script" >/dev/null 2>&1 && {
+  printf '%s\n' 'FAIL: non-TLS Restic repository was accepted by off-site wrapper.' >&2
+  exit 1
+}
+RESTIC_REPOSITORY="s3:https://user:password@example.invalid/bucket/prefix" bash "$script" >/dev/null 2>&1 && {
+  printf '%s\n' 'FAIL: embedded repository credentials were accepted.' >&2
+  exit 1
+}
+
 printf '%s\n' '/proc' > "$work/invalid-source"
 DENTAL_BACKUP_SOURCE_DIR=/proc bash "$script" >/dev/null 2>&1 && {
   printf '%s\n' 'FAIL: protected system path was accepted by off-site wrapper.' >&2
