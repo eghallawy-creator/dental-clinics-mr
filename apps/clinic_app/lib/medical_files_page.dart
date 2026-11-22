@@ -178,7 +178,7 @@ class _MedicalFilesPageState extends State<MedicalFilesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final progress = totalBytes == 0 ? 0.0 : (sentBytes / totalBytes).clamp(0.0, 1.0);
+    final progress = totalBytes == 0 ? 0.0 : (sentBytes / totalBytes).clamp(0.0, 1.0).toDouble();
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
@@ -200,7 +200,7 @@ class _MedicalFilesPageState extends State<MedicalFilesPage> {
                 padding: EdgeInsets.all(14),
                 child: Text(
                   'الملفات الطبية بيانات حساسة. تُرفع عبر اتصال آمن على أجزاء، '
-                  'وتُفحص بمضاد الفيروسات قبل اعتمادها، ثم تُخزّن مشفّرة على الخادم. '
+                  'وتُفحص بمضاد الفيروسات قبل اعتمادها، ثم تُخزّن وفق إعدادات التشفير المعتمدة في الخادم. '
                   'إذا انقطع الاتصال، اختر الملف نفسه مرة أخرى لاستئناف الرفع.',
                 ),
               ),
