@@ -62,7 +62,7 @@ public sealed class AwsKmsEnvelopeEncryptionService(
     {
         if (!_options.IsValid(out var error)) throw new InvalidOperationException(error);
         if (clinicId == Guid.Empty || fileId == Guid.Empty ||
-            plaintextSha256.Length != 64 || !plaintextSha256.All(Uri.IsHexDigit))
+            (plaintextSha256?.Length != 64) || !plaintextSha256.All(Uri.IsHexDigit))
             throw new ArgumentException("Valid clinic/file UUIDs and plaintext SHA-256 are required.");
 
         var info = new FileInfo(plaintextPath);
@@ -83,6 +83,8 @@ public sealed class AwsKmsEnvelopeEncryptionService(
             EncryptionContext = context
         }, cancellationToken);
 
+        if (generated.Plaintext is null || generated.CiphertextBlob is null)
+            throw new CryptographicException("KMS did not return a complete encrypted data key.");
         var dataKey = generated.Plaintext.ToArray();
         try
         {
@@ -173,6 +175,8 @@ public sealed class AwsKmsEnvelopeEncryptionService(
             EncryptionContext = context
         }, cancellationToken);
 
+        if (decryptedKey.Plaintext is null)
+            throw new CryptographicException("KMS did not return a plaintext data key.");
         var dataKey = decryptedKey.Plaintext.ToArray();
         try
         {
@@ -200,9 +204,15 @@ public sealed class AwsKmsEnvelopeEncryptionService(
                 if (!CryptographicOperations.FixedTimeEquals(
                     Convert.FromHexString(actual), Convert.FromHexString(plaintextSha256)))
                     throw new CryptographicException("Decrypted clinical file SHA-256 mismatch.");
-                await File.WriteAllBytesAsync(plaintextPath, plaintext, cancellationToken);
+                // Create with exclusive ownership and restrictive permissions *before*
+                // writing any plaintext bytes. Never overwrite an existing file.
+                await using var output = new FileStream(plaintextPath, FileMode.CreateNew,
+                    FileAccess.Write, FileShare.None, 128 * 1024,
+                    FileOptions.Asynchronous | FileOptions.SequentialScan);
                 if (!OperatingSystem.IsWindows())
                     File.SetUnixFileMode(plaintextPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                await output.WriteAsync(plaintext, cancellationToken);
+                await output.FlushAsync(cancellationToken);
             }
             finally
             {
