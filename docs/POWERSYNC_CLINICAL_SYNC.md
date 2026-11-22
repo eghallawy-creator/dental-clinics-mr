@@ -91,10 +91,11 @@ cover wrong/tampered recovery codes and encrypted database backup-file reopen.
 The recovery-code presentation flow, key rotation, platform hardening and
 production backup/restore orchestration are not yet integrated.
 
-Before storing patient records locally, the app needs a production device-bound
-key provider, key recovery/rotation, safe migration, secure deletion and
-encrypted backups. Offline access also needs a signed, device-bound lease with
-a bounded expiry. A five-minute sync JWT alone is not an offline authorization
+Before storing actual patient data locally, the key-vault foundation must be
+connected to the authenticated app lifecycle and validated on each target OS.
+Hardware-backed protection where available, key rotation, safe migration,
+secure deletion and production encrypted backups are still required. Offline
+access also needs a signed, device-bound lease with a bounded expiry. A five-minute sync JWT alone is not an offline authorization
 lease. The API stops issuing new tokens after staff deactivation or clinic
 suspension, but an already-open replication connection may need an explicit
 disconnect/re-authentication path; offline access must remain bounded by the
@@ -102,14 +103,18 @@ separate lease while the device is disconnected.
 
 ## Release gates
 
-- [ ] Validate Sync Streams configuration against the exact PostgreSQL schema.
-- [ ] Run two-clinic PostgreSQL tests for every stream and role.
-- [ ] Add the Flutter synced schema and encrypted database lifecycle.
-- [ ] Implement the offline authorization lease and device registration/revocation.
-- [ ] Implement idempotent API-backed upload transactions and conflict handling.
+- [ ] Obtain a successful CI run for the 12-stream PostgreSQL/two-clinic/five-role test.
+- [ ] Validate the example YAML with the pinned PowerSync Service runtime.
+- [x] Add the Flutter synced schema, encrypted SQLite opening and local conflict table (synthetic tests only).
+- [x] Add OS secure-storage key generation and AES-256-GCM recovery-bundle foundation (synthetic tests only).
+- [x] Add patient-only transactional uploads, replay receipts and stale-version conflict preservation.
+- [ ] Connect the clinical database and connector to the Flutter app lifecycle.
+- [ ] Extend API upload support to all other writable clinical domains.
+- [ ] Implement signed offline leases, trusted-device registration and revocation.
+- [ ] Add recovery-code UX, key rotation and secure database migration/deletion.
 - [ ] Test interrupted sync, partial upload, duplicate delivery and two-device edits.
 - [ ] Validate encrypted release builds on Android, iOS and Windows.
-- [ ] Run encrypted backup/restore and key recovery drills.
+- [ ] Run production encrypted backup/restore and key-recovery drills.
 - [ ] Complete independent security, clinical and Mauritanian data-protection review.
 
 No production clinical data or production deployment is permitted until all
