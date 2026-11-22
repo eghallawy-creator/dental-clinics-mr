@@ -86,6 +86,48 @@ void main() {
     }
   });
 
+  test('only an explicit inactive-device 403 clears offline authorization', () async {
+    Future<bool> rejectedDeviceCallback(String errorCode) async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final subscription = server.listen((request) async {
+        request.response.headers.contentType = ContentType.json;
+        if (request.uri.path == '/api/v1/me') {
+          request.response.write(jsonEncode({
+            'id': 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f2',
+            'name': 'Synthetic Owner',
+            'role': 'owner',
+          }));
+        } else {
+          request.response.statusCode = HttpStatus.forbidden;
+          request.response.write(jsonEncode({'error': errorCode}));
+        }
+        await request.response.close();
+      });
+      var rejected = false;
+      try {
+        final api = DentalApi('http://127.0.0.1:${server.port}')
+          ..accessToken = 'FAKE_API_ACCESS_TOKEN';
+        final connector = DentalPowerSyncConnector(
+          api: api,
+          powerSyncEndpoint: 'http://127.0.0.1:${server.port}',
+          deviceId: 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f2',
+          onDeviceRejected: () async { rejected = true; },
+        );
+        await expectLater(
+          connector.fetchCredentials(),
+          throwsA(isA<DentalApiException>()),
+        );
+        return rejected;
+      } finally {
+        await subscription.cancel();
+        await server.close(force: true);
+      }
+    }
+
+    expect(await rejectedDeviceCallback('clinic_inactive'), isFalse);
+    expect(await rejectedDeviceCallback('device_not_active'), isTrue);
+  });
+
   test('successful API upload completes the PowerSync CRUD transaction', () async {
     final folder = await Directory.systemTemp.createTemp('dental-sync-upload-ok-');
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
