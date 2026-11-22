@@ -51,6 +51,7 @@ GRANT EXECUTE ON FUNCTION public.dental_staff_email_exists(text) TO dental_app, 
 -- The platform control plane can insert a clinic directory row. RLS still requires
 -- a valid signed platform-admin context; clinic users cannot create directory rows.
 GRANT INSERT ON public."Clinics" TO dental_app;
+GRANT UPDATE ("MaxUsers") ON public."Clinics" TO dental_app;
 
 -- Platform catalogue and subscription history are platform-only. No clinic identity
 -- can enumerate plans or subscription records until a separate clinic-read contract
