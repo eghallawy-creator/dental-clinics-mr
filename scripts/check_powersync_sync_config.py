@@ -14,6 +14,9 @@ text = CONFIG.read_text(encoding="utf-8")
 if not re.search(r"(?m)^config:\s*\n\s+edition:\s*3\s*$", text):
     raise SystemExit("FAIL: Sync Streams edition 3 is required")
 
+if "::" in text:
+    raise SystemExit("FAIL: use supported CAST(expr AS TEXT) syntax, not PostgreSQL :: casts")
+
 matches = list(re.finditer(r"(?m)^  ([a-z][a-z0-9_]*):\s*$", text))
 streams = {}
 for index, match in enumerate(matches):
