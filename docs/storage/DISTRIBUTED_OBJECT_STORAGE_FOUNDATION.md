@@ -99,6 +99,37 @@ Not implemented or validated yet:
 
 Do not merge as a production-ready storage feature and do not upload real patient data. The next implementation PR must add the .NET S3 adapter, clinic-scoped metadata migrations and authorization tests, upload quarantine/scanning, and automated byte-for-byte integration tests against this isolated lab.
 
+## .NET S3 adapter — first integration slice
+
+The review branch now includes `backend/Dental.Api/Storage/SeaweedS3ObjectStore.cs`:
+
+- AWS SDK for .NET S3 client (AWSSDK.S3 4.1.2) with path-style addressing required by SeaweedFS.
+- Explicit endpoint, region, access key, secret, bucket, and maximum single-object size configuration.
+- HTTPS required for non-loopback endpoints. Plain HTTP can be enabled only by an explicit development setting and only when the host environment is Development.
+- Object keys are constructed by the server as `clinics/{clinic UUID}/objects/{file UUID}`; callers cannot submit arbitrary object keys.
+- Upload metadata includes the caller-computed SHA-256 digest; the API layer must calculate and verify this digest while streaming before promoting a file to available.
+- Download returns a disposable response handle so the underlying S3 response/connection is deterministically closed.
+- Delete, get, and put operations are cancellation-aware.
+
+Enable only in a local Development environment until credentials and TLS are provisioned:
+
+```dotenv
+ObjectStorage__SeaweedS3__Enabled=true
+ObjectStorage__SeaweedS3__ServiceUrl=http://127.0.0.1:8333
+ObjectStorage__SeaweedS3__Region=us-east-1
+ObjectStorage__SeaweedS3__AccessKey=<local-development-key>
+ObjectStorage__SeaweedS3__SecretKey=<local-development-secret>
+ObjectStorage__SeaweedS3__Bucket=dental-clinic-files
+ObjectStorage__SeaweedS3__MaxObjectBytes=104857600
+ObjectStorage__SeaweedS3__AllowInsecureHttp=true
+```
+
+Never commit these values. Production must use an HTTPS endpoint, secret manager/KMS-backed credentials, and `AllowInsecureHttp=false`.
+
+The adapter is deliberately not exposed as an HTTP endpoint yet. Patient/clinic metadata persistence, authorization policies, upload state transitions, server-side streaming hash calculation, quarantine, ClamAV, and download audit must land before controllers expose it. The current adapter uses a single S3 PutObject request and is capped at 5 GiB; large/resumable uploads require multipart/TUS work and are not claimed complete.
+
+Unit tests cover configuration validation, TLS rules, bucket-name restrictions, and size limits. The tests still need a successful CI run before this slice is considered verified.
+
 ## References
 
 - SeaweedFS official repository and Docker Compose topology: https://github.com/seaweedfs/seaweedfs
