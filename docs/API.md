@@ -98,3 +98,22 @@ Check-in and check-out are state transitions with optimistic concurrency via the
 ### Current boundary
 
 This slice does **not** implement general-ledger journal posting, chart-of-accounts versioning, cash-session close, bank/wallet reconciliation, refunds, supplier/AP, purchase orders, stock movements/valuation, tax calculation or final financial statements. Those require separate balanced, immutable financial subledgers and accountant-approved Mauritanian PCM/tax configuration.
+
+
+## PCM general ledger foundation
+
+All endpoints below are relative to `/api/v1` and restricted to clinic owners and accountants.
+
+- `GET /finance/accounts`, `POST /finance/accounts`, `PATCH /finance/accounts/{id}/active` — clinic-scoped chart accounts. Each account stores an explicit `PcmVersion`; account codes are not seeded or assumed to be current. Parent accounts must be non-postable and in the same account class.
+- `GET /finance/periods`, `POST /finance/periods`, `POST /finance/periods/{id}/close` — non-overlapping fiscal periods. A period cannot close while draft journal entries remain.
+- `POST /finance/journal-entries` — creates an immutable-payload draft with an operation UUID and 2–100 MRU lines. Each line must have exactly one positive debit or credit; total debits must equal total credits. The operation UUID is bound to the exact journal payload.
+- `POST /finance/journal-entries/{id}/post` — posts only a balanced draft in an open period. PostgreSQL triggers recheck period/date, line totals, active/postable accounts and posting metadata.
+- `POST /finance/journal-entries/{id}/reverse` — creates a separate posted reversal. The database verifies that its lines exactly offset the original; the original posted entry and its lines remain immutable.
+- `GET /finance/journal-entries`, `GET /finance/journal-entries/{id}` — read-only journal views.
+- `GET /finance/reports/trial-balance?periodId=...` — posted debit/credit totals by account and period.
+- `GET /finance/reports/profit-loss?from=YYYY-MM-DD&to=YYYY-MM-DD` — preliminary class 6/7 report.
+- `GET /finance/reports/balance-sheet-accounts?asOf=YYYY-MM-DD` — preliminary class 1–5 account balances; it does not yet classify assets, liabilities and equity.
+
+The runtime role has column-limited updates on fiscal periods, account activation and journal lifecycle fields. JournalLines are SELECT/INSERT only. FORCE RLS and composite clinic foreign keys protect periods, accounts, entries and lines. Database triggers enforce draft-only entry creation, no overlapping periods, balanced posting, exact reversals, append-only posted lines and period-close rules.
+
+**Accounting boundary:** this is a manual double-entry foundation, not yet an integrated financial system. It does not automatically post invoices or payments, and does not yet include opening balances, approved PCM chart import, posting profiles, cash registers, bank/wallet accounts, bank reconciliation, refunds, supplier/AP, purchasing, inventory/COGS, tax calculations, closing entries or final statutory statements. Account class grouping and PCM-version selection require local accountant approval.
