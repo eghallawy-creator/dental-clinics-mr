@@ -2,7 +2,7 @@
 # The S3 service is reachable only on the private Compose network; no host port is published.
 services:
   seaweedfs:
-    image: chrislusf/seaweedfs:4.00
+    image: chrislusf/seaweedfs:4.54
     command:
       - mini
       - -dir=/data
