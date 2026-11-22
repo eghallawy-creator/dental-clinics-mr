@@ -1,6 +1,7 @@
 name: Synthetic-only restic backup drill
 
 on:
+  workflow_call:
   pull_request:
     paths:
       - '.github/workflows/restic-synthetic.yml'
