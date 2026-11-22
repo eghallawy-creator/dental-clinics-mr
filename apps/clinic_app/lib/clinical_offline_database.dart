@@ -1,0 +1,228 @@
+import 'dart:io';
+
+import 'package:powersync/powersync.dart' as ps;
+
+import 'clinical_device_key_vault.dart';
+
+/// Encrypted PowerSync database with the clinic read model.
+///
+/// The syncable table names and columns match
+/// infra/powersync-clinical/sync-config.yaml.example. Only synthetic test data
+/// is used by the automated tests. Do not connect this database to production
+/// patient data until the PostgreSQL stream integration tests and release gates
+/// documented in docs/POWERSYNC_CLINICAL_SYNC.md pass.
+class ClinicalOfflineDatabase {
+  ClinicalOfflineDatabase({
+    required this.path,
+    required this.keyVault,
+  });
+
+  final String path;
+  final ClinicalDeviceKeyVault keyVault;
+
+  ps.PowerSyncDatabase? _database;
+  ClinicalDeviceKeys? _deviceKeys;
+
+  static const schema = ps.Schema([
+    ps.Table(
+      'patients',
+      [
+        ps.Column.text('operation_id'),
+        ps.Column.text('name'),
+        ps.Column.text('phone'),
+        ps.Column.integer('version'),
+        ps.Column.text('updated_at'),
+      ],
+      trackPreviousValues: ps.TrackPreviousValuesOptions(
+        columnFilter: ['version'],
+      ),
+    ),
+    ps.Table('visits', [
+      ps.Column.text('patient_id'),
+      ps.Column.integer('tooth_fdi'),
+      ps.Column.text('clinical_note'),
+      ps.Column.text('occurred_at'),
+    ]),
+    ps.Table(
+      'appointments',
+      [
+        ps.Column.text('patient_id'),
+        ps.Column.text('dentist_id'),
+        ps.Column.text('chair_id'),
+        ps.Column.text('starts_at'),
+        ps.Column.text('ends_at'),
+        ps.Column.text('reason'),
+        ps.Column.text('status'),
+        ps.Column.integer('version'),
+      ],
+      trackPreviousValues: ps.TrackPreviousValuesOptions(
+        columnFilter: ['version'],
+      ),
+    ),
+    ps.Table('dental_chairs', [
+      ps.Column.text('name'),
+      ps.Column.integer('active'),
+    ]),
+    ps.Table('dentist_resources', [
+      ps.Column.text('name'),
+      ps.Column.integer('active'),
+    ]),
+    ps.Table('billing_patient_options', [
+      ps.Column.text('name'),
+    ]),
+    ps.Table('invoices', [
+      ps.Column.text('patient_id'),
+      ps.Column.text('operation_id'),
+      ps.Column.text('total_mru'),
+      ps.Column.text('description'),
+    ]),
+    ps.Table('payments', [
+      ps.Column.text('invoice_id'),
+      ps.Column.text('operation_id'),
+      ps.Column.text('amount_mru'),
+      ps.Column.text('method'),
+    ]),
+    ps.Table(
+      'medical_alerts',
+      [
+        ps.Column.text('patient_id'),
+        ps.Column.text('operation_id'),
+        ps.Column.text('category'),
+        ps.Column.text('name'),
+        ps.Column.text('details'),
+        ps.Column.text('severity'),
+        ps.Column.text('status'),
+        ps.Column.integer('version'),
+        ps.Column.text('recorded_at'),
+        ps.Column.text('resolved_at'),
+      ],
+      trackPreviousValues: ps.TrackPreviousValuesOptions(
+        columnFilter: ['version'],
+      ),
+    ),
+    ps.Table('tooth_findings', [
+      ps.Column.text('patient_id'),
+      ps.Column.text('operation_id'),
+      ps.Column.integer('tooth_fdi'),
+      ps.Column.text('surface'),
+      ps.Column.text('condition'),
+      ps.Column.text('note'),
+      ps.Column.text('recorded_at'),
+    ]),
+    ps.Table(
+      'treatment_plan_items',
+      [
+        ps.Column.text('patient_id'),
+        ps.Column.text('operation_id'),
+        ps.Column.integer('tooth_fdi'),
+        ps.Column.text('procedure_name'),
+        ps.Column.text('fee_mru'),
+        ps.Column.text('status'),
+        ps.Column.integer('version'),
+        ps.Column.text('created_at'),
+      ],
+      trackPreviousValues: ps.TrackPreviousValuesOptions(
+        columnFilter: ['version'],
+      ),
+    ),
+    ps.Table(
+      'lab_cases',
+      [
+        ps.Column.text('patient_id'),
+        ps.Column.text('operation_id'),
+        ps.Column.text('lab_name'),
+        ps.Column.text('case_type'),
+        ps.Column.integer('tooth_fdi'),
+        ps.Column.text('shade'),
+        ps.Column.text('fee_mru'),
+        ps.Column.text('note'),
+        ps.Column.text('status'),
+        ps.Column.integer('version'),
+        ps.Column.text('sent_at'),
+        ps.Column.text('due_at'),
+        ps.Column.text('received_at'),
+        ps.Column.text('seated_at'),
+        ps.Column.text('created_at'),
+      ],
+      trackPreviousValues: ps.TrackPreviousValuesOptions(
+        columnFilter: ['version'],
+      ),
+    ),
+    ps.Table.localOnly('sync_conflicts', [
+      ps.Column.text('table_name'),
+      ps.Column.text('record_id'),
+      ps.Column.text('reason'),
+      ps.Column.text('local_payload_json'),
+      ps.Column.text('server_payload_json'),
+      ps.Column.text('created_at'),
+      ps.Column.text('resolved_at'),
+    ]),
+  ]);
+
+  bool get isOpen => _database != null;
+
+  ClinicalDeviceKeys get deviceKeys =>
+      _deviceKeys ?? (throw StateError('Clinical database is not open.'));
+
+  ps.PowerSyncDatabase get database =>
+      _database ?? (throw StateError('Clinical database is not open.'));
+
+  Future<void> open() async {
+    if (_database != null) {
+      throw StateError('Clinical database is already open.');
+    }
+
+    final file = File(path);
+    await file.parent.create(recursive: true);
+    final exists = await file.exists();
+    final keys = await keyVault.loadOrCreate(databaseFileExists: exists);
+
+    final db = ps.PowerSyncDatabase(
+      schema: schema,
+      path: path,
+      encryption: ps.EncryptionOptions(key: keys.databaseKey),
+    );
+
+    try {
+      await db.initialize();
+      // Force a read from a protected clinical table before publishing the handle.
+      await db.getAll('SELECT id FROM patients LIMIT 0');
+      await db.getAll('SELECT id FROM sync_conflicts LIMIT 0');
+      _deviceKeys = keys;
+      _database = db;
+    } catch (_) {
+      await db.close();
+      rethrow;
+    }
+  }
+
+  /// Closes network replication but retains the encrypted database on disk.
+  /// Use only when the user is allowed to continue offline under a valid lease.
+  Future<void> disconnect() async {
+    final db = _database;
+    if (db != null) await db.disconnect();
+  }
+
+  /// Revocation/logout path: stop replication and clear all cached synced and
+  /// local-only rows. The encrypted file and device key remain for a later,
+  /// newly authorized login on the same installation.
+  Future<void> disconnectAndClear() async {
+    final db = _database;
+    if (db != null) {
+      await db.disconnectAndClear(clearLocal: true, soft: false);
+    }
+  }
+
+  Future<void> close() async {
+    final db = _database;
+    _database = null;
+    _deviceKeys = null;
+    if (db != null) await db.close();
+  }
+
+  Future<int> pendingUploadCount() async =>
+      (await database.getUploadQueueStats()).count;
+
+  static String testFilePath(Directory directory) =>
+      '${directory.path}${Platform.pathSeparator}dental-clinical.sqlite';
+}
