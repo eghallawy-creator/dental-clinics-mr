@@ -27,7 +27,7 @@ fi
 paths=()
 while IFS= read -r line || [[ -n "$line" ]]; do
   line="${line#"${line%%[![:space:]]*}"}"
-  [[ -z "$line" || "$line" == \\#* ]] && continue
+  [[ -z "$line" || "$line" == "#"* ]] && continue
   line="${line%"${line##*[![:space:]]}"}"
   [[ "$line" == /* && "$line" != "/" ]] || {
     printf 'Refusing non-absolute or root backup path: %s\n' "$line" >&2
@@ -60,7 +60,6 @@ restic --repo "$RESTIC_REPOSITORY" --password-file "$RESTIC_PASSWORD_FILE" \
   backup --quiet --host "$(hostname -f 2>/dev/null || hostname)" \
   --tag dental-clinic-files "${paths[@]}"
 
-# A bounded read-data subset catches repository damage without a full daily scrub.
 read_subset="${RESTIC_READ_DATA_SUBSET:-5%}"
 restic --repo "$RESTIC_REPOSITORY" --password-file "$RESTIC_PASSWORD_FILE" \
   check --read-data-subset="$read_subset"
