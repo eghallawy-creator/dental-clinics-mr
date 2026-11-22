@@ -140,3 +140,10 @@ These projects are installed as CI tools; their source trees are not copied into
 - Maestro — https://github.com/mobile-dev-inc/Maestro — Apache-2.0; used as a CI test runner. The project's YAML test flow is original configuration, not vendored Maestro source.
 
 See `docs/MOBILE_TOOLCHAIN_NOTICES.md` for the exact toolchain scope and references.
+
+
+## Pinned mobile build and test tools
+- Flutter SDK 3.50.1 stable; minimum Dart SDK 3.10.0 to satisfy PowerSync Dart 2.6.2.
+- Maestro CLI 2.12.1 (Apache-2.0), installed from the official versioned release archive and SHA-256 verified as `54dbb0716425626604973cbb374c585ca30272375d9ce15177a1152765ddd9d7`.
+- Fastlane 2.242.0 (MIT), QA lanes only; no store upload or release signing is configured.
+- GitHub Actions dependencies are pinned to immutable commit SHAs; see `docs/MOBILE_TOOLCHAIN_NOTICES.md`.

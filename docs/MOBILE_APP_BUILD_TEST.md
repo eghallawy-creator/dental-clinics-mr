@@ -73,3 +73,16 @@ Before production distribution, add the platform-native directories to source co
 ## Safety
 
 Use synthetic accounts and generated FAKE records only. The current app is an engineering prototype, is online-only for real clinic workflows, and is not approved for real patient data or clinical deployment. Passing this mobile smoke test is not a medical, security, or privacy release approval.
+
+
+## Pinned toolchain and expanded CI coverage
+
+- Flutter SDK is pinned to stable **3.50.1**; the app's minimum Dart SDK is **3.10.0**, matching the PowerSync Dart 2.6.2 package constraint.
+- Maestro CLI is pinned to **2.12.1** and downloaded from its official GitHub release. CI verifies SHA-256 `54dbb0716425626604973cbb374c585ca30272375d9ce15177a1152765ddd9d7` before extraction.
+- GitHub Actions dependencies are pinned to reviewed immutable commit SHAs in the workflow.
+- The workflow now runs Flutter analysis, widget/unit tests, the Maestro flow, and the OS secure-storage integration test on the Android API 34 emulator and iOS Simulator. These are simulator/emulator tests, not physical-device certification.
+- Run `flutter test integration_test/device_smoke_test.dart -d <DEVICE_ID>` on a connected physical Android or iPhone from a machine with the relevant platform toolchain.
+
+## Reproducibility gap still open
+
+At this revision, `apps/clinic_app/pubspec.lock` and the root `Gemfile.lock` are not present in the repository. A hosted runner must resolve the dependencies once, the generated lockfiles must be reviewed and committed, and the release workflow must then use `flutter pub get --enforce-lockfile` and `bundle exec fastlane`. Do not call the mobile release reproducible until this is done.

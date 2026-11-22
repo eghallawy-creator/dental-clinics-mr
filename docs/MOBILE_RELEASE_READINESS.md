@@ -1,11 +1,14 @@
 # Mobile release readiness
 
-## Automated QA
-- The reusable workflow `.github/workflows/mobile-app-qa.yml` runs Flutter analyze and unit/widget tests before Android and iOS simulator jobs.
-- Android QA builds a debug APK, installs it on API 34 emulator, and runs the project Maestro flow.
-- iOS QA builds a Simulator app, installs it on an available iPhone Simulator, and runs the same Maestro flow.
-- `scripts/test-android-physical.sh` runs the Maestro flow against one explicitly authorized physical Android device.
-- `apps/clinic_app/integration_test/device_smoke_test.dart` is intended for a connected physical Android/iOS device and verifies the app shell and OS secure-storage round trip using synthetic data only.
+## Automated QA implemented
+- Reusable workflow: `.github/workflows/mobile-app-qa.yml` supports pull requests and `workflow_call`.
+- Flutter SDK is pinned to stable 3.50.1. The app declares Dart SDK >=3.10.0 because PowerSync 2.6.2 requires Dart ^3.10.0.
+- Static gate: `flutter analyze --fatal-infos` and `flutter test --reporter expanded`.
+- Android gate: debug APK build, API 34 emulator installation, Maestro UI flow, and `integration_test/device_smoke_test.dart` against Android Keystore-backed secure storage.
+- iOS gate: Simulator build and installation, Maestro UI flow, and the same integration test against the iOS Keychain.
+- Maestro CLI 2.12.1 is pinned and its official release archive SHA-256 is verified before extraction.
+- GitHub Actions dependencies are pinned to immutable commit SHAs.
+- `scripts/test-android-physical.sh` runs the Maestro flow against exactly one explicitly authorized physical Android device.
 
 ## Local commands
 ```bash
@@ -23,18 +26,20 @@ chmod +x scripts/test-android-physical.sh
 ANDROID_SERIAL=<DEVICE_ID> ./scripts/test-android-physical.sh
 ```
 
-## Release gates not yet authorized/configured
-The current repository state does not establish that production signing assets or store accounts are configured. Do not attempt a store upload until all of the following are independently verified:
-- Android application ID is reserved in the intended Google Play developer account; release keystore and recovery copy exist; signing secrets are stored in a protected GitHub Environment.
-- Apple Developer team, App Store Connect app record, bundle identifier, distribution certificate and App Store provisioning profile exist.
-- iOS Keychain entitlements use the correct application/team keychain access group. A placeholder empty entitlement array is not proof of a valid production signing entitlement.
-- Native Android/iOS projects are reviewed and committed rather than generated ad hoc during each CI run.
-- Dependency lockfiles are committed, CI actions are pinned to reviewed immutable SHAs, and release version/build-number uniqueness is enforced.
-- Physical-device tests are executed on supported Android and iPhone hardware.
-- Security, privacy, backup/restore, offline, synchronization, and clinical-data acceptance tests pass before any real patient data is allowed.
+## Validation state
+- Source and workflow configuration have been updated, but the newest GitHub Actions runs have failed before runner assignment (runner ID 0, no steps, no logs). No application test is claimed as passing from those runs.
+- Earlier CI logs demonstrated that Android debug APK and iOS Simulator builds/installations can complete; Maestro exposed a Keychain/session issue and an accessibility selector issue. The workflow now configures the upstream-documented Keychain Sharing entitlement and explicit Semantics containers, but the corrected tests still require a real runner execution.
+- Physical Android and physical iPhone tests have not been executed here. Simulator/emulator tests do not replace them.
 
-## Hosted runner blocker
-A previous repository run (Mobile app build and install QA, run 17) failed with jobs having no steps/logs and no assigned hosted runner. This is not evidence of an application test failure. GitHub Actions hosted-runner eligibility, billing/usage, repository policy, or organization policy must be checked by a repository administrator. If hosted runners remain unavailable, provision appropriately secured self-hosted Linux and macOS runners; iOS build/signing requires macOS with Xcode.
+## Release blockers
+1. Resolve GitHub Actions hosted-runner allocation. Check repository Actions policy, account Actions usage/spending limit, and organization runner policy; otherwise provision secured self-hosted Linux and macOS runners.
+2. Generate and commit `apps/clinic_app/pubspec.lock` and root `Gemfile.lock`. Then enforce locked dependency resolution in CI.
+3. Reserve and verify the application ID/bundle ID in the actual Google Play and Apple Developer accounts.
+4. Review and commit the native Android/iOS projects rather than generating them ad hoc in CI; set app icons, deployment targets, privacy descriptions, and platform backup exclusions.
+5. Android production distribution requires a protected release keystore and recovery procedure in a protected GitHub Environment. The current artifact is a debug APK only.
+6. Physical iPhone/TestFlight requires an Apple Developer team, distribution certificate, provisioning profile, App Store Connect record, and protected signing credentials. The current artifact is a Simulator app only.
+7. Execute physical-device tests on supported Android and iPhone models; validate upgrade, reinstall, secure-storage migration, backup/restore, and key-loss behavior.
+8. Complete independent security, privacy, backup/restore, offline/synchronization, clinical and Mauritanian data-protection acceptance reviews before real patient data is permitted.
 
 ## Safety
-Only synthetic test records and test credentials may be used. This prototype is not approved for clinical deployment. The CI pipeline does not authorize a production release or automatically merge changes to main.
+Only synthetic test records and synthetic credentials may be used. This prototype is not approved for clinical deployment. The CI pipeline does not authorize store upload, automatic merge, or real-patient use. No signing secrets are present or added.
