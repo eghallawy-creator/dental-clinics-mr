@@ -66,6 +66,16 @@ restic_s3() {
 }
 restic_s3 init >/dev/null
 
+# Verify that the remote S3 endpoint rejects invalid access credentials.
+if env -u RESTIC_REPOSITORY -u RESTIC_PASSWORD -u RESTIC_PASSWORD_FILE \
+  AWS_ACCESS_KEY_ID=invalid-synthetic-access-key \
+  AWS_SECRET_ACCESS_KEY=invalid-synthetic-secret-key \
+  restic --repo "$repository" --password-file "$work/password" \
+    -o "s3.region=$region" -o s3.bucket-lookup=path snapshots >/dev/null 2>&1; then
+  printf '%s\n' 'FAIL: SeaweedFS accepted invalid Restic S3 credentials.' >&2
+  exit 1
+fi
+
 # Prove that the remote repository is encrypted and rejects an unrelated password.
 printf '%s\n' 'intentionally-wrong-synthetic-restic-password' > "$work/wrong-password"
 chmod 600 "$work/wrong-password"
@@ -114,6 +124,7 @@ report = {
     "sha256_match": source_sha256 == restored_sha256,
     "repository_check": "passed-with-read-data",
     "wrong_password_rejected": True,
+    "invalid_s3_credentials_rejected": True,
     "synthetic_data_only": True,
 }
 assert report["sha256_match"], "remote Restic restored file hash differs from source"
