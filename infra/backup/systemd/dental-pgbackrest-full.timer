@@ -2,7 +2,7 @@
 Description=Weekly full backup of each configured pgBackRest repository
 
 [Timer]
-OnCalendar=Sun *-*-* 01:00:00
+OnCalendar=Sun *-*-* 01:00:00 UTC
 Persistent=true
 RandomizedDelaySec=15m
 Unit=dental-pgbackrest-backup@full.service
