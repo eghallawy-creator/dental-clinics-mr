@@ -113,7 +113,7 @@ public sealed class DeviceSecurityTests
             Assert.Equal("offline-test-v1", parsed.Header.Kid);
             Assert.Equal(deviceId.ToString("D"), parsed.Payload["device_id"]);
             Assert.Equal("patients", parsed.Payload["offline_write"]);
-            Assert.Equal(DeviceEndpoints.OfflineLeaseLifetimeSeconds, parsed.Payload.Expiration - parsed.Payload.IssuedAt);
+            Assert.Equal(DeviceEndpoints.OfflineLeaseLifetimeSeconds, (parsed.ValidTo - parsed.IssuedAt).TotalSeconds);
             using var publicRsa = RSA.Create();
             publicRsa.ImportParameters(rsa.ExportParameters(false));
             var validation = new TokenValidationParameters
