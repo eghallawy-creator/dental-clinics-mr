@@ -57,7 +57,7 @@ def check() -> None:
     assert "TokenLifetimeSeconds = 300" in token_service
 
     assert 'input.DeviceId == Guid.Empty' in token_endpoint
-    assert "db.TrustedDevices.AsNoTracking()" in token_endpoint
+    assert "db.TrustedDevices.FirstOrDefaultAsync(" in token_endpoint
     assert "x.DeviceId == input.DeviceId && x.Active" in token_endpoint
     assert "DeviceEndpoints.IsSecureTransport(context)" in token_endpoint
     assert "{'deviceId': deviceId}" in connector or "'deviceId': deviceId" in connector
@@ -86,6 +86,9 @@ def check() -> None:
     assert "fake_events" not in sql
     assert "/api/v1/sync/jwks" in setup
     assert "jwks.json" in setup and "PowerSync" in setup
+    assert "import argparse" in setup and "import base64" in setup
+    assert "require_loopback_origin(BASE" in setup
+    assert "private RSA parameters" in setup
     print("PASS: synthetic PowerSync lab uses RS256/JWKS and signed clinic/scope/device/role filters")
 
 
