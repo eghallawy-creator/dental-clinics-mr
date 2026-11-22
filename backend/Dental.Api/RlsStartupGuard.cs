@@ -58,6 +58,33 @@ public static class RlsStartupGuard
             }
         }
 
+        // Audit and sync evidence is append-only for the API login. RLS limits
+        // which tenant can see/insert rows; SQL privileges prevent rewriting or
+        // deleting already-recorded evidence even within the caller's own clinic.
+        await using (var appendOnlyCommand = new NpgsqlCommand("""
+            SELECT
+                has_table_privilege(current_user, 'public."Audit"', 'SELECT')
+                AND has_table_privilege(current_user, 'public."Audit"', 'INSERT')
+                AND NOT has_table_privilege(current_user, 'public."Audit"', 'UPDATE')
+                AND NOT has_table_privilege(current_user, 'public."Audit"', 'DELETE')
+                AND NOT has_table_privilege(current_user, 'public."Audit"', 'TRUNCATE')
+                AND has_table_privilege(current_user, 'public."PlatformAuditEvents"', 'SELECT')
+                AND has_table_privilege(current_user, 'public."PlatformAuditEvents"', 'INSERT')
+                AND NOT has_table_privilege(current_user, 'public."PlatformAuditEvents"', 'UPDATE')
+                AND NOT has_table_privilege(current_user, 'public."PlatformAuditEvents"', 'DELETE')
+                AND NOT has_table_privilege(current_user, 'public."PlatformAuditEvents"', 'TRUNCATE')
+                AND has_table_privilege(current_user, 'public."SyncOperationReceipts"', 'SELECT')
+                AND has_table_privilege(current_user, 'public."SyncOperationReceipts"', 'INSERT')
+                AND NOT has_table_privilege(current_user, 'public."SyncOperationReceipts"', 'UPDATE')
+                AND NOT has_table_privilege(current_user, 'public."SyncOperationReceipts"', 'DELETE')
+                AND NOT has_table_privilege(current_user, 'public."SyncOperationReceipts"', 'TRUNCATE')
+            """, connection))
+        {
+            if (await appendOnlyCommand.ExecuteScalarAsync(cancellationToken) is not true)
+                throw new InvalidOperationException(
+                    "Unsafe append-only permissions: dental_app must not update, delete or truncate audit/sync evidence.");
+        }
+
         var found = new HashSet<string>(StringComparer.Ordinal);
         var badTables = new List<string>();
         await using (var tableCommand = new NpgsqlCommand("""
