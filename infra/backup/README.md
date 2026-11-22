@@ -144,75 +144,61 @@ stores bytes in PostgreSQL for testing; pgBackRest protects the database content
 Restic becomes the file/object-store backup path when external clinical attachments are
 implemented. Do not back up an active PostgreSQL data directory with Restic.
 
-## SeaweedFS restore dependency
+## Medical object backup contract (depends on PR #42)
 
-A production SeaweedFS recovery must protect **both** object bytes and filer metadata:
-the file/volume data plane can be backed up or continuously mirrored with the
-SeaweedFS filer backup/replication facilities, while filer namespace and file-to-chunk
-mappings require a matching metadata backup (for example, `fs.meta.save` /
-`fs.meta.load`, or the supported continuous metadata-backup path). A metadata-only
-snapshot does not contain the medical image bytes, and copied volume data without its
-matching metadata is not a complete file-store recovery.
+The production medical-file backup should use an **application-level S3 export** from
+the dedicated medical bucket/prefix, not a blind copy of SeaweedFS's live data
+directory. The medical API in PR #42 generates opaque keys of the form
+`medical-files/{32 lowercase hex}`; clinic and patient identifiers are not part of
+the object key.
 
-The backup point must be consistent across those two layers. Use a documented
-write-quiesce window for an offline snapshot or a supported resumable replication
-checkpoint; do not combine unrelated timestamps. After recovery, verify metadata and
-file contents with the SeaweedFS verification tools before reconnecting the API.
+The required exporter contract is:
 
-PR #32 currently provides only a disposable synthetic S3 lab. It does not deploy the
-production filer, mirror object bytes, export filer metadata, or implement the
-medical-file API. Therefore `DENTAL_BACKUP_SOURCE_DIR` remains an explicit
-integration boundary, not a live patient-file backup. Do not enable the Restic timer
-until the real object-store export and its restore procedure have been implemented
-and tested.
+- Capture a stable export/snapshot point and copy every object under the approved
+  medical prefix into a staging directory.
+- Write a manifest containing the snapshot ID, export start/completion UTC times,
+  object key, byte length, SHA-256 and (where supported) S3 version ID for every
+  object. Do not put patient/clinic identifiers or original filenames in object
+  keys or operational logs.
+- Verify every exported object's byte length and SHA-256 against the restored
+  PostgreSQL `MedicalFiles.ByteLength` and `MedicalFiles.Sha256Hex` metadata.
+- Publish a completion marker/manifest atomically only after the entire export and
+  all hashes have been verified. Restic must back up only that completed staging
+  export, never a directory while the exporter is still writing it.
 
-No backup or restore endpoint is exposed through the public clinic API. Production
-restore remains an infrastructure-operator action, performed against an isolated target
-until the restore is verified and explicitly approved.
+The current Restic wrapper accepts a completed `DENTAL_BACKUP_SOURCE_DIR`, but the
+production S3-to-staging exporter, manifest validator and completion-marker gate
+are **not implemented yet**. Therefore the current Restic job is not a backup of
+live medical objects.
 
-## Production S3 configuration template
+For a coherent database-plus-files recovery point, use the earlier of (a) the
+latest time covered by confirmed remote WAL and (b) the snapshot start time of the
+latest fully completed object export. A daily object export permits an attachment
+RPO of up to 24 hours even when WAL archiving is much more frequent; set the export
+cadence from the approved clinical RPO, not from the database schedule alone.
 
-A non-secret S3-compatible pgBackRest template is provided at
-`infra/backup/pgbackrest.s3.conf.example`. It is intentionally not wired into
-the local Compose overlay: production must supply a pre-created bucket, endpoint,
-region, dedicated least-privilege credentials, encryption passphrase, and
-versioning/immutability policy through the deployment secret manager.
+Single-clinic recovery is also a separate workflow: restore PostgreSQL to an
+isolated PITR target, then use the authorized clinic context/RLS to select only
+that clinic's `MedicalFiles` rows and restore only the referenced object keys.
+Preserve composite clinic foreign keys and audit history; do not run a generic
+whole-database dump/restore as a tenant-level recovery shortcut. This PR does not
+claim single-clinic restore support.
 
-**Do not enable default S3 Object Lock retention blindly on the active pgBackRest or
-Restic repositories.** pgBackRest expiry and Restic `forget --prune` must eventually
-remove expired objects; a still-active retention lock can reject those deletes and
-break scheduled backup/retention jobs. Align the lock period with each tool's
-retention window, or use a separately managed immutable replica/vault. Keep any
-governance-bypass permission outside the backup service identity. Before production,
-test backup, expiry/prune, object-version behavior and a full restore against the
-actual provider and bucket policy. The synthetic SeaweedFS lab does not prove this.
+## SeaweedFS filer infrastructure recovery
 
-Set these environment variables in the pgBackRest service process:
-`PGBACKREST_REPO1_CIPHER_PASS`, `PGBACKREST_REPO1_S3_KEY`, and
-`PGBACKREST_REPO1_S3_KEY_SECRET`. Do not put their values in GitHub, Compose
-files, command-line arguments, or logs. Verify the exact endpoint, region,
-bucket permissions, TLS certificate chain, Object Lock behavior, and a full
-remote restore before designating the bucket as the production repository.
+If the objective is to rebuild the SeaweedFS filer cluster itself, protect both
+volume/object bytes and filer metadata. Use SeaweedFS's supported filer backup or
+replication path for file bytes, and a matching metadata snapshot/continuous
+metadata-backup path for namespace and file-to-chunk mappings. Metadata alone does
+not contain image bytes; volume data without matching metadata is not a complete
+filer recovery. Use one consistent recovery point: quiesce writes for an offline
+snapshot or use a supported replication checkpoint, then verify file contents
+before reconnecting the API.
 
-This template is not a configured production backup destination. The production
-S3 endpoint, bucket, credentials, retention/legal policy, and restore host must
-be supplied and tested by the deployment owner.
-
-
-## What the remote S3 drills prove — and do not prove
-
-The pgBackRest remote drill is intentionally separate from the local-only PITR drill.
-It creates a throwaway SeaweedFS bucket, writes encrypted full/differential/incremental
-backup sets to repo2, checks the remote repository, and restores a separate PostgreSQL
-volume specifically from repo2. The Restic remote drill writes to a unique synthetic
-prefix, runs a full data read check, restores the fixture, and compares bytes. Both
-scripts require explicit synthetic-only opt-in and do not delete remote objects.
-
-These CI labs are single-node ephemeral test services. They prove S3 protocol and
-client-side repository encryption compatibility for the pinned tools; they do not prove
-off-host disaster recovery, SeaweedFS multi-node durability, Object Lock/immutability,
-TLS certificate deployment, independent host failure recovery, production IAM scoping,
-or legal approval for health-data residency.
+This infrastructure-level recovery is distinct from the application-level S3
+export above. PR #32 currently provides only a disposable synthetic S3 lab; it
+does not deploy the production filer, implement the application export, or provide
+a production object-store restore path.
 
 ## Clean-host recovery sequence
 
@@ -231,16 +217,17 @@ an in-place production overwrite. For a disaster-recovery rehearsal:
    (`pg_is_in_recovery() = false`). Run `pgbackrest check`, inspect the restore
    logs, and compare application-level record counts and integrity checks.
 4. Restore Restic data to a staging directory, never over the live object store.
-   Verify the repository, manifest and SHA-256 hashes before any object is made
-   available to the application.
+   Verify the completion manifest and each object's key, byte length and SHA-256
+   against the restored `MedicalFiles` rows before making objects available.
 5. If SeaweedFS is in use, restore its volume data and matching filer metadata from
    the same recovery point, then run the SeaweedFS file/volume verification tools.
 6. Run API health checks and cross-clinic RLS tests using synthetic accounts.
    Keep the replacement isolated until the operator approves traffic cutover.
 
 A physical pgBackRest restore recovers the PostgreSQL cluster, not one clinic.
-Single-clinic recovery requires a separately designed logical export/restore with
-foreign-key ordering, audit preservation and RLS verification. No such production
+The synthetic `restore_rto_seconds` evidence measures the database drill only; the
+full service RTO must also include object export/restore, integrity verification,
+API readiness and cross-clinic RLS checks. No production single-clinic recovery
 procedure is claimed by this PR.
 
 ## Scheduling and operational readiness
