@@ -16,9 +16,15 @@ if [[ "${SEAWEEDFS_DATA_VOLUME:-$VOLUME_NAME}" != "$VOLUME_NAME" ]]; then
   exit 2
 fi
 RESTORE_DIR="$(mktemp -d)"
-export RESTORE_FIXTURE_MANIFEST="$RESTORE_DIR/fixture.json"
+FIXTURE_DIR="$(mktemp -d)"
+RESTIC_PASSWORD_FILE="${RESTORE_DIR}.restic-password"
+export RESTORE_FIXTURE_MANIFEST="$FIXTURE_DIR/fixture.json"
 export RESTIC_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
 export RESTIC_REPOSITORY=/repo
+# Keep the synthetic repository password separately with owner-only permissions
+# so a failed local drill can be recovered after the shell exits.
+(umask 077 && printf '%s' "$RESTIC_PASSWORD" > "$RESTIC_PASSWORD_FILE")
+chmod 600 "$RESTIC_PASSWORD_FILE"
 
 if [[ ! -f "$ENV_FILE" ]]; then
   echo "Missing synthetic lab .env; run init.py first." >&2
@@ -44,9 +50,9 @@ fi
 cleanup() {
   local status=$?
   if [[ "$status" -eq 0 ]]; then
-    rm -rf "$RESTORE_DIR"
+    rm -rf "$RESTORE_DIR" "$FIXTURE_DIR" "$RESTIC_PASSWORD_FILE"
   else
-    echo "Restore drill failed (exit $status); keep the synthetic Restic snapshot at $RESTORE_DIR for manual recovery." >&2
+    echo "Restore drill failed (exit $status); synthetic repository: $RESTORE_DIR; fixture: $FIXTURE_DIR; password file (mode 0600): $RESTIC_PASSWORD_FILE." >&2
   fi
   return "$status"
 }
