@@ -67,6 +67,7 @@ def check() -> None:
 
     assert "powersync_fake" in compose and "dental_demo" not in compose
     assert "127.0.0.1:8088:80" in compose
+    assert "/probes/liveness" in compose
     assert "journeyapps/powersync-service:1.29.1" in compose
     assert "journeyapps/powersync-service:latest" not in compose
     assert "jwks-synthetic:" in compose and "nginx:alpine" in compose
