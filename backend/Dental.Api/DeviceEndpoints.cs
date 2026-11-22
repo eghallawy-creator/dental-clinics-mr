@@ -65,7 +65,8 @@ public static class DeviceEndpoints
             if (input.DeviceId == Guid.Empty ||
                 string.IsNullOrWhiteSpace(input.DeviceName) ||
                 input.DeviceName.Trim().Length > 100 ||
-                string.IsNullOrWhiteSpace(input.DeviceSecret))
+                string.IsNullOrWhiteSpace(input.DeviceSecret) ||
+                input.DeviceSecret.Length > 64)
                 return Results.BadRequest(new { error = "invalid_device_registration" });
 
             byte[] deviceSecret;
@@ -194,7 +195,8 @@ public static class DeviceEndpoints
                 return Results.BadRequest(new { error = "offline_lease_requires_https" });
 
             if (input.DeviceId == Guid.Empty || string.IsNullOrWhiteSpace(input.Nonce) ||
-                string.IsNullOrWhiteSpace(input.Proof))
+                input.Nonce.Length > 64 || string.IsNullOrWhiteSpace(input.Proof) ||
+                input.Proof.Length > 64)
                 return Results.BadRequest(new { error = "invalid_offline_lease_request" });
 
             var now = DateTimeOffset.UtcNow;
@@ -274,21 +276,28 @@ public static class DeviceEndpoints
                     ? "patients" : "none"),
                 new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("D"))
             };
-            var key = new SymmetricSecurityKey(deviceSecret)
+            string serialized;
+            try
             {
-                KeyId = input.DeviceId.ToString("D")
-            };
-            var signing = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
-            var payload = new JwtPayload(
-                issuer: "dental-mr-offline",
-                audience: "dental-offline",
-                claims: claims,
-                notBefore: now.UtcDateTime,
-                expires: expires.UtcDateTime,
-                issuedAt: now.UtcDateTime);
-            var token = new JwtSecurityToken(new JwtHeader(signing), payload);
-            var serialized = new JwtSecurityTokenHandler().WriteToken(token);
-            CryptographicOperations.ZeroMemory(deviceSecret);
+                var key = new SymmetricSecurityKey(deviceSecret)
+                {
+                    KeyId = input.DeviceId.ToString("D")
+                };
+                var signing = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
+                var payload = new JwtPayload(
+                    issuer: "dental-mr-offline",
+                    audience: "dental-offline",
+                    claims: claims,
+                    notBefore: now.UtcDateTime,
+                    expires: expires.UtcDateTime,
+                    issuedAt: now.UtcDateTime);
+                var token = new JwtSecurityToken(new JwtHeader(signing), payload);
+                serialized = new JwtSecurityTokenHandler().WriteToken(token);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(deviceSecret);
+            }
 
             device.LastSeenAt = now;
             device.LastLeaseIssuedAtUnixSeconds = input.IssuedAt;
