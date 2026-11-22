@@ -112,7 +112,13 @@ public static class ClinicalFileEndpoints
                         existing.MediaType != mediaType || existing.Sha256Hex != sha256)
                         return Results.Conflict(new { error = "operation_payload_mismatch" });
 
-                    if (existing.State != "failed")
+                    if (existing.State == "rejected")
+                        return Results.UnprocessableEntity(new
+                        {
+                            error = "malware_detected", existing.Id, existing.State, repeated = true
+                        });
+
+                    if (existing.State == "available")
                     {
                         return Results.Accepted($"/api/v1/patients/{patientId:D}/files", new
                         {
@@ -120,6 +126,9 @@ public static class ClinicalFileEndpoints
                             repeated = true
                         });
                     }
+
+                    if (existing.State != "failed")
+                        return Results.Conflict(new { error = "upload_reconciliation_required", existing.Id, existing.State });
 
                     // A failed attempt can be retried with the same idempotency key
                     // and identical bytes; the deterministic object key remains stable.
