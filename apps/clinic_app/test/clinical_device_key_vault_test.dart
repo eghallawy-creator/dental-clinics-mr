@@ -32,6 +32,39 @@ void main() {
     expect(first.databaseKey.length, greaterThanOrEqualTo(43));
   });
 
+  test('database keys are isolated by clinic, user and role scope', () async {
+    final store = MemoryClinicalSecretStore();
+    final scopeA = await ClinicalDeviceKeyVault.scopeFor(
+      clinicId: 'clinic-a',
+      userId: 'user-1',
+      role: 'dentist',
+    );
+    final scopeB = await ClinicalDeviceKeyVault.scopeFor(
+      clinicId: 'clinic-b',
+      userId: 'user-1',
+      role: 'dentist',
+    );
+    final scopeC = await ClinicalDeviceKeyVault.scopeFor(
+      clinicId: 'clinic-a',
+      userId: 'user-1',
+      role: 'reception',
+    );
+    expect(scopeA, isNot(scopeB));
+    expect(scopeA, isNot(scopeC));
+
+    final a = await ClinicalDeviceKeyVault(store, scope: scopeA)
+        .loadOrCreate(databaseFileExists: false);
+    final b = await ClinicalDeviceKeyVault(store, scope: scopeB)
+        .loadOrCreate(databaseFileExists: false);
+    final c = await ClinicalDeviceKeyVault(store, scope: scopeC)
+        .loadOrCreate(databaseFileExists: false);
+
+    expect(a.databaseKey, isNot(b.databaseKey));
+    expect(a.databaseKey, isNot(c.databaseKey));
+    expect(a.deviceId, b.deviceId);
+    expect(a.deviceId, c.deviceId);
+  });
+
   test('device proof key is separate from the database key and remains stable', () async {
     final store = MemoryClinicalSecretStore();
     final vault = ClinicalDeviceKeyVault(store);
