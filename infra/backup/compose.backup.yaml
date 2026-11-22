@@ -21,8 +21,13 @@ services:
     volumes:
       - dental_pgdata:/var/lib/postgresql/data
       - dental_pgbackrest:/var/lib/pgbackrest
+      # archive-async queues WAL here; this must survive PostgreSQL container recreation.
+      - dental_pgbackrest_spool:/var/spool/pgbackrest
+      - dental_pgbackrest_logs:/var/log/pgbackrest
       - ./backup/pgbackrest.conf.example:/etc/pgbackrest/pgbackrest.conf:ro
 
 volumes:
   dental_pgdata:
   dental_pgbackrest:
+  dental_pgbackrest_spool:
+  dental_pgbackrest_logs:
