@@ -54,6 +54,22 @@ if [[ "$ready" != "1" ]]; then
   exit 1
 fi
 
+# /docker-entrypoint-initdb.d runs only for a new data volume. Bootstrap the
+# local pgBackRest DB role idempotently for both new and existing volumes.
+# Read the admin password inside the container; do not put it in host argv.
+"${compose[@]}" exec -T -u postgres postgres bash -c \
+  'PGPASSWORD="${POSTGRES_PASSWORD:?}" exec psql -h 127.0.0.1 -U dental_dev -d postgres -v ON_ERROR_STOP=1' <<'SQL'
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'postgres') THEN
+        CREATE ROLE postgres WITH SUPERUSER LOGIN;
+    ELSE
+        ALTER ROLE postgres WITH SUPERUSER LOGIN;
+    END IF;
+END
+$$;
+SQL
+
 "${compose[@]}" exec -T -u postgres postgres pgbackrest --stanza=dental stanza-create
 "${compose[@]}" exec -T -u postgres postgres pgbackrest --stanza=dental check
 printf '%s\n' 'PASS: pgBackRest stanza initialized and all configured repositories checked.'
