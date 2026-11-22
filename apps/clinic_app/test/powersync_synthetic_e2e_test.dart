@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dental_clinic_mr/api.dart';
 import 'package:dental_clinic_mr/powersync_device_auth.dart';
 import 'package:dental_clinic_mr/session_store.dart';
 import 'package:dental_clinic_mr/synthetic_device_key_vault.dart';
