@@ -27,7 +27,7 @@ Relevant open draft PRs at review time: #31 (RLS release gate), #32 (SeaweedFS l
 
 ## 2. Target production topology
 
-Use a small, isolated pilot environment first. Keep the deployment provider and data region configurable until the owner and the Mauritanian data-protection authority have reviewed the hosting location.
+Use a small, isolated pilot environment first. Evaluate the Nouakchott Data Hub / SDIN national hosting service as the first primary-hosting candidate; the public service page offers hosting at the Nouakchott Data Hub, and official EU/EIB material reports the Tier III data-centre project inaugurated in May 2025. This is a vendor evaluation lead, not a completed contract or an APD approval. Keep the deployment provider and data region configurable until the owner, provider and APD have reviewed the arrangement.
 
 1. Public edge: DNS `api.<approved-domain>` → Caddy on TCP 80/443. Caddy terminates TLS and proxies only to the private API network.
 2. API: ASP.NET Core 10 container, non-root, read-only root filesystem where compatible, no public host port, explicit trusted-proxy IPs, and a separate readiness probe.
@@ -184,7 +184,10 @@ Before processing real records:
 - prepare the processing register: purposes, categories, sources, recipients, access roles, retention, security measures, subprocessors and international transfers;
 - determine with APD whether the specific processing requires a declaration/receipt or prior authorization. Article 33 sets the general declaration regime outside statutory exemptions and Article 37 cases; Article 37 includes health research and interconnection of files;
 - do not enable inter-clinic record exchange until the required APD authorization and legal basis are confirmed;
-- identify the physical location of primary data, backups, logs, support access and subprocessors. Assess transfers to each third country under Articles 20–22 and notify APD where required;
+- identify the physical location of primary data, backups, logs, support access and subprocessors. Assess transfers to each third country under Articles 20–22 and the latest APD deliberations;
+- apply APD Deliberation 004/2025 (modified, published 30 April 2026), which publishes the adequate-protection country list and requires prior APD authorization for transfers to countries outside that list;
+- apply APD Deliberation 005/2025 (modified, published 30 April 2026): use of foreign cloud services to process personal data requires prior APD authorization under the applicable prior-formality regime, and a transfer-authorization request where the hosting country is not on the 004/2025 list. Being on the adequate-country list does not remove the separate foreign-cloud authorization requirement;
+- ensure the foreign-cloud contract includes compliance with Law 2017-020, a cross-border transfer clause, data return at contract end and permanent deletion by the provider after return;
 - execute written processor/confidentiality/security agreements with hosting, storage, support and other subprocessors;
 - provide clear patient information and implement access, rectification, opposition and deletion requests subject to applicable clinical/legal retention duties;
 - approve a purpose-based retention schedule and deletion/backup-expiry procedure;
@@ -232,3 +235,7 @@ The release remains **NO-GO** until all are evidenced and signed:
 - [OWASP ASVS 5.0](https://asvs.owasp.org/)
 - [Mauritania Law 2017-020 — APD copy](https://www.apd.mr/fr/wp-content/uploads/2023/10/Loi-2017-020-sur-la-protection-des-donnees-a-caractere-personnel.pdf)
 - [APD compliance guide](https://www.apd.mr/fr/wp-content/uploads/2024/04/Guide-de-conformite-Fr.pdf)
+- [APD Deliberation 004/2025 (modified): cross-border transfers and adequate-protection country list](https://www.apd.mr/%D9%85%D8%AF%D8%A7%D9%88%D9%84%D8%A9-%D8%B1%D9%82%D9%85-004-2025-%D9%85%D8%B9%D8%AF%D9%91%D9%84%D8%A9-%D8%AA%D8%AD%D8%AF%D8%AF-%D8%B4%D8%B1%D9%88%D8%B7-%D9%88%D9%82%D9%88%D8%A7%D8%B9%D8%AF-%D8%A5%D8%AC%D8%B1%D8%A7%D8%A1%D8%A7/)
+- [APD Deliberation 005/2025 (modified): minimum conditions for foreign cloud services](https://www.apd.mr/%D9%85%D8%AF%D8%A7%D9%88%D9%84%D8%A9-%D8%B1%D9%82%D9%85-005-2025-%D9%85%D8%B9%D8%AF%D9%91%D9%84%D8%A9-%D8%AA%D8%AA%D8%B9%D9%84%D9%91%D9%82-%D8%A8%D8%A7%D9%84%D8%B4%D8%B1%D9%88%D8%B7-%D8%A7%D9%84%D8%AF%D9%86%D9%8A%D8%A7-%D8%A7/)
+- [SDIN Nouakchott Data Hub hosting request](https://sdin-website.vercel.app/en/request?service=hosting)
+- [EU Delegation: Nouakchott Data Center](https://www.eeas.europa.eu/delegations/mauritania/construction-datacenter-nouakchott-mauritania_en)
