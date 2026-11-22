@@ -58,8 +58,8 @@ Prerequisites: Docker Compose, Flutter/Dart compatible with the app's
    ```
 
 The helper creates a random disposable lab password, fetches the public JWKS,
-starts the fake-only Compose stack, inserts four synthetic rows (two valid and
-two cross-user/cross-clinic decoys), and waits for the PowerSync liveness probe.
+starts the fake-only Compose stack, inserts five synthetic rows (two valid and
+three cross-user/cross-clinic decoys, including another staff member in clinic A), and waits for the PowerSync liveness probe.
 The stop command removes only this lab's containers and volumes and deletes
 its generated `.env` and `jwks.json`.
 
