@@ -68,7 +68,7 @@ def validate_root(source: str) -> Path:
     return root
 
 
-def validate_medical_export(root: Path) -> None:
+def validate_medical_export(root: Path, expected_bucket: str | None) -> None:
     manifest_path = root / MANIFEST_NAME
     complete_path = root / COMPLETE_NAME
     objects_dir = root / "medical-files"
@@ -101,6 +101,8 @@ def validate_medical_export(root: Path) -> None:
     bucket = manifest.get("source_bucket")
     if not isinstance(bucket, str) or not BUCKET_RE.fullmatch(bucket) or ".." in bucket or ".-" in bucket or "-." in bucket or IP_ADDRESS_LIKE(bucket):
         fail("Medical export manifest must include a valid lower-case S3 source_bucket.")
+    if not expected_bucket or bucket != expected_bucket:
+        fail("Medical export source_bucket does not match DENTAL_MEDICAL_SOURCE_BUCKET.")
     if manifest.get("source_prefix") != "medical-files/":
         fail("Medical export source_prefix must be exactly medical-files/.")
 
@@ -212,12 +214,13 @@ def validate_openbao_snapshot(root: Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kind", choices=("medical-export", "openbao-snapshot"), required=True)
+    parser.add_argument("--expected-bucket")
     parser.add_argument("source_dir")
     args = parser.parse_args()
     try:
         root = validate_root(args.source_dir)
         if args.kind == "medical-export":
-            validate_medical_export(root)
+            validate_medical_export(root, args.expected_bucket)
         else:
             validate_openbao_snapshot(root)
         return 0
