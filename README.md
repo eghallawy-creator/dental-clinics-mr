@@ -38,7 +38,8 @@ Development setup (with the API running on a reachable test-only network):
 
 - `.github/workflows/backend-ci.yml`: .NET 10 build.
 - `.github/workflows/flutter-ci.yml`: Flutter static analysis and widget/unit tests.
-- `.github/workflows/api-smoke.yml`: synthetic PostgreSQL integration tests for two clinics, record isolation, financial idempotency, conflict detection, and five-user limit.
+- `.github/workflows/api-smoke.yml`: synthetic PostgreSQL/RLS and SeaweedFS S3 integration tests, including two-clinic medical-file upload/list/download isolation and SSE-S3.
+- `.github/workflows/seaweedfs-lab-ci.yml`: SeaweedFS synthetic S3 encrypted put/head/get/delete round-trip.
 
 See `docs/API.md`, `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, and `docs/ROADMAP.md`.
 
