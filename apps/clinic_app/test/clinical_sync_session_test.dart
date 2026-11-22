@@ -61,8 +61,23 @@ Future<String> createLease({
   return '$input.${encode(signature.bytes)}';
 }
 
+Future<void> prepareDatabase({
+  required String path,
+  required ClinicalDeviceKeyVault vault,
+  required bool markReady,
+}) async {
+  final database = ClinicalOfflineDatabase(
+    path: path,
+    keyVault: vault,
+    authorizeOpen: () async {},
+  );
+  await database.open();
+  if (markReady) await database.markOfflineReady();
+  await database.close();
+}
+
 void main() {
-  test('offline session opens only with a valid lease and logout clears it', () async {
+  test('offline session opens only with a valid lease and a completed first sync', () async {
     final folder = await Directory.systemTemp.createTemp('dental-session-offline-');
     final store = MemoryClinicalSecretStore();
     final vault = ClinicalDeviceKeyVault(store);
@@ -73,17 +88,18 @@ void main() {
       const userId = 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f3';
       const clinicId = 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f4';
       final now = DateTime.now().toUtc();
-      final lease = await createLease(
+      await vault.storeOfflineLease(await createLease(
         secret: secret,
         deviceId: keys.deviceId,
         userId: userId,
         clinicId: clinicId,
         issuedAt: now.millisecondsSinceEpoch ~/ 1000,
-      );
-      await vault.storeOfflineLease(lease);
+      ));
 
+      final path = ClinicalOfflineDatabase.testFilePath(folder);
+      await prepareDatabase(path: path, vault: vault, markReady: true);
       final session = await ClinicalSyncSession.startOffline(
-        databasePath: ClinicalOfflineDatabase.testFilePath(folder),
+        databasePath: path,
         api: DentalApi('https://api.example.invalid'),
         keyVault: vault,
         userId: userId,
@@ -93,6 +109,7 @@ void main() {
 
       expect(session.isDatabaseOpen, isTrue);
       expect(session.isOnlineSyncEnabled, isFalse);
+      expect(await session.isOfflineReady, isTrue);
       await session.logout();
       expect(session.isDatabaseOpen, isFalse);
       expect(await vault.readOfflineLease(), isNull);
@@ -101,7 +118,7 @@ void main() {
     }
   });
 
-  test('offline session refuses an expired lease before creating a database file', () async {
+  test('offline session rejects an expired lease before opening the cached database', () async {
     final folder = await Directory.systemTemp.createTemp('dental-session-expired-');
     final store = MemoryClinicalSecretStore();
     final vault = ClinicalDeviceKeyVault(store);
@@ -121,6 +138,7 @@ void main() {
       ));
 
       final path = ClinicalOfflineDatabase.testFilePath(folder);
+      await prepareDatabase(path: path, vault: vault, markReady: true);
       await expectLater(
         ClinicalSyncSession.startOffline(
           databasePath: path,
@@ -132,8 +150,84 @@ void main() {
         ),
         throwsFormatException,
       );
-      expect(await File(path).exists(), isFalse);
+      expect(await File(path).exists(), isTrue);
       expect(await vault.readOfflineLease(), isNotNull);
+    } finally {
+      await folder.delete(recursive: true);
+    }
+  });
+
+  test('offline session refuses a database that never completed its first sync', () async {
+    final folder = await Directory.systemTemp.createTemp('dental-session-unready-');
+    final store = MemoryClinicalSecretStore();
+    final vault = ClinicalDeviceKeyVault(store);
+    try {
+      final keys = await vault.loadOrCreate(databaseFileExists: false);
+      final secretText = await vault.loadOrCreateDeviceSecret();
+      final secret = base64Url.decode(base64Url.normalize(secretText));
+      const userId = 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f3';
+      const clinicId = 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f4';
+      final now = DateTime.now().toUtc();
+      await vault.storeOfflineLease(await createLease(
+        secret: secret,
+        deviceId: keys.deviceId,
+        userId: userId,
+        clinicId: clinicId,
+        issuedAt: now.millisecondsSinceEpoch ~/ 1000,
+      ));
+
+      final path = ClinicalOfflineDatabase.testFilePath(folder);
+      await prepareDatabase(path: path, vault: vault, markReady: false);
+      await expectLater(
+        ClinicalSyncSession.startOffline(
+          databasePath: path,
+          api: DentalApi('https://api.example.invalid'),
+          keyVault: vault,
+          userId: userId,
+          clinicId: clinicId,
+          role: 'owner',
+        ),
+        throwsStateError,
+      );
+      expect(await File(path).exists(), isTrue);
+      expect(await vault.readOfflineLease(), isNotNull);
+    } finally {
+      await folder.delete(recursive: true);
+    }
+  });
+
+  test('offline session refuses to create a new empty database from a lease alone', () async {
+    final folder = await Directory.systemTemp.createTemp('dental-session-no-cache-');
+    final store = MemoryClinicalSecretStore();
+    final vault = ClinicalDeviceKeyVault(store);
+    try {
+      final keys = await vault.loadOrCreate(databaseFileExists: false);
+      final secretText = await vault.loadOrCreateDeviceSecret();
+      final secret = base64Url.decode(base64Url.normalize(secretText));
+      const userId = 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f3';
+      const clinicId = 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f4';
+      final now = DateTime.now().toUtc();
+      await vault.storeOfflineLease(await createLease(
+        secret: secret,
+        deviceId: keys.deviceId,
+        userId: userId,
+        clinicId: clinicId,
+        issuedAt: now.millisecondsSinceEpoch ~/ 1000,
+      ));
+
+      final path = ClinicalOfflineDatabase.testFilePath(folder);
+      await expectLater(
+        ClinicalSyncSession.startOffline(
+          databasePath: path,
+          api: DentalApi('https://api.example.invalid'),
+          keyVault: vault,
+          userId: userId,
+          clinicId: clinicId,
+          role: 'owner',
+        ),
+        throwsStateError,
+      );
+      expect(await File(path).exists(), isFalse);
     } finally {
       await folder.delete(recursive: true);
     }
