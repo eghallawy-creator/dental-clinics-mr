@@ -380,3 +380,6 @@ Official APD publications:
 - Amended 005/2025: https://www.apd.mr/%D8%A7%D9%84%D9%85%D8%AF%D8%A7%D9%88%D9%84%D8%A9-%D8%B1%D9%82%D9%85-005-2025-%D8%AA%D8%AA%D8%B9%D9%84%D9%91%D9%82-%D8%A8%D8%A7%D9%84%D8%B4%D8%B1%D9%88%D8%B7-%D8%A7%D9%84%D8%AF%D9%86%D9%8A%D8%A7-%D8%A7/
 - Amended 004/2025: https://www.apd.mr/%D8%A7%D9%84%D9%85%D8%AF%D8%A7%D9%88%D9%84%D8%A9-%D8%B1%D9%82%D9%85-004-2025-%D8%AA%D8%AD%D8%AF%D8%AF-%D8%B4%D8%B1%D9%88%D8%B7-%D9%88%D9%82%D9%88%D8%A7%D8%B9%D8%AF-%D8%A5%D8%AC%D8%B1%D8%A7%D8%A1%D8%A7/
 - APD decisions index: https://www.apd.mr/%D8%A7%D9%84%D9%82%D8%B1%D8%A7%D8%B1%D8%A7%D8%AA/
+
+
+The read-only host preflight is available at **infra/production/host_preflight.py**. It checks local OS/Docker/Compose state, listening sockets and Docker-published ports, UFW status, time synchronization, memory, free root disk, encryption indicators, fail2ban and automatic security updates. It is a diagnostic snapshot only: it cannot prove provider-level firewall policy, Docker forwarding-chain behavior or Internet reachability. Run an independent external port scan and attach redacted evidence. Synthetic unit tests are in **tests/test_host_preflight.py**.
