@@ -1,24 +1,55 @@
 name: Flutter client tests
 on:
-  pull_request:
-  push:
-    branches: [main, "feat/**"]
+  workflow_call:
+  workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   flutter:
+    name: Flutter analyze and unit/widget tests
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: apps/clinic_app
     steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: subosito/flutter-action@4cab68ce0f1c7c924f688bff4792e044f1aeb30c
         with:
           channel: stable
-      - name: Flutter dependencies
-        run: flutter pub get
+          flutter-version: "3.50.1"
+          cache: true
+          pub-cache: true
+      - name: Prepare evidence directory and record toolchain
+        run: |
+          mkdir -p ../../artifacts/flutter
+          flutter --version > ../../artifacts/flutter/flutter-version.txt
+          flutter doctor -v > ../../artifacts/flutter/flutter-doctor.txt 2>&1 || true
+      - name: Resolve Flutter dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter pub get 2>&1 | tee ../../artifacts/flutter/pub-get.log
+          if [ -f pubspec.lock ]; then
+            cp pubspec.lock ../../artifacts/flutter/pubspec.lock.generated
+          fi
       - name: Dart static analysis
-        run: flutter analyze
-      - name: Flutter widget and unit tests
-        run: flutter test
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter analyze --fatal-infos 2>&1 | tee ../../artifacts/flutter/analyze.log
+      - name: Flutter unit and widget tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter test --reporter expanded 2>&1 | tee ../../artifacts/flutter/flutter-test.log
+      - name: Upload Flutter test evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: flutter-ci-results-${{ github.run_id }}
+          path: artifacts/flutter/**
+          if-no-files-found: warn
+          retention-days: 14
