@@ -1,0 +1,216 @@
+# Production launch gates — Dental Clinics MR
+
+**Decision: NO-GO for real patient data and public clinical production as of 2026-11-22.**  
+This document is an evidence-based release plan, not a declaration that production has been deployed or certified.
+
+## 1. Verified repository baseline
+
+Repository: `eghallawy-creator/dental-clinics-mr`  
+Default branch snapshot reviewed: `main` at `90c56cb3f576b1012497978a5e765bb009de03fd`.
+
+| Area | Verified state | Production consequence |
+|---|---|---|
+| Backend | ASP.NET Core 10; Dockerfile uses the .NET 10 runtime image and a non-root app user | Useful build foundation; not a complete deployment |
+| Database | PostgreSQL 17 in `infra/compose.yaml`, bound to loopback for local development | Compose currently starts PostgreSQL only; no production database topology |
+| Schema lifecycle | `infra/migrations/README.md` explicitly says there is no production EF Core migration baseline; `EnsureCreated` is Development-only | **Hard blocker:** establish and rehearse a migration baseline before production |
+| Health | `/health` returns a static prototype response | No separate liveness/readiness proof or database readiness probe |
+| Reverse proxy | No trusted forwarded-header middleware in the current API startup | **Hard blocker for proxy deployment:** rate limiting currently partitions on the proxy peer IP unless trusted forwarding is implemented correctly |
+| Secrets | Root `.env.example` is a development template | No production secret manager or secret-file integration is configured |
+| Backups | `infra/backup/README.md` is a runbook template; no production repository, schedule, or restore target | No disaster-recovery claim is justified |
+| Medical files | SeaweedFS API work is in draft PR #42, stacked on PR #32 and the RLS work; production KMS, resumable uploads, and DB+object restore are open | No production clinical-file service |
+| Tenant isolation | RLS integration remains in draft PR #43; additional append-only audit hardening is draft PR #53 | No production tenant-isolation sign-off |
+| Sync/mobile | PowerSync and device work remain in draft PRs; README states Flutter is online-only | Do not advertise encrypted offline EHR as available |
+| CI | Latest backup PR #37 checks failed before runner steps were allocated; runner ID was 0 and logs/steps were absent | CI must be made executable and green on the exact release candidate |
+| Branch controls | The branches endpoint reported `protected:false` for `main`; the branch-protection endpoint was not readable through the current integration | Owner must verify and enable a main-branch ruleset manually |
+
+Relevant open draft PRs at review time: #31 (RLS release gate), #32 (SeaweedFS lab), #37 (pgBackRest/Restic), #38/#40 (PowerSync device/auth), #42 (medical-file API), #43 (combined RLS/subscriptions), #47 (mobile release), #50 (tus design), #51/#52 (billing/waiting room), and #53 (audit/auth hardening). Stacked PRs must be reviewed in dependency order, not merged independently.
+
+## 2. Target production topology
+
+Use a small, isolated pilot environment first. Keep the deployment provider and data region configurable until the owner and the Mauritanian data-protection authority have reviewed the hosting location.
+
+1. Public edge: DNS `api.<approved-domain>` → Caddy on TCP 80/443. Caddy terminates TLS and proxies only to the private API network.
+2. API: ASP.NET Core 10 container, non-root, read-only root filesystem where compatible, no public host port, explicit trusted-proxy IPs, and a separate readiness probe.
+3. Database: PostgreSQL 17 on a private network and encrypted persistent volume. No public 5432 port. Separate non-superuser runtime role (`dental_app`) from the migration role (`dental_migrator`) and the one-time database bootstrap administrator.
+4. Medical objects: private SeaweedFS S3 endpoint; no public bucket or anonymous access. Require encryption at rest, malware scanning, tenant-scoped authorization, checksums, retention and tested restore.
+5. Secrets/keys: OpenBao or an approved managed secret manager. Separate database credentials, JWT signing key, object-store credentials, backup password and encryption/KMS keys. Use least-privilege policies and rotation.
+6. Recovery: pgBackRest + continuous WAL archive for PostgreSQL; Restic for approved file/object exports and configuration. Store repositories in a separate account and failure domain with versioning and immutability where available.
+7. Observability: OpenTelemetry instrumentation → Grafana Alloy/Collector → Prometheus/Grafana, Loki and (when traces are enabled) Tempo; Alertmanager delivers actionable alerts. Keep health data and patient identifiers out of telemetry.
+
+Do not publish PostgreSQL, SeaweedFS filer/S3, ClamAV, OpenBao, Prometheus, Grafana or administrative ports to the public Internet.
+
+## 3. Required application work before enabling the edge
+
+### 3.1 Trusted reverse-proxy headers
+
+The current login rate limiter uses `HttpContext.Connection.RemoteIpAddress`. Behind Caddy, without trusted forwarded-header processing, requests can all appear to come from the same proxy IP. Add `UseForwardedHeaders` before HSTS, rate limiting and authentication, and trust only the exact Caddy address(es). Never clear the trusted-proxy allow-list and accept forwarded headers from arbitrary clients.
+
+Reference pattern (adapt and test against the actual Docker network):
+
+```csharp
+using System.Net;
+using Microsoft.AspNetCore.HttpOverrides;
+
+var trustedProxyIps = (builder.Configuration["DENTAL_TRUSTED_PROXY_IPS"] ?? "")
+    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+    .Select(IPAddress.Parse)
+    .ToArray();
+
+if (!builder.Environment.IsDevelopment() && trustedProxyIps.Length == 0)
+    throw new InvalidOperationException("Production requires explicit trusted proxy IPs.");
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders =
+        ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = 1;
+    foreach (var proxyIp in trustedProxyIps)
+        options.KnownProxies.Add(proxyIp);
+});
+
+// After app.Build(), before UseHsts(), UseRateLimiter(), authentication:
+app.UseForwardedHeaders();
+```
+
+The Caddy container must have a stable private address matching this allow-list. Do not use `KnownProxies.Clear()` or `KnownNetworks.Clear()` as a shortcut.
+
+### 3.2 Liveness and readiness
+
+Replace the single static health assertion with:
+- `/health/live`: process is alive; must not depend on PostgreSQL or object storage.
+- `/health/ready`: PostgreSQL connectivity and required schema/migration state are healthy. Return 503 on failure without exposing connection strings, SQL errors or patient data.
+- A separate operator-only dependency check for SeaweedFS, ClamAV and backup freshness. Do not make a temporary backup outage restart the API process.
+
+A health endpoint returning HTTP 200 is not proof that the database schema, RLS, storage, backups or clinical workflows are correct.
+
+### 3.3 Production secrets
+
+Production must not read credentials from committed files or the development `.env.example`. A secret-file provider may load only named files from a mounted secret directory (for example, `/run/secrets/dental_connection_string` and `/run/secrets/dental_jwt_signing_key`) into configuration before the connection string and JWT key are read. Fail startup if a required file is missing, empty or still contains a placeholder. Never log secret values.
+
+Docker Compose file-backed secrets restrict which services receive a mounted file; they are not a substitute for encrypted secret storage, key lifecycle management or a dedicated secret manager. Protect the host and secret source accordingly.
+
+## 4. Edge and HTTPS template
+
+The companion `infra/production/Caddyfile.example` is a reference only. Before activation:
+- choose and register the approved domain;
+- point A/AAAA records to the production edge;
+- allow inbound 80/443 only;
+- configure trusted proxy handling in the API;
+- validate certificate issuance/renewal and HTTP→HTTPS behavior;
+- test from a mobile network and a clean client device.
+
+Caddy can automatically obtain and renew public certificates when the hostname resolves to the server and the required ports are reachable. Do not enable HSTS preload or `includeSubDomains` until every affected hostname is HTTPS-ready.
+
+## 5. Database and migration gates
+
+- Establish a reviewed EF Core migration baseline from the approved PostgreSQL schema. Never use `EnsureCreated` for production.
+- Apply migrations using a separate migration identity in a controlled release job, not the API runtime identity.
+- Test migrations on both an empty PostgreSQL 17 database and a copy of the previous release schema.
+- Test upgrade, rollback/forward-fix, interrupted migration, restore-before-migration and schema-drift detection.
+- Confirm RLS is enabled and forced on every tenant-owned table; verify exact policies, role memberships, owner/bypass privileges, SECURITY DEFINER functions, background jobs, raw SQL and every `IgnoreQueryFilters` call.
+- The API role must not be superuser, database owner, migration-role member or able to disable RLS.
+- No direct public database access. Require TLS and certificate verification for any database connection that crosses a host/network boundary.
+
+## 6. Encryption, files and backups
+
+### PostgreSQL
+- Encrypt host data volumes and all off-host backup repositories.
+- Enable WAL archiving and continuous archive checks; run pgBackRest full/differential/incremental backups according to the approved retention plan.
+- Keep the backup repository outside the database host/account. Use separate credentials, versioning and immutable retention where supported.
+- Monitor archive lag, last successful backup, repository capacity and failed checks.
+
+### Medical files
+- Use a private S3-compatible endpoint, SSE-S3 or stronger KMS-backed encryption with documented key ownership and rotation.
+- Keep bucket credentials server-side; no S3 secrets in Flutter.
+- Require ClamAV to fail closed; validate MIME/signature, file size, checksums and ownership.
+- Complete resumable upload support and orphan-object reconciliation.
+- Back up the actual SeaweedFS data and metadata, not only a demo bucket or a database row.
+- Prove a coordinated restore of database metadata plus the exact referenced objects and their hashes.
+
+### Restic
+- Protect approved file exports, object-store snapshots/exports and deployment configuration; do not use Restic as a substitute for a PostgreSQL-aware physical backup.
+- Store `RESTIC_PASSWORD` in the secret manager, never in Git or command history.
+- Run `restic check --read-data` on a schedule and restore to a clean host/location.
+
+### Recovery targets
+
+Proposed pilot objectives (owner/clinic must approve and they must be measured):
+- Database RPO: ≤ 15 minutes, subject to verified WAL archive lag.
+- Full service RTO: ≤ 4 hours on a clean replacement host.
+- Single-clinic recovery: separately designed tenant-aware export/restore procedure and tested without exposing another clinic's data.
+
+Important: pgBackRest PITR restores a PostgreSQL cluster, not a single clinic. Per-clinic recovery requires a separate tested logical export/restore process with tenant and referential-integrity checks.
+
+A successful backup command is not a recovery test. Record restore start/end times, target timestamp, backup IDs, hashes, row counts, tenant-isolation results and application smoke-test evidence.
+
+## 7. Monitoring, alerting and incident response
+
+Instrument the API with OpenTelemetry and collect:
+- API request rate, error rate, p50/p95 latency and saturation;
+- database availability, connections, locks, slow queries and storage;
+- WAL archive age/lag, pgBackRest and Restic success/freshness;
+- object-store availability/capacity, upload/download errors and ClamAV failures;
+- certificate expiry, host disk/inode/memory/CPU and container restarts;
+- authentication throttling, repeated denied access, RLS/startup-guard failures and suspicious administrative actions.
+
+Create actionable alerts for API/database outage, sustained 5xx or latency, low disk space, stale backups/WAL, failed restore drills, certificate expiry, object-store/antivirus outage and repeated cross-tenant denials. Every alert needs an owner, severity, runbook and escalation path.
+
+Do not log patient names, phone numbers, diagnoses, clinical notes, radiograph URLs, access tokens, cookies, passwords, request bodies or unredacted query strings. Use metadata-only audit events and restricted, time-limited access to logs. Define retention and deletion for logs, traces and metrics too.
+
+Before launch, document incident triage, containment, credential/key revocation, evidence preservation, recovery, communication and APD/legal notification decisions.
+
+## 8. Security verification
+
+Use OWASP ASVS 5.0 Level 2 as the minimum verification baseline for this sensitive-data application; use selected Level 3 controls where threat modelling identifies high-impact risks. It is a verification checklist, not a certification.
+
+Required release evidence:
+- threat model and data-flow/asset inventory;
+- independent review of authentication, authorization, tenant boundaries, cryptography, key management and audit;
+- secret scanning (Gitleaks or equivalent), dependency/SBOM and image scanning (Trivy), static analysis and license review;
+- API DAST (for example OWASP ZAP) on staging;
+- negative authorization tests for every role and two or more clinics;
+- backup/restore and failure-injection drills;
+- load test at expected pilot peak and a documented capacity margin;
+- no unresolved Critical/High findings without formally accepted risk and compensating controls.
+
+## 9. Mauritanian privacy and compliance gate
+
+Use Law No. 2017-020 of 22 July 2017 and APD's compliance guide as the starting point; obtain advice from Mauritanian counsel/APD for the actual controller, processor, clinic and hosting arrangement.
+
+Before processing real records:
+- identify each clinic as controller or joint controller where applicable, and the platform provider's processor role;
+- prepare the processing register: purposes, categories, sources, recipients, access roles, retention, security measures, subprocessors and international transfers;
+- determine with APD whether the specific processing requires a declaration/receipt or prior authorization. Article 33 sets the general declaration regime outside statutory exemptions and Article 37 cases; Article 37 includes health research and interconnection of files;
+- do not enable inter-clinic record exchange until the required APD authorization and legal basis are confirmed;
+- identify the physical location of primary data, backups, logs, support access and subprocessors. Assess transfers to each third country under Articles 20–22 and notify APD where required;
+- execute written processor/confidentiality/security agreements with hosting, storage, support and other subprocessors;
+- provide clear patient information and implement access, rectification, opposition and deletion requests subject to applicable clinical/legal retention duties;
+- approve a purpose-based retention schedule and deletion/backup-expiry procedure;
+- train staff and obtain written confidentiality commitments.
+
+APD contact details in its published guide: **contact@apd.mr**, +222 45 25 27 29, Ksar, Nouakchott. Confirm current contact details and applicable procedures directly with APD.
+
+## 10. Pilot and gradual rollout
+
+1. **Pre-production:** synthetic data only; deploy to an isolated staging environment; complete migrations, security tests, storage, backups, alerts and recovery drills.
+2. **Acceptance clinic:** only after the legal/APD gate, contracts, patient notices and clinic approval. Start with one clinic and named staff; verify least privilege, daily workflows, printing, backups, support and incident handling.
+3. **Controlled pilot:** cap users and records; review access/audit events daily; perform a restore rehearsal; obtain written clinic sign-off.
+4. **Expansion:** add clinics in small cohorts only after reviewing availability, support load, security incidents, backup freshness, capacity and tenant-isolation evidence.
+5. **Rollback:** keep a tested previous image and database recovery point; define a stop-the-rollout trigger and owner with authority to suspend onboarding.
+
+## 11. Go-live sign-off
+
+The release remains **NO-GO** until all are evidenced and signed:
+- [ ] Earlier stacked PRs reviewed in dependency order; exact release commit has all CI checks green.
+- [ ] Main branch ruleset requires PR review and required status checks; direct pushes/force pushes are blocked.
+- [ ] Production host, region, provider, domain, DNS and network/firewall approved.
+- [ ] Production migration baseline and least-privilege roles implemented and rehearsed.
+- [ ] RLS and application authorization independently verified.
+- [ ] Trusted proxy, TLS, health/readiness and secret-file/secret-manager integration tested.
+- [ ] SeaweedFS/KMS/ClamAV/resumable uploads and coordinated object+DB restore verified.
+- [ ] pgBackRest PITR and Restic clean-host restores measured; off-host immutable storage active.
+- [ ] Monitoring dashboards, alert delivery and incident runbooks tested.
+- [ ] ASVS/security assessment and privacy/legal/APD sign-off completed.
+- [ ] One-clinic acceptance and rollback exercise signed by the clinic and product owner.
+
+**Do not put real patient data into the current prototype.** This document deliberately does not create a production Compose file or claim a deployable release while the migration baseline, tenant/security gates, medical-file restore, provider, domain and legal approvals are absent.
