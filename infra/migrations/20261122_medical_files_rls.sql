@@ -55,6 +55,9 @@ ALTER TABLE public."MedicalFiles" VALIDATE CONSTRAINT "CK_MedicalFiles_ContentTy
 ALTER TABLE public."MedicalFiles" VALIDATE CONSTRAINT "CK_MedicalFiles_ObjectKey";
 ALTER TABLE public."MedicalFiles" VALIDATE CONSTRAINT "CK_MedicalFiles_Sha256Hex";
 
+-- A medical-file metadata row must always belong to exactly one clinic.
+ALTER TABLE public."MedicalFiles" ALTER COLUMN "ClinicId" SET NOT NULL;
+
 CREATE UNIQUE INDEX IF NOT EXISTS "UX_MedicalFiles_ClinicId_Id" ON public."MedicalFiles" ("ClinicId", "Id");
 CREATE UNIQUE INDEX IF NOT EXISTS "UX_MedicalFiles_ClinicId_OperationId" ON public."MedicalFiles" ("ClinicId", "OperationId");
 CREATE UNIQUE INDEX IF NOT EXISTS "UX_MedicalFiles_ObjectKey" ON public."MedicalFiles" ("ObjectKey");
