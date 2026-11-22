@@ -1,0 +1,3 @@
+# Proposed application identifier. Confirm availability in Apple Developer
+# and Google Play before creating production store records.
+app_identifier("com.dentalclinics.mr")
