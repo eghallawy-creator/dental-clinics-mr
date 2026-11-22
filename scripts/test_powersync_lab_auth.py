@@ -19,7 +19,7 @@ class SyntheticStreamAuthorizationTests(unittest.TestCase):
             EXPECTED_QUERY + " OR 1=1",
             "SELECT * FROM fake_patients WHERE clinic_id = auth.parameter('clinic_id') AND auth.parameter('role') IN ('owner', 'dentist', 'assistant', 'reception')",
             "SELECT id, fake_name, fake_phone, created_at FROM patients WHERE clinic_id = auth.parameter('clinic_id') AND auth.parameter('role') IN ('owner', 'dentist', 'assistant', 'reception')",
-            EXPECTED_QUERY.replace("'accountant'", "'accountant'"),
+            EXPECTED_QUERY.replace("'reception')", "'reception', 'accountant')"),
         )
         for query in unsafe_queries:
             with self.subTest(query=query):
