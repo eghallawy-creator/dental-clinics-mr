@@ -7,9 +7,9 @@ with the root or migration login. Use distinct roles:
 - `dental_migrator`: owns schema objects and applies reviewed migrations.
 - `dental_app`: runtime API login; no SUPERUSER, BYPASSRLS, table ownership,
   schema CREATE, or membership in either privileged role.
-- `dental_auth_definer`: NOLOGIN BYPASSRLS role. It owns only three reviewed
+- `dental_auth_definer`: NOLOGIN BYPASSRLS role. It owns only five reviewed
   SECURITY DEFINER functions and has column-level SELECT on authentication
-  fields needed by those functions.
+  fields and the RLS signing secret needed by those functions.
 
 ## Local synthetic environment
 
@@ -28,12 +28,16 @@ with the root or migration login. Use distinct roles:
    `sh infra/postgres/provision-rls-secret.sh`.
    This ordering is mandatory: the role bootstrap must not create a table before
    EF Core `EnsureCreated`, or EF Core will skip creating the application schema.
-6. Apply the RLS migration as `dental_migrator`:
+6. Apply the base RLS migration as `dental_migrator`:
    `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261121_postgres_rls_tenant_isolation.sql`.
-7. Bootstrap synthetic clinic owners and the platform operator:
+7. Apply the platform subscription schema and its platform-only RLS migration, in this order:
+   `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_platform_subscription_management.sql`
+   then
+   `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_postgres_rls_subscription_tables.sql`.
+8. Bootstrap synthetic clinic owners and the platform operator:
    `dotnet run --project backend/Dental.Api -- --bootstrap-demo`, then
    `dotnet run --project backend/Dental.Api -- --bootstrap-platform-admin`.
-8. Start the API using only `ConnectionStrings__Default` (dental_app).
+9. Start the API using only `ConnectionStrings__Default` (dental_app).
 
 The Development bootstrap command is not a production migration runner. It is
 available only with `ASPNETCORE_ENVIRONMENT=Development` and
@@ -62,9 +66,14 @@ Before applying this migration to any database with data:
 
 The migration uses `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY`
 on every clinic-owned table, the clinic directory, and platform identity/audit
-tables. Policies use transaction-local `app.clinic_id` and `app.actor_role`;
-application requests must set them inside a transaction. This is compatible
-with transaction-pooling connection reuse.
+tables. Each protected relation receives a PERMISSIVE policy scoped to
+`dental_app` and a RESTRICTIVE floor scoped to `PUBLIC`; both enforce the same
+tenant predicate (or platform-admin predicate). Policies use transaction-local
+`app.clinic_id` and `app.actor_role`; application requests must set them inside
+a transaction. This is compatible with transaction-pooling connection reuse.
+
+The SECURITY DEFINER functions pin `search_path = pg_catalog, public, pg_temp`
+so temporary objects cannot shadow unqualified relations or types.
 
 If foreign-key validation fails, the transaction rolls back. Do not disable
 constraints or bypass RLS to force the migration through. Identify and repair
@@ -72,3 +81,6 @@ legacy data under an approved maintenance plan, then retry.
 
 This remains an engineering prototype. No real patient data, clinical rollout,
 or public deployment is approved by this migration.
+
+
+The runtime startup guard requires `SubscriptionPlans` and `ClinicSubscriptions` to exist with FORCE RLS and both permissive and restrictive platform-admin policies. Clinic identities cannot query or mutate these relations. Clinic provisioning requires INSERT on `Clinics`, constrained by the clinic-directory RLS WITH CHECK policy.
