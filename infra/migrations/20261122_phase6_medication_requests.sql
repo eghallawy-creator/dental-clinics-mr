@@ -52,6 +52,38 @@ BEGIN
         ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "CK_MedicationRequests_RequiredText"
             CHECK (char_length(btrim("MedicationName")) BETWEEN 1 AND 200 AND char_length(btrim("Strength")) BETWEEN 1 AND 80 AND char_length(btrim("Form")) BETWEEN 1 AND 80 AND char_length(btrim("Dose")) BETWEEN 1 AND 120 AND char_length(btrim("Route")) BETWEEN 1 AND 80 AND char_length(btrim("Frequency")) BETWEEN 1 AND 120 AND char_length(btrim("QuantityUnit")) BETWEEN 1 AND 24);
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='CK_MedicationRequests_Status') THEN
+        ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "CK_MedicationRequests_Status"
+            CHECK ("Status" IN ('draft','active','on_hold','cancelled','completed','entered_in_error'));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='CK_MedicationRequests_DurationDays') THEN
+        ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "CK_MedicationRequests_DurationDays"
+            CHECK ("DurationDays" BETWEEN 1 AND 365);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='CK_MedicationRequests_Quantity') THEN
+        ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "CK_MedicationRequests_Quantity"
+            CHECK ("Quantity" > 0 AND "Quantity" <= 10000);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='CK_MedicationRequests_RefillsAllowed') THEN
+        ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "CK_MedicationRequests_RefillsAllowed"
+            CHECK ("RefillsAllowed" BETWEEN 0 AND 12);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='CK_MedicationRequests_Priority') THEN
+        ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "CK_MedicationRequests_Priority"
+            CHECK ("Priority" IN ('routine','urgent','asap'));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='CK_MedicationRequests_ValidUntil') THEN
+        ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "CK_MedicationRequests_ValidUntil"
+            CHECK ("ValidUntil" IS NULL OR "ValidUntil" > "AuthoredAt");
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='CK_MedicationRequests_SignatureState') THEN
+        ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "CK_MedicationRequests_SignatureState"
+            CHECK (("Status" <> 'draft' OR "SignedAt" IS NULL) AND ("Status" NOT IN ('active','completed') OR "SignedAt" IS NOT NULL));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='CK_MedicationRequests_Version') THEN
+        ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "CK_MedicationRequests_Version"
+            CHECK ("Version" >= 1);
+    END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='FK_MedicationRequests_Clinics_ClinicId') THEN
         ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "FK_MedicationRequests_Clinics_ClinicId"
             FOREIGN KEY ("ClinicId") REFERENCES public."Clinics" ("Id") ON DELETE RESTRICT;
