@@ -1,6 +1,6 @@
 import unittest
 
-from host_preflight import evaluate_snapshot, parse_listening_sockets, parse_os_release
+from host_preflight import (\n    evaluate_snapshot, parse_docker_published_ports, parse_listening_sockets, parse_os_release,\n)
 
 
 class HostPreflightTests(unittest.TestCase):
@@ -34,6 +34,7 @@ class HostPreflightTests(unittest.TestCase):
                 "LISTEN 0 4096 127.0.0.1:5432 0.0.0.0:*\n"
                 "LISTEN 0 4096 0.0.0.0:443 0.0.0.0:*\n"
             ),
+            "docker_published": [],
             "memory_gib": 16,
             "root_free_gib": 120,
             "root_encrypted": True,
@@ -60,6 +61,28 @@ class HostPreflightTests(unittest.TestCase):
         snapshot = self.healthy_snapshot()
         snapshot["listeners"] = parse_listening_sockets(
             "LISTEN 0 4096 10.0.0.4:5432 0.0.0.0:*\n"
+        )
+        checks = evaluate_snapshot(snapshot)
+        self.assertFalse(any(
+            check.name == "public-listeners" and check.status == "FAIL"
+            for check in checks
+        ))
+
+    def test_docker_published_postgres_port_blocks_host(self):
+        snapshot = self.healthy_snapshot()
+        snapshot["docker_published"] = parse_docker_published_ports(
+            "0.0.0.0:5432->5432/tcp, :::5432->5432/tcp"
+        )
+        checks = evaluate_snapshot(snapshot)
+        self.assertTrue(any(
+            check.name == "public-listeners" and check.status == "FAIL"
+            for check in checks
+        ))
+
+    def test_docker_loopback_published_port_is_not_public(self):
+        snapshot = self.healthy_snapshot()
+        snapshot["docker_published"] = parse_docker_published_ports(
+            "127.0.0.1:5432->5432/tcp"
         )
         checks = evaluate_snapshot(snapshot)
         self.assertFalse(any(
