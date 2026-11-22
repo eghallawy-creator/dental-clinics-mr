@@ -122,12 +122,17 @@ Trusted-device and offline-lease foundations are now present:
   disconnected device remains valid until its expiry (at most 12 hours); remote
   revocation cannot take effect while that device is offline.
 
-The app login/logout lifecycle still needs to call registration/renewal, supply
-ClinicalOfflineAccessGuard when opening the database, clear the lease on
-logout/revocation, and disconnect PowerSync when the server denies a device.
-Hardware-backed key protection where available, key rotation, safe migration,
-secure deletion and production encrypted backups remain required before actual
-patient data is stored locally.
+A ClinicalSyncSession coordinator now provides startOnline/startOffline,
+registers the device and renews its lease on the online path, verifies the
+stored lease before opening the encrypted database on both paths, connects the
+PowerSync connector, supports pause/resume, and clears the lease on logout.
+Its optional cache-clear path refuses to erase pending uploads or unresolved
+conflicts. The existing login/logout screens are not yet wired to this
+coordinator; the app must call it and lock/close the clinical workspace when
+the connector receives a device-revocation response (the connector clears the
+stored lease). Hardware-backed key protection where available, key rotation,
+safe migration, secure deletion and production encrypted backups remain
+required before actual patient data is stored locally.
 
 ## Release gates
 
@@ -136,7 +141,8 @@ patient data is stored locally.
 - [x] Add the Flutter synced schema, encrypted SQLite opening and local conflict table (synthetic tests only).
 - [x] Add OS secure-storage key generation and AES-256-GCM recovery-bundle foundation (synthetic tests only).
 - [x] Add patient-only transactional uploads, replay receipts and stale-version conflict preservation.
-- [ ] Connect the clinical database and connector to the Flutter app lifecycle.
+- [x] Add ClinicalSyncSession coordinator for online/offline start, lease gating, connector setup, pause/resume and logout cleanup.
+- [ ] Wire ClinicalSyncSession into the existing login/logout screens and lock the workspace on device revocation.
 - [ ] Extend API upload support to all other writable clinical domains.
 - [x] Add trusted-device registration, encrypted device-secret storage, 12-hour HMAC offline leases, one-time proof timestamps and owner revocation API.
 - [x] Add local lease verification and require an authorization callback before opening the encrypted clinical database.
