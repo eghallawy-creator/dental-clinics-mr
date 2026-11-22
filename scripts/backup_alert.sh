@@ -13,7 +13,16 @@ if [[ -n "${DENTAL_BACKUP_ALERT_NTFY_URL:-}" ]]; then
     printf '%s\n' 'Alert endpoint must use HTTPS.' >&2
     exit 2
   }
-  [[ "$DENTAL_BACKUP_ALERT_NTFY_URL" != *$'\n'* && "$DENTAL_BACKUP_ALERT_NTFY_URL" != *'"'* ]] || {
+  [[ "$DENTAL_BACKUP_ALERT_NTFY_URL" != * || {
+    printf '%s\n' 'Alert endpoint contains invalid characters.' >&2
+    exit 2
+  }
+  command -v curl >/dev/null || { printf '%s\n' 'curl is required for HTTPS alerts.' >&2; exit 3; }
+  curl --fail --silent --show-error --max-time 10 \
+    --config <(printf 'url = "%s"\n' "$DENTAL_BACKUP_ALERT_NTFY_URL") \
+    --request POST --data-binary "$message" >/dev/null
+fi
+\n'* && "$DENTAL_BACKUP_ALERT_NTFY_URL" != *'"'* && "$DENTAL_BACKUP_ALERT_NTFY_URL" != *'\\\\'* ]] || {
     printf '%s\n' 'Alert endpoint contains invalid characters.' >&2
     exit 2
   }
