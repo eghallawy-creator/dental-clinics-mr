@@ -79,7 +79,6 @@ case "$command" in
   *) printf 'unexpected restic command: %s\n' "$*" >&2; exit 9 ;;
 esac
 MOCK
-MOCK
 chmod 0755 "$work/bin/restic"
 
 export PATH="$work/bin:$PATH"
