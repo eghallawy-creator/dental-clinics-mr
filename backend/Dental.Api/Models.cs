@@ -343,7 +343,7 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<SyncDevice>().IsMultiTenant();
         b.Entity<SyncDevice>().HasKey(x=>x.Id);
         b.Entity<SyncDevice>().Property(x=>x.DeviceName).HasMaxLength(80).IsRequired();
-        b.Entity<SyncDevice>().HasIndex(x=>new{x.TenantId,x.StaffId,x.RevokedAt});
+        b.Entity<SyncDevice>().HasIndex(x=>new{x.TenantId,x.StaffId,x.RevokedAt}).HasDatabaseName("IX_SyncDevices_ClinicId_StaffId_RevokedAt");
 
         // Keep the established PostgreSQL column name (ClinicId) while Finbuckle
         // enforces its TenantId property and request-scoped global query filter.
