@@ -15,10 +15,15 @@ class ClinicalOfflineDatabase {
   ClinicalOfflineDatabase({
     required this.path,
     required this.keyVault,
+    required this.authorizeOpen,
   });
 
   final String path;
   final ClinicalDeviceKeyVault keyVault;
+
+  /// Must validate the signed, device-bound offline lease before any local
+  /// clinical row is opened. Unit tests inject a synthetic-only no-op callback.
+  final Future<void> Function() authorizeOpen;
 
   ps.PowerSyncDatabase? _database;
   ClinicalDeviceKeys? _deviceKeys;
@@ -173,6 +178,7 @@ class ClinicalOfflineDatabase {
       throw StateError('Clinical database is already open.');
     }
 
+    await authorizeOpen();
     final file = File(path);
     await file.parent.create(recursive: true);
     final exists = await file.exists();
