@@ -416,6 +416,7 @@ app.MapMedicalAlerts();
 app.MapPlatformAdminRoutes();
 app.MapFhirPreview();
 app.MapPowerSyncTokenEndpoints();
+app.MapPowerSyncSyncUpload();
 app.Run();
 public sealed record Login(string Email,string Password);
 public sealed record CreatePatient(Guid OperationId,string Name,string? Phone);
