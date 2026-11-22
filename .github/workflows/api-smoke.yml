@@ -63,6 +63,7 @@ jobs:
       MedicalFileScanner__Host: 127.0.0.1
       MedicalFileScanner__Port: 3310
       MedicalFileScanner__ConnectTimeoutSeconds: 5
+      MedicalFileScanner__ScanTimeoutSeconds: 180
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -94,7 +95,14 @@ jobs:
             -f infra/migrations/20261122_medical_files_rls.sql
       - name: Start ClamAV for synthetic medical-file tests
         run: |
-          docker run -d --name dental-clamav -p 127.0.0.1:3310:3310 clamav/clamav:1.4.3
+          docker run -d --name dental-clamav -p 127.0.0.1:3310:3310 \
+            -e CLAMD_CONF_StreamMaxLength=80M \
+            -e CLAMD_CONF_MaxFileSize=80M \
+            -e CLAMD_CONF_MaxScanSize=128M \
+            -e CLAMD_CONF_ReadTimeout=180 \
+            -e CLAMD_CONF_MaxThreads=2 \
+            -e CLAMD_CONF_MaxQueue=4 \
+            clamav/clamav:1.4.3
           for i in $(seq 1 90); do
             if timeout 2 bash -c '</dev/tcp/127.0.0.1/3310' 2>/dev/null; then exit 0; fi
             sleep 5
@@ -165,4 +173,4 @@ jobs:
           docker logs dental-clamav || true
       - name: Stop SeaweedFS
         if: always()
-        run: docker rm -f dental-seaweedfs || true
+        run: docker rm -f dental-seaweedfs dental-clamav || true
