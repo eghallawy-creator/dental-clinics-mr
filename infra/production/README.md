@@ -34,6 +34,7 @@ The sandbox has no HTTPS and no trusted-proxy gate and therefore is **not** a de
 ## Additional phase-8 operator and approval artifacts
 
 - **UBUNTU_24_04_HOST_RUNBOOK.md**: Ubuntu host, SSH, Docker, firewall, storage, key and update hardening. Preparation guidance only; no host has been configured.
+- **host_preflight.py**: read-only host audit for Ubuntu LTS, Docker/Compose, UFW, NTP, memory/disk, encryption evidence, SSH exposure, listening sockets and Docker-published ports. It does not install, deploy or approve production; Docker forwarding and upstream firewall policy still require an external scan.
 - **RELEASE_AND_ROLLBACK_RUNBOOK.md**: controlled release, migration, rollback and recovery sequence.
 - **docs/PILOT_UAT_TEST_PLAN.md**: detailed synthetic two-clinic acceptance matrix.
 - **docs/PRIVACY_IMPACT_ASSESSMENT_TEMPLATE.md**: Mauritanian health-data and cross-border processing assessment for counsel/controller/APD review.
@@ -44,3 +45,11 @@ Run the static checks from the repository root:
     python3 -m unittest discover -s tests -p "test_production_reference.py" -v
 
 These artifacts do not replace the existing synthetic sandbox, evidence validator, operational playbook or UAT matrix. They do not change the NO-GO decision.
+
+Run and test the read-only host preflight from the repository root:
+
+    python3 infra/production/host_preflight.py --json
+    python3 -m py_compile infra/production/host_preflight.py
+    python3 -m unittest discover -s infra/production -p "test_host_preflight.py" -v
+
+A host result is not a production go-live decision; all application, privacy, KMS, restore, provider and clinic gates remain mandatory.
