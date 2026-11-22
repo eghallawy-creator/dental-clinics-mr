@@ -79,6 +79,16 @@ if [[ "$stanza_ready" != "1" ]]; then
   exit 1
 fi
 "${compose[@]}" exec -T -u postgres postgres pgbackrest --stanza=dental check
+"${compose[@]}" exec -T -u postgres postgres pgbackrest --repo=2 --stanza=dental check
+
+# Verify that the remote repository rejects invalid S3 credentials.
+if "${compose[@]}" exec -T \
+  -e PGBACKREST_REPO2_S3_KEY=invalid-synthetic-access-key \
+  -e PGBACKREST_REPO2_S3_KEY_SECRET=invalid-synthetic-secret-key \
+  -u postgres postgres pgbackrest --repo=2 --stanza=dental check >/dev/null 2>&1; then
+  printf '%s\n' 'FAIL: SeaweedFS accepted invalid pgBackRest S3 credentials.' >&2
+  exit 1
+fi
 
 "${compose[@]}" exec -T postgres psql -U dental_dev -d dental_demo -v ON_ERROR_STOP=1 \
   -c "CREATE TABLE backup_drill_marker (marker text PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT clock_timestamp())"
@@ -240,6 +250,7 @@ report = {
     "restore_target": "separate-disposable-postgresql-volume",
     "restore_source": "repo2-only; local repository volume not mounted",
     "restore_rto_seconds": int(restore_rto_seconds),
+    "invalid_s3_credentials_rejected": True,
     "marker_assertions": {
         "before-full-backup": True,
         "after-full-backup": True,
