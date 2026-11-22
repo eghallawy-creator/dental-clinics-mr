@@ -130,7 +130,17 @@ WHERE r.rolname NOT IN ('dental_migrator', 'dental_auth_definer')
   AND NOT r.rolsuper
   AND (
       has_table_privilege(r.rolname, 'public."DentalRlsSecrets"', 'SELECT')
+      OR has_table_privilege(r.rolname, 'public."DentalRlsSecrets"', 'INSERT')
+      OR has_table_privilege(r.rolname, 'public."DentalRlsSecrets"', 'UPDATE')
+      OR has_table_privilege(r.rolname, 'public."DentalRlsSecrets"', 'DELETE')
+      OR has_table_privilege(r.rolname, 'public."DentalRlsSecrets"', 'TRUNCATE')
+      OR has_table_privilege(r.rolname, 'public."DentalRlsSecrets"', 'REFERENCES')
+      OR has_table_privilege(r.rolname, 'public."DentalRlsSecrets"', 'TRIGGER')
+      OR has_table_privilege(r.rolname, 'public."DentalRlsSecrets"', 'MAINTAIN')
       OR has_any_column_privilege(r.rolname, 'public."DentalRlsSecrets"', 'SELECT')
+      OR has_any_column_privilege(r.rolname, 'public."DentalRlsSecrets"', 'INSERT')
+      OR has_any_column_privilege(r.rolname, 'public."DentalRlsSecrets"', 'UPDATE')
+      OR has_any_column_privilege(r.rolname, 'public."DentalRlsSecrets"', 'REFERENCES')
   )
 """)
 assert secret_access == "0", secret_access
