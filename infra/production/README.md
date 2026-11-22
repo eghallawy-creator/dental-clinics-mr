@@ -29,3 +29,18 @@ curl --fail http://127.0.0.1:18080/health
 ```
 
 The sandbox has no HTTPS and no trusted-proxy gate and therefore is **not** a deployment candidate. No GitHub Action, Compose stack, Prometheus alert, KMS, external backup or production domain is claimed as running. Document and secure external resources separately before proceeding.
+
+
+## Additional phase-8 operator and approval artifacts
+
+- **UBUNTU_24_04_HOST_RUNBOOK.md**: Ubuntu host, SSH, Docker, firewall, storage, key and update hardening. Preparation guidance only; no host has been configured.
+- **RELEASE_AND_ROLLBACK_RUNBOOK.md**: controlled release, migration, rollback and recovery sequence.
+- **docs/PILOT_UAT_TEST_PLAN.md**: detailed synthetic two-clinic acceptance matrix.
+- **docs/PRIVACY_IMPACT_ASSESSMENT_TEMPLATE.md**: Mauritanian health-data and cross-border processing assessment for counsel/controller/APD review.
+- **tests/test_production_reference.py** and **.github/workflows/production-reference.yml**: static checks for the reference boundary only; they do not test live infrastructure or clinical functionality.
+
+Run the static checks from the repository root:
+
+    python3 -m unittest discover -s tests -p "test_production_reference.py" -v
+
+These artifacts do not replace the existing synthetic sandbox, evidence validator, operational playbook or UAT matrix. They do not change the NO-GO decision.
