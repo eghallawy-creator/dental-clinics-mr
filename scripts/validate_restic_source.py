@@ -116,6 +116,11 @@ def validate_medical_export(root: Path, expected_bucket: str | None) -> None:
         fail("Medical export must include database_verification metadata.")
     if not isinstance(verification.get("snapshot_id"), str) or not verification["snapshot_id"].strip():
         fail("database_verification.snapshot_id is required.")
+    database_snapshot_at = parse_utc(
+        verification.get("snapshot_time_utc"), "database_verification.snapshot_time_utc"
+    )
+    if database_snapshot_at > export_start:
+        fail("Database metadata snapshot must not be newer than the medical object export start.")
     verified_at = parse_utc(verification.get("verified_at_utc"), "database_verification.verified_at_utc")
     if verified_at < export_start or verified_at > export_end:
         fail("Database verification timestamp must fall within the export window.")
