@@ -201,13 +201,16 @@ class MedicalTusClient {
               );
 
               if (response.statusCode == 204) {
-                final reported = int.tryParse(response.headers['upload-offset'] ?? '') ??
-                    expectedOffset;
-                if (reported < chunkStart) {
-                  throw StateError('الخادم أعاد موضع رفع أقدم من الجزء الحالي.');
+                // tus 1.0 requires the server to return the authoritative offset.
+                // Never infer success from a missing/malformed header: doing so could
+                // silently skip bytes and persist a truncated or corrupted medical file.
+                final rawReported = response.headers['upload-offset'];
+                final reported = rawReported == null ? null : int.tryParse(rawReported);
+                if (reported == null || reported != expectedOffset) {
+                  throw StateError('الخادم لم يُرجع موضع الجزء الصحيح؛ أعد استعلام حالة الرفع قبل المتابعة.');
                 }
                 offset = reported;
-                chunkComplete = reported > chunkStart;
+                chunkComplete = true;
               } else if (response.statusCode == 409 || response.statusCode >= 500) {
                 offset = await _recoverOffset(client, uploadUri, token, size);
                 if (offset < chunkStart) {
