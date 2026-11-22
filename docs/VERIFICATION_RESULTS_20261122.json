@@ -1,0 +1,109 @@
+{
+  "unit": {
+    "passed": 123,
+    "skipped": 0,
+    "evidence": "artifacts/unit/unit.trx",
+    "records_verified": true
+  },
+  "ef_postgresql": {
+    "passed": 1,
+    "skipped": 0,
+    "mode": "native PostgreSQL 17.12, temporary isolated database",
+    "evidence": "artifacts/postgres/postgres.trx",
+    "records_verified": true,
+    "docker_path_executed": false
+  },
+  "api": {
+    "pass_markers": 209,
+    "evidence": "artifacts/api-smoke/smoke_api.txt"
+  },
+  "business": {
+    "pass_markers": 60,
+    "evidence": "artifacts/api-smoke/smoke_business.txt"
+  },
+  "sync_upload": {
+    "pass_markers": 5,
+    "evidence": "artifacts/api-smoke/smoke_sync.txt",
+    "remote_replication_executed": false
+  },
+  "production_transport": {
+    "scenarios_passed": 2,
+    "evidence": "artifacts/transport/"
+  },
+  "pgrls": {
+    "version": "0.57.1",
+    "lint_errors": 0,
+    "lint_warnings": 19,
+    "scope": "supplemental static analysis, no complete security proof",
+    "evidence": "artifacts/pgrls/",
+    "anonymous-read": {
+      "tables": 23,
+      "isolated": 18,
+      "leak": 0,
+      "unverified": 5
+    },
+    "cross-tenant": {
+      "tables": 23,
+      "isolated": 0,
+      "leak": 0,
+      "unverified": 23
+    },
+    "write-isolation": {
+      "tables": 23,
+      "isolated": 0,
+      "leak": 0,
+      "unverified": 23
+    },
+    "role-escalation": {
+      "tables": 0,
+      "agree": 0,
+      "mismatch": 0,
+      "leak_confirmed": 0,
+      "skipped": 0,
+      "abstained": 0
+    },
+    "view-reachability": {
+      "tables": 0,
+      "isolated": 0,
+      "leak": 0,
+      "unverified": 0
+    }
+  },
+  "hosted_actions": {
+    "executed": false,
+    "blocker": "GitHub account payments/spending limit",
+    "evidence": "https://github.com/eghallawy-creator/dental-clinics-mr/actions/runs/45029651585/job/137230196484"
+  },
+  "direct_rls": {
+    "pass_markers": 24,
+    "protected_tables": 23,
+    "policies": 46,
+    "status": "passed",
+    "evidence": "artifacts/direct-rls.txt"
+  },
+  "date": "2026-11-22",
+  "data_classification": "generated synthetic fixtures only",
+  "flutter": {
+    "version": "3.50.1",
+    "dart": "3.14.0",
+    "analyze": "no issues",
+    "passed": 51,
+    "physical_devices_executed": false,
+    "evidence": "artifacts/flutter/"
+  },
+  "migrations": {
+    "status": "passed",
+    "engine": "PostgreSQL 17.12",
+    "checks": [
+      "baseline",
+      "atomic missing-key rejection",
+      "23 FORCE-RLS tables and 46 policies",
+      "runtime and migrator context grants",
+      "fail-closed security downgrade preserving synthetic fixture",
+      "full schema rollback to zero",
+      "fresh reapply"
+    ],
+    "evidence": "artifacts/migrations/lifecycle.log"
+  },
+  "storage_backup_evidence": "docs/STORAGE_BACKUP_VERIFICATION.json"
+}
