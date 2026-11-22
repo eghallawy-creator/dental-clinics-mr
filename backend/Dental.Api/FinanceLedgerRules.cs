@@ -28,7 +28,7 @@ public static class FinanceLedgerRules
 
     public static bool ValidAccount(CreateLedgerAccount input) =>
         !string.IsNullOrWhiteSpace(input.Code) && input.Code.Trim().Length <= 24 &&
-        input.Code.Trim().All(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.') &&
+        input.Code.Trim().All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.') &&
         !string.IsNullOrWhiteSpace(input.Name) && input.Name.Trim().Length <= 160 &&
         input.AccountClass is >= 0 and <= 9 &&
         input.NormalBalance is "debit" or "credit" &&
