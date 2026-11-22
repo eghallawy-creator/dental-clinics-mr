@@ -145,7 +145,7 @@ class _OfflineDemoPageState extends State<OfflineDemoPage> {
     textDirection: TextDirection.rtl,
     child: Scaffold(
       appBar: AppBar(title: const Text('مختبر التخزين دون إنترنت')),
-      body: ListView(padding: const EdgeInsets.all(20), children: [
+      body: Semantics(container: true, explicitChildNodes: true, child: ListView(padding: const EdgeInsets.all(20), children: [
         const Card(child: Padding(padding: EdgeInsets.all(16), child: Text(
           '⚠️ تجربة SQLite باستخدام Drift، دون تشفير. '
           'يولد التطبيق سجلات FAKE تلقائيًا. لا يحتوي على بيانات مرضى ولا يتزامن مع الخادم.',
@@ -199,7 +199,7 @@ class _OfflineDemoPageState extends State<OfflineDemoPage> {
           label: const Text('حذف مفتاح الاختبار'),
         ),
         Text(secureKeyStatus),
-      ]),
+      ])),
     ),
   );
 }
