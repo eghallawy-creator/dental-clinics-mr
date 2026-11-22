@@ -1,0 +1,39 @@
+name: Production reference safety
+on:
+  pull_request:
+    paths:
+      - "infra/production/**"
+      - "docs/PRODUCTION_LAUNCH_GATES.md"
+      - "docs/PILOT_UAT_TEST_PLAN.md"
+      - "docs/PRIVACY_IMPACT_ASSESSMENT_TEMPLATE.md"
+      - "tests/test_production_reference.py"
+      - ".github/workflows/production-reference.yml"
+  push:
+    branches: [main]
+    paths:
+      - "infra/production/**"
+      - "docs/PRODUCTION_LAUNCH_GATES.md"
+      - "docs/PILOT_UAT_TEST_PLAN.md"
+      - "docs/PRIVACY_IMPACT_ASSESSMENT_TEMPLATE.md"
+      - "tests/test_production_reference.py"
+      - ".github/workflows/production-reference.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-reference-safety
+  cancel-in-progress: true
+
+jobs:
+  reference-safety:
+    name: Static production-reference safety checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Record Python version
+        run: python3 --version
+      - name: Run static reference safety tests
+        run: python3 -m unittest discover -s tests -p "test_production_reference.py" -v
