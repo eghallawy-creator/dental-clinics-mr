@@ -8,7 +8,7 @@ fail() { printf 'ERROR: %s\n' "$1" >&2; exit 1; }
 command -v python3 >/dev/null || fail "Python 3 is required."
 
 python3 - "$RESTIC_REPOSITORY" <<'PY'
-import re, sys
+import ipaddress, re, sys
 from urllib.parse import urlsplit
 repository = sys.argv[1]
 if not repository.startswith("s3:"):
@@ -16,8 +16,14 @@ if not repository.startswith("s3:"):
 parsed = urlsplit(repository[3:])
 if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
     raise SystemExit("Restic S3 repository must be HTTPS without embedded credentials, query or fragment.")
-if parsed.hostname.lower() in {"localhost", "127.0.0.1", "::1", "0.0.0.0"}:
+if parsed.hostname.lower() == "localhost":
     raise SystemExit("Off-site Restic verification cannot use a loopback endpoint.")
+try:
+    address = ipaddress.ip_address(parsed.hostname)
+    if address.is_loopback or address.is_unspecified:
+        raise SystemExit("Off-site Restic verification cannot use a loopback endpoint.")
+except ValueError:
+    pass
 try:
     _ = parsed.port
 except ValueError as exc:
@@ -38,7 +44,15 @@ password_mode="$(stat -c '%a' "$RESTIC_PASSWORD_FILE")"
 # The systemd production environment supplies a dedicated S3 identity; ignore endpoint/profile overrides.
 unset AWS_PROFILE AWS_DEFAULT_PROFILE AWS_SHARED_CREDENTIALS_FILE AWS_CONFIG_FILE \
   AWS_ENDPOINT_URL AWS_ENDPOINT_URL_S3 AWS_WEB_IDENTITY_TOKEN_FILE AWS_ROLE_ARN \
-  AWS_CONTAINER_CREDENTIALS_RELATIVE_URI AWS_CONTAINER_CREDENTIALS_FULL_URI AWS_SESSION_TOKEN || true
+  AWS_CONTAINER_CREDENTIALS_RELATIVE_URI AWS_CONTAINER_CREDENTIALS_FULL_URI || true
+RESTIC_CACHE_DIR="${RESTIC_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/restic}"
+[[ "$RESTIC_CACHE_DIR" == /* && ! -L "$RESTIC_CACHE_DIR" ]] ||
+  fail "RESTIC_CACHE_DIR must be an absolute non-symlink path."
+mkdir -p "$RESTIC_CACHE_DIR"
+[[ -d "$RESTIC_CACHE_DIR" && ! -L "$RESTIC_CACHE_DIR" ]] ||
+  fail "RESTIC_CACHE_DIR must resolve to a real directory."
+chmod 700 "$RESTIC_CACHE_DIR"
+export RESTIC_REPOSITORY RESTIC_PASSWORD_FILE RESTIC_CACHE_DIR
 
 restic --repo "$RESTIC_REPOSITORY" --password-file "$RESTIC_PASSWORD_FILE" check --read-data
 printf '%s\n' 'PASS: full Restic repository data verification completed.'
