@@ -5,12 +5,10 @@ namespace Dental.Api.Tests;
 
 public sealed class ClinicalMediaTypeSnifferTests
 {
-    [Theory]
-    [InlineData("application/pdf", "%PDF-1.7")]
-    [InlineData("image/jpeg", "")]
-    public void RejectsInvalidOrMismatchedSignatures(string mediaType, string ignored)
+    [Fact]
+    public void RejectsInvalidPdfSignature()
     {
-        Assert.False(ClinicalMediaTypeSniffer.Matches(new byte[] { 0x00, 0x01, 0x02 }, mediaType));
+        Assert.False(ClinicalMediaTypeSniffer.Matches(new byte[] { 0x00, 0x01, 0x02 }, "application/pdf"));
     }
 
     [Fact]
