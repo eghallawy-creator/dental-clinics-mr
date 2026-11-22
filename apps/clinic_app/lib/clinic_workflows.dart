@@ -264,6 +264,185 @@ class ClinicWorkflowDialogs {
     }
   }
 
+  static Future<bool> treatmentInvoice(
+    BuildContext context, DentalApi api,
+    List<Map<String, dynamic>> patientOptions) async {
+    if (patientOptions.isEmpty) return false;
+
+    String patient = patientOptions.first['id'].toString();
+    List<Map<String, dynamic>> billable = [];
+    final selectedIds = <String>{};
+    final operation = newOperationId();
+    bool loadingItems = true;
+    bool sending = false;
+    String? error;
+
+    try {
+      billable = await api.list(
+        '/api/v1/billing/patients/' + patient + '/billable-treatment-items',
+      );
+      loadingItems = false;
+    } catch (_) {
+      loadingItems = false;
+      error = 'تعذر تحميل العلاجات المكتملة. تحقق من صلاحية الفوترة.';
+    }
+
+    try {
+      final saved = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, redraw) {
+            final total = billable
+                .where((item) => selectedIds.contains(item['id'].toString()))
+                .fold<double>(0, (sum, item) =>
+                    sum + ((item['feeMru'] as num?)?.toDouble() ?? 0));
+            return AlertDialog(
+              title: const Text('فاتورة من خطة العلاج'),
+              content: SizedBox(
+                width: 460,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DropdownButtonFormField<String>(
+                      initialValue: patient,
+                      decoration: const InputDecoration(labelText: 'المريض'),
+                      items: [
+                        for (final row in patientOptions)
+                          DropdownMenuItem<String>(
+                            value: row['id'].toString(),
+                            child: Text(row['name'].toString(),
+                                overflow: TextOverflow.ellipsis),
+                          ),
+                      ],
+                      onChanged: sending ? null : (value) async {
+                        final next = value ?? patient;
+                        redraw(() {
+                          patient = next;
+                          loadingItems = true;
+                          billable = [];
+                          selectedIds.clear();
+                          error = null;
+                        });
+                        try {
+                          final result = await api.list(
+                            '/api/v1/billing/patients/' + patient +
+                                '/billable-treatment-items',
+                          );
+                          if (dialogContext.mounted) {
+                            redraw(() {
+                              billable = result;
+                              loadingItems = false;
+                            });
+                          }
+                        } catch (_) {
+                          if (dialogContext.mounted) {
+                            redraw(() {
+                              loadingItems = false;
+                              error = 'تعذر تحميل بنود خطة العلاج لهذا المريض.';
+                            });
+                          }
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    if (loadingItems)
+                      const Padding(
+                        padding: EdgeInsets.all(20),
+                        child: CircularProgressIndicator(),
+                      )
+                    else if (billable.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Text('لا توجد علاجات مكتملة وغير مفوترة لهذا المريض.'),
+                      )
+                    else
+                      SizedBox(
+                        height: 250,
+                        child: ListView(
+                          shrinkWrap: true,
+                          children: [
+                            for (final item in billable)
+                              CheckboxListTile(
+                                dense: true,
+                                value: selectedIds.contains(item['id'].toString()),
+                                onChanged: sending ? null : (checked) =>
+                                    redraw(() {
+                                      final id = item['id'].toString();
+                                      if (checked == true) {
+                                        selectedIds.add(id);
+                                      } else {
+                                        selectedIds.remove(id);
+                                      }
+                                    }),
+                                title: Text(item['procedureName'].toString()),
+                                subtitle: Text(
+                                  'السن: ' + (item['toothFdi']?.toString() ?? '—') +
+                                  ' · ' + item['feeMru'].toString() + ' MRU',
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    const Divider(),
+                    Row(
+                      children: [
+                        const Expanded(child: Text('الإجمالي')),
+                        Text(total.toStringAsFixed(2) + ' MRU',
+                            style: const TextStyle(fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                    if (error != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(error!, style: const TextStyle(color: Colors.red)),
+                      ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: sending ? null : () => Navigator.pop(dialogContext, false),
+                  child: const Text('إلغاء'),
+                ),
+                FilledButton(
+                  onPressed: sending || loadingItems || selectedIds.isEmpty || total <= 0
+                      ? null
+                      : () async {
+                          redraw(() { sending = true; error = null; });
+                          try {
+                            await api.call(
+                              'POST',
+                              '/api/v1/billing/patients/' + patient + '/treatment-invoices',
+                              {
+                                'operationId': operation,
+                                'treatmentPlanItemIds': selectedIds.toList()..sort(),
+                              },
+                            );
+                            if (dialogContext.mounted) {
+                              Navigator.pop(dialogContext, true);
+                            }
+                          } catch (_) {
+                            if (dialogContext.mounted) {
+                              redraw(() {
+                                sending = false;
+                                error = 'تعذر إصدار الفاتورة. حدّث القائمة ثم أعد المحاولة.';
+                              });
+                            }
+                          }
+                        },
+                  child: Text(sending ? 'جارٍ الإصدار' : 'إصدار الفاتورة'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+      return saved ?? false;
+    } finally {
+      // No text controllers or patient data are persisted by this dialog.
+    }
+  }
+
   static Future<bool> payment(
     BuildContext context, DentalApi api,
     Map<String, dynamic> invoice) async {
