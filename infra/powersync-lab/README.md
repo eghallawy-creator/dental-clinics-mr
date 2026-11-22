@@ -43,9 +43,9 @@ secret must never be embedded in an app.
    set -a
    . infra/powersync-lab/.env
    set +a
-   export POWERSYNC_CONFIG_B64="$(base64 < infra/powersync-lab/powersync.yaml | tr -d '\\n')"
-   docker compose --env-file infra/powersync-lab/.env \\
-     -f infra/powersync-lab/compose.yaml \\
+   export POWERSYNC_CONFIG_B64="$(base64 -w0 infra/powersync-lab/powersync.yaml)"
+   docker compose --env-file infra/powersync-lab/.env \
+     -f infra/powersync-lab/compose.yaml \
      --profile powersync-lab up -d
    ```
 
@@ -63,8 +63,8 @@ secret must never be embedded in an app.
 5. Stop the containers with:
 
    ```sh
-   docker compose --env-file infra/powersync-lab/.env \\
-     -f infra/powersync-lab/compose.yaml \\
+   docker compose --env-file infra/powersync-lab/.env \
+     -f infra/powersync-lab/compose.yaml \
      --profile powersync-lab down
    ```
 
