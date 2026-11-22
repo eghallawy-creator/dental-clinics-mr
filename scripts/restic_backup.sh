@@ -18,6 +18,7 @@ case "$RESTIC_REPOSITORY" in
   *) fail "Scheduled Restic backups require an off-site s3:https:// repository." ;;
 esac
 python3 - "$RESTIC_REPOSITORY" <<'PY'
+import ipaddress
 import re
 import sys
 from urllib.parse import urlsplit
@@ -27,8 +28,14 @@ parsed = urlsplit(repository[3:])
 if (parsed.scheme != "https" or not parsed.hostname or parsed.username or
         parsed.password or parsed.query or parsed.fragment):
     raise SystemExit("RESTIC_REPOSITORY must be HTTPS S3 without embedded credentials, query or fragment.")
-if parsed.hostname.lower() in {"localhost", "127.0.0.1", "::1", "0.0.0.0"}:
+if parsed.hostname.lower() == "localhost":
     raise SystemExit("Scheduled off-site backups cannot target a loopback endpoint.")
+try:
+    address = ipaddress.ip_address(parsed.hostname)
+    if address.is_loopback or address.is_unspecified:
+        raise SystemExit("Scheduled off-site backups cannot target a loopback endpoint.")
+except ValueError:
+    pass
 try:
     if parsed.port is not None and not 1 <= parsed.port <= 65535:
         raise SystemExit("RESTIC_REPOSITORY contains an invalid port.")
