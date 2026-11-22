@@ -59,7 +59,7 @@ bao status >/dev/null 2>&1 || fail "OpenBao status failed or the cluster is seal
 
 # Obtain a short-lived token from a dedicated read-only AppRole; never persist the token.
 BAO_AUTH_MOUNT="${BAO_AUTH_MOUNT:-approle}"
-[[ "$BAO_AUTH_MOUNT" =~ ^[A-Za-z0-9._/-]{1,64}$ && "$BAO_AUTH_MOUNT" != /* && "$BAO_AUTH_MOUNT" != */ ]] ||
+[[ "$BAO_AUTH_MOUNT" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$ ]] ||
   fail "BAO_AUTH_MOUNT must be a valid relative auth mount path."
 login_payload="$(python3 - <<'PY'
 import json
