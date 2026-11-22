@@ -26,4 +26,14 @@
 - [ ] Production migrations, security audit, backup/restore, monitoring.
 - [ ] Pilot with a few clinics, then gradual onboarding toward 200 clinics.
 
+## Distributed object storage — new review work
+- [x] Add isolated SeaweedFS lab topology (master, three volume processes, filer, S3 gateway) with persistent volumes and loopback-only host exposure.
+- [x] Document byte-preserving object lifecycle, clinic-scoped metadata model, checksum verification and production security gates.
+- [ ] Pin and validate a SeaweedFS release; run Compose config and synthetic S3 put/get/checksum integration tests.
+- [ ] Implement .NET S3-compatible storage adapter and clinic-authorized upload/download API.
+- [ ] Add PostgreSQL metadata migrations, tenant isolation/RLS tests, and idempotent upload state transitions.
+- [ ] Add TUS resumable upload, quarantine, ClamAV scanning and KMS envelope encryption.
+- [ ] Deploy across independent hosts/failure domains; test replication, node loss, backup and full restore.
+- [ ] Benchmark real mixed files (JPEG, PNG, DICOM, PDF, video) and prove byte-for-byte recovery at increasing object counts, with a 100-million-object target.
+
 No public launch or real patient data until all clinical, security and legal requirements are met. No merge to main without explicit approval.
