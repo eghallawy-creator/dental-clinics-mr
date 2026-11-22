@@ -128,3 +128,19 @@ List unresolved risks and why processing cannot proceed until they are resolved.
 **Decision:** [ ] NO-GO  [ ] GO for the explicitly scoped pilot only
 
 Approval does not extend to another clinic, another country, a new subprocessor or a new processing purpose without reassessment.
+
+
+## Verified APD cloud and cross-border requirements (official APD texts checked 2026-11-22)
+
+The APD's currently published amended deliberations make an important distinction:
+
+1. **Deliberation 005/2025 (amended; APD page dated 30 April 2026):** public and private controllers using cloud services abroad to process personal data must request prior APD authorization under the applicable prior-formality regime. If the hosting country is not on the country list in Deliberation 004/2025, the cloud request must also include the relevant request for authorization to transfer data abroad.
+2. **Deliberation 004/2025 (amended; APD page dated 30 April 2026):** a transfer to a country outside the published adequate-protection list requires prior APD authorization. The list can be updated; verify the destination country against the current official version at the time of procurement.
+3. **Foreign-cloud contract clauses:** the APD's amended 005/2025 requires contract terms covering compliance with Law 2017-020, a specific cross-border transfer clause, return of data at contract end, and permanent deletion by the provider after data has been returned.
+
+Therefore, an adequate-country listing does **not** by itself remove the separate prior APD authorization requirement for using foreign cloud services. Assess backups, replicas, object storage, KMS, telemetry and remote support—not only the primary database region. Obtain counsel/APD confirmation for the exact controller, service and data flows before signing or enabling a foreign cloud.
+
+Official APD publications:
+- Amended 005/2025: https://www.apd.mr/%D8%A7%D9%84%D9%85%D8%AF%D8%A7%D9%88%D9%84%D8%A9-%D8%B1%D9%82%D9%85-005-2025-%D8%AA%D8%AA%D8%B9%D9%84%D9%91%D9%82-%D8%A8%D8%A7%D9%84%D8%B4%D8%B1%D9%88%D8%B7-%D8%A7%D9%84%D8%AF%D9%86%D9%8A%D8%A7-%D8%A7/
+- Amended 004/2025: https://www.apd.mr/%D8%A7%D9%84%D9%85%D8%AF%D8%A7%D9%88%D9%84%D8%A9-%D8%B1%D9%82%D9%85-004-2025-%D8%AA%D8%AD%D8%AF%D8%AF-%D8%B4%D8%B1%D9%88%D8%B7-%D9%88%D9%82%D9%88%D8%A7%D8%B9%D8%AF-%D8%A5%D8%AC%D8%B1%D8%A7%D8%A1%D8%A7/
+- APD decisions index: https://www.apd.mr/%D8%A7%D9%84%D9%82%D8%B1%D8%A7%D8%B1%D8%A7%D8%AA/
