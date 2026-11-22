@@ -53,10 +53,31 @@ me_a = call("GET", "/api/v1/me", a)[1]
 me_b = call("GET", "/api/v1/me", b)[1]
 assert me_a["clinicId"] != me_b["clinicId"]
 
-# PowerSync receives a separate five-minute, read-only token. Verify the
-# signature and the JSON parameters used by auth.parameter() in Sync Streams.
-sync_status, sync_result = call("POST", "/api/v1/sync/token", a)
-expect(200, sync_status, "clinic staff receives PowerSync sync token")
+# Enroll one synthetic device in each clinic before requesting device-bound
+# PowerSync credentials. These are separate from the offline-lease test devices.
+sync_device_id_a = str(uuid.uuid4())
+sync_device_secret_a = "YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODk"
+sync_device_id_b = str(uuid.uuid4())
+sync_device_secret_b = "ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA"
+for token, device_id, device_secret in (
+    (a, sync_device_id_a, sync_device_secret_a),
+    (b, sync_device_id_b, sync_device_secret_b),
+):
+    code, _ = call("POST", "/api/v1/devices/register", token, {
+        "deviceId": device_id,
+        "deviceName": "Synthetic PowerSync Token Device",
+        "deviceSecret": device_secret,
+    })
+    expect(201, code, "enroll synthetic device before issuing PowerSync token")
+
+# PowerSync receives a separate five-minute, read-only token bound to an
+# active enrolled device. Verify signature and signed Sync Streams parameters.
+expect(400, call("POST", "/api/v1/sync/token", a, {"deviceId": str(uuid.UUID(int=0))})[0],
+       "empty device identity cannot obtain a PowerSync token")
+expect(403, call("POST", "/api/v1/sync/token", a, {"deviceId": str(uuid.uuid4())})[0],
+       "unregistered device cannot obtain a PowerSync token")
+sync_status, sync_result = call("POST", "/api/v1/sync/token", a, {"deviceId": sync_device_id_a})
+expect(200, sync_status, "clinic staff receives device-bound PowerSync sync token")
 sync_token = sync_result["accessToken"]
 header_b64, payload_b64, signature_b64 = sync_token.split(".")
 signing_input = (header_b64 + "." + payload_b64).encode("ascii")
@@ -73,24 +94,28 @@ assert sync_claims["aud"] == "dental-powersync"
 assert sync_claims["sub"] == me_a["id"]
 assert sync_claims["clinic_id"] == me_a["clinicId"]
 assert sync_claims["scope"] == "clinic_sync:read"
+assert sync_claims["device_id"] == sync_device_id_a
 assert sync_claims["parameters"] == {
-    "clinic_id": me_a["clinicId"], "role": "owner"
+    "clinic_id": me_a["clinicId"], "role": "owner",
+    "device_id": sync_device_id_a
 }
 assert 0 < sync_claims["exp"] - sync_claims["iat"] <= 300
 assert sync_result["expiresInSeconds"] == 300
-code, sync_b_result = call("POST", "/api/v1/sync/token", b)
+code, sync_b_result = call("POST", "/api/v1/sync/token", b, {"deviceId": sync_device_id_b})
 expect(200, code, "second clinic receives its own PowerSync token")
 sync_b_payload = json.loads(base64.urlsafe_b64decode(
     sync_b_result["accessToken"].split(".")[1] +
     "=" * (-len(sync_b_result["accessToken"].split(".")[1]) % 4)
 ).decode("utf-8"))
 assert sync_b_payload["parameters"]["clinic_id"] == me_b["clinicId"]
+assert sync_b_payload["device_id"] == sync_device_id_b
+assert sync_b_payload["parameters"]["device_id"] == sync_device_id_b
 assert sync_b_payload["parameters"]["clinic_id"] != sync_claims["parameters"]["clinic_id"]
 print("PASS: PowerSync tokens are signed, short-lived and clinic-scoped")
 code, sync_audit = call("GET", "/api/v1/audit/events?limit=100", a)
 expect(200, code, "owner can review PowerSync token issuance audit")
 assert any(event["action"] == "sync.token.issued" and
-           event["subject"] == "sync_session" for event in sync_audit)
+           event["subject"] == "device" for event in sync_audit)
 assert all("accessToken" not in event and "token" not in event
            for event in sync_audit), "Sync audit must never contain bearer tokens"
 
@@ -749,7 +774,7 @@ expect(204, call("POST", "/api/v1/staff/" + reception_id + "/deactivate", a)[0],
        "owner deactivates reception")
 expect(401, call("GET", "/api/v1/patients", reception)[0],
        "deactivated JWT immediately rejected")
-expect(401, call("POST", "/api/v1/sync/token", reception)[0],
+expect(401, call("POST", "/api/v1/sync/token", reception, {"deviceId": sync_device_id_a})[0],
        "deactivated staff cannot refresh a PowerSync token")
 expect(409, call("POST", "/api/v1/staff/" + call("GET","/api/v1/me",a)[1]["id"] + "/deactivate", a)[0],
        "owner cannot deactivate self")
@@ -780,7 +805,7 @@ code, admin_login = call("POST", "/api/v1/platform/auth/login", data={
 })
 expect(200, code, "platform admin login")
 platform = admin_login["accessToken"]
-expect(403, call("POST", "/api/v1/sync/token", platform)[0],
+expect(403, call("POST", "/api/v1/sync/token", platform, {"deviceId": sync_device_id_a})[0],
        "platform admin cannot receive a clinic PowerSync token")
 code, platform_me = call("GET", "/api/v1/me", platform)
 expect(200, code, "platform admin session revalidation")
@@ -821,7 +846,7 @@ expect(200, code, "platform suspends clinic A")
 assert suspended["status"] == "suspended"
 expect(403, call("GET", "/api/v1/patients", a)[0],
        "suspension blocks an existing clinic JWT")
-expect(403, call("POST", "/api/v1/sync/token", a)[0],
+expect(403, call("POST", "/api/v1/sync/token", a, {"deviceId": device_id})[0],
        "suspended clinic cannot obtain a new PowerSync token")
 expect(403, call("POST", "/api/v1/auth/login", data={
     "email": "clinic-a@example.invalid",
