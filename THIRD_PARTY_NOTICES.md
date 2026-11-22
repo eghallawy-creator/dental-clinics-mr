@@ -129,3 +129,10 @@ Apexo, OpenEMR, and ERPNext were studied as references, but no substantial GPL-3
 - License: Apache-2.0 (upstream service license).
 - The container image is pinned to journeyapps/powersync-service:1.29.1; this remains a synthetic-only sandbox. No real clinical tables or device credentials are connected.
 - Uploaded source archive commit: b12e7776fd842c58cc774f3af97eb05ffbdb47c5.
+
+## Testcontainers.PostgreSql 4.17.0 (development/test dependency)
+- Source: https://github.com/testcontainers/testcontainers-dotnet
+- Package: https://www.nuget.org/packages/Testcontainers.PostgreSql/4.17.0
+- Role: disposable PostgreSQL 17 integration tests on CI; not included in production runtime.
+- License: MIT. The upstream source tree was reviewed, not copied or vendored.
+- Copyright (c) 2019–2026 Andre Hofmeister and other authors; license: https://github.com/testcontainers/testcontainers-dotnet/blob/develop/LICENSE
