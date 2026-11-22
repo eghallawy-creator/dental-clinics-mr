@@ -428,6 +428,7 @@ api.MapPost("/payments",async(CreatePayment input,ClaimsPrincipal user,DentalDb 
     return Results.Created("/api/v1/invoices",new{payment.Id,repeated=false});
 }).RequireAuthorization("billing").WithMetadata(new TenantTransactionMetadata(IsolationLevel.Serializable));
 
+api.MapMedicalFiles();
 api.MapStaffRoutes();
 api.MapSchedulingResources();
 api.MapLabCases();
