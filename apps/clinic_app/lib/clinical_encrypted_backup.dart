@@ -169,6 +169,10 @@ class ClinicalEncryptedBackup {
       input = null;
       await temporary.rename(backupPath);
     } catch (_) {
+      await output?.close();
+      output = null;
+      await input?.close();
+      input = null;
       if (await temporary.exists()) await temporary.delete();
       rethrow;
     } finally {
@@ -270,6 +274,10 @@ class ClinicalEncryptedBackup {
       input = null;
       await temporary.rename(databasePath);
     } catch (_) {
+      await output?.close();
+      output = null;
+      await input?.close();
+      input = null;
       if (await temporary.exists()) await temporary.delete();
       rethrow;
     } finally {
