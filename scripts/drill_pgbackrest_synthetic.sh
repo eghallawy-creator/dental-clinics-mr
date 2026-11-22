@@ -143,6 +143,13 @@ assert matches, f"no {expected} backup found in nested pgBackRest JSON metadata"
   fi
 done
 
+"${compose[@]}" exec -T -u postgres postgres pgbackrest --stanza=dental verify
+if "${compose[@]}" exec -T -e PGBACKREST_REPO1_CIPHER_PASS=invalid-synthetic-cipher-pass \
+  -u postgres postgres pgbackrest --stanza=dental verify >/dev/null 2>&1; then
+  printf '%s\n' 'FAIL: pgBackRest accepted an incorrect local repository cipher passphrase.' >&2
+  exit 1
+fi
+
 docker volume create "$restore_volume" >/dev/null
 docker run --rm --user root --entrypoint bash \
   --mount "type=volume,source=$restore_volume,target=/var/lib/postgresql/data" \
@@ -217,6 +224,7 @@ report = {
     "generated_at_utc": datetime.now(timezone.utc).isoformat(),
     "compose_project": project,
     "backup_types_verified": ["full", "diff", "incr"],
+    "wrong_cipher_passphrase_rejected": True,
     "wal_archived_before": int(archived_before),
     "wal_archived_after": int(archived_after),
     "pitr_target_utc": target_time,
