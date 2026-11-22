@@ -542,7 +542,7 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<DentalChair>().Property(x=>x.Name).HasMaxLength(80).IsRequired();
         b.Entity<Appointment>().HasKey(x=>x.Id);
         b.Entity<Appointment>().HasIndex(x=>new{x.TenantId,x.StartsAt});
-        b.Entity<Appointment>().HasIndex(x=>new{x.TenantId,x.Status,x.CheckedInAt});
+        b.Entity<Appointment>().HasIndex(x=>new{x.TenantId,x.Status,x.CheckedInAt}).HasDatabaseName("IX_Appointments_ClinicId_Status_CheckedInAt");
         b.Entity<Appointment>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
         b.Entity<Appointment>().HasIndex(x=>new{x.TenantId,x.PatientId,x.StartsAt,x.EndsAt});
         b.Entity<Appointment>().HasIndex(x=>new{x.TenantId,x.DentistId,x.StartsAt,x.EndsAt});
@@ -605,7 +605,7 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<TreatmentPlanItem>().HasKey(x=>x.Id);
         b.Entity<TreatmentPlanItem>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
         b.Entity<TreatmentPlanItem>().HasIndex(x=>new{x.TenantId,x.PatientId,x.CreatedAt});
-        b.Entity<TreatmentPlanItem>().HasIndex(x=>new{x.TenantId,x.InvoiceId});
+        b.Entity<TreatmentPlanItem>().HasIndex(x=>new{x.TenantId,x.InvoiceId}).HasDatabaseName("IX_TreatmentPlanItems_ClinicId_InvoiceId");
         b.Entity<TreatmentPlanItem>().Property(x=>x.ProcedureName).HasMaxLength(240);
         b.Entity<TreatmentPlanItem>().Property(x=>x.FeeMru).HasPrecision(18,2);
         b.Entity<TreatmentPlanItem>().Property(x=>x.Status).HasMaxLength(24);
