@@ -51,6 +51,15 @@ services:
     depends_on: [master, volume-1, volume-2, volume-3]
     restart: unless-stopped
 
+  clamav:
+    image: ${CLAMAV_IMAGE:?Set CLAMAV_IMAGE to a pinned ClamAV image}
+    profiles: ["storage-lab"]
+    # clamd is reachable only on the private storage network; no host port is published.
+    volumes:
+      - clamav_db:/var/lib/clamav
+    networks: [storage_internal]
+    restart: unless-stopped
+
   s3:
     image: ${SEAWEEDFS_IMAGE:?Set SEAWEEDFS_IMAGE to a pinned SeaweedFS image}
     profiles: ["storage-lab"]
@@ -74,3 +83,4 @@ volumes:
   volume_2_data:
   volume_3_data:
   filer_data:
+  clamav_db:
