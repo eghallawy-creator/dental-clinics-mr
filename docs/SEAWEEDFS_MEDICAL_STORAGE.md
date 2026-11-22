@@ -18,7 +18,7 @@ python3 init.py --image chrislusf/seaweedfs:<VERIFIED_VERSION>
 docker compose --env-file .env up -d
 ```
 
-Use `http://127.0.0.1:8333` as a **local-only, HTTP S3 endpoint for generated FAKE objects**. The generated `.env` has local-only credentials and is Git-ignored; never send it to a browser/mobile client. For an AWS CLI smoke test, load the credentials privately from the local `.env` (not into a shell history or command-line arguments), then use `aws --endpoint-url http://127.0.0.1:8333 s3api list-buckets`. Docker and S3 runtime smoke tests have not been run in this change.
+Use `http://127.0.0.1:8333` as a **local-only, HTTP S3 endpoint for generated FAKE objects**. The generated `.env` has local-only credentials and is Git-ignored; never send it to a browser/mobile client. For an AWS CLI smoke test, load the credentials privately from the local `.env` (not into a shell history or command-line arguments), then use `aws --endpoint-url http://127.0.0.1:8333 s3api list-buckets`. The dedicated CI runtime job starts the version-pinned SeaweedFS image and performs an authenticated bucket check plus synthetic put/get/delete round-trip. This validates the lab path only; it does not certify production encryption, tenant authorization or deployment.
 
 Only port 8333 is published to host loopback. No administrative, filer or master port is published. This is a **single-node local lab**, not encrypted medical storage, not a backup, not LAN access, and not a production security model. The Docker container environment is inspectable by local administrators.
 
@@ -34,7 +34,7 @@ Only port 8333 is published to host loopback. No administrative, filer or master
 ## Review/acceptance checklist
 
 - [ ] Local image release verified and pinned by digest
-- [ ] Local S3 create/put/get/delete verified with synthetic bytes
+- [x] CI S3 bucket and synthetic put/get/delete round-trip verified
 - [ ] API server-to-S3 private transport and independent keys
 - [ ] Two-clinic authorization tests (including guessed file IDs, stale/revoked staff, cross-patient access)
 - [ ] RLS policy and startup guard verified on **real** PostgreSQL
