@@ -34,11 +34,12 @@ The optional overlay enables `archive_mode=on`, `archive_command` and `archive_t
 The database container and pgBackRest use the same pinned binary so WAL archiving and
 backup operations cannot silently use different pgBackRest versions. The init SQL
 creates a local `postgres` database role for a fresh volume. The
-`pgbackrest_init.sh` script also idempotently creates or verifies that role on an
+`pgbackrest_init.sh` script also idempotently creates or normalizes that role on an
 already-initialized volume, using the existing `dental_dev` database administrator
-over loopback and reading its password inside the container. The role has no
-password and is intended for local socket authentication by the `postgres` OS
-account; do not expose it through a permissive TCP authentication rule.
+over loopback and reading its password inside the container. The role is a
+passwordless local superuser reserved for pgBackRest's Unix-socket connection as
+the `postgres` OS account; do not expose it through a permissive TCP authentication
+rule.
 
 Create and validate the stanza once:
 
