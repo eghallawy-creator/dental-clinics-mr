@@ -54,6 +54,7 @@ patient IDs and names. Platform administration, audit metadata and
 synthetic image bytes are excluded.
 
 The queries use the current EF Core table and column names (quoted PascalCase).
+Every source table has an explicit lowercase SQL alias (for example, `FROM "Patients" AS patients`) so the PowerSync sync-protocol table name matches the Flutter SQLite schema. The same alias is used by the accountant-only patient-name stream; it does not create a second local patient table.
 They remain examples until verified against a PostgreSQL database built from
 reviewed migrations. The repository currently does not have a production
 migration baseline.
