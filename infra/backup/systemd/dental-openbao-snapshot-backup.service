@@ -1,0 +1,40 @@
+[Unit]
+Description=Dental OpenBao Raft snapshot to dedicated off-site Restic repository
+After=network-online.target
+Wants=network-online.target
+OnFailure=dental-backup-alert@%n.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/opt/dental-clinics-mr
+EnvironmentFile=/etc/dental-backup/openbao-backup.env
+Environment=OPENBAO_SNAPSHOT_DIR=/var/lib/dental-openbao-backup/snapshots
+Environment=OPENBAO_RESTIC_CACHE_DIR=/var/cache/restic-openbao
+Environment=OPENBAO_LAST_SUCCESS_FILE=/var/lib/dental-openbao-backup/last-success
+ExecStart=/opt/dental-clinics-mr/scripts/backup_openbao_snapshot.sh
+UMask=0077
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=infinity
+StateDirectory=dental-openbao-backup
+StateDirectoryMode=0700
+CacheDirectory=restic-openbao
+CacheDirectoryMode=0700
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/dental-openbao-backup /var/cache/restic-openbao
