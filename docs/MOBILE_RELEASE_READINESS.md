@@ -16,8 +16,8 @@
 - Workflow uses immutable action SHAs and read-only repository permissions.
 
 ## Current CI state — 2026-11-22
-Latest mobile workflow run: [run #47](https://github.com/eghallawy-creator/dental-clinics-mr/actions/runs/45031788589).
-Run #47 reports failure in the first Flutter static-test job; Android, iOS and Windows jobs were skipped because they depend on that job. The GitHub Actions job API returned logs_url=null and steps=null for the failed job. Earlier maintainer investigation recorded a runner-allocation failure before any step ran (runner ID 0); this attempt has the same no-step/no-log signature. Confirm the repository/organization Actions policy, hosted-runner quota and billing state before treating this as a code failure. No passing result is claimed for this workflow.
+Latest mobile workflow run: [run #62](https://github.com/eghallawy-creator/dental-clinics-mr/actions/runs/45032485489).
+Run #62 reports failure in the first Flutter static-test job; Android, iOS and Windows jobs were skipped because they depend on that job. The GitHub Actions job API returned logs_url=null and steps=null for the failed job. Earlier maintainer investigation recorded a runner-allocation failure before any step ran (runner ID 0); this attempt has the same no-step/no-log signature. Confirm the repository/organization Actions policy, hosted-runner quota and billing state before treating this as a code failure. No passing result is claimed for this workflow.
 
 The PR remains Draft. No merge to main, release signing, store upload, or clinical deployment is authorized by this work.
 
