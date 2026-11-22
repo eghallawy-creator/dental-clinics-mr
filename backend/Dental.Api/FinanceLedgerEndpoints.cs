@@ -177,6 +177,7 @@ public static class FinanceLedgerEndpoints
                 return Results.BadRequest(new { error = "invalid_or_unbalanced_journal" });
 
             var tenant = Security.Clinic(user).ToString("D");
+            var inputLines = input.Lines!;
             var description = input.Description.Trim();
             var sourceType = string.IsNullOrWhiteSpace(input.SourceType) ? "manual" : input.SourceType.Trim().ToLowerInvariant();
 
@@ -199,7 +200,7 @@ public static class FinanceLedgerEndpoints
             if (period.Status != "open" || input.AccountingDate < period.StartsOn || input.AccountingDate > period.EndsOn)
                 return Results.Conflict(new { error = "fiscal_period_not_open_or_date_outside_period" });
 
-            var accountIds = input.Lines!.Select(x => x.AccountId).Distinct().ToArray();
+            var accountIds = inputLines.Select(x => x.AccountId).Distinct().ToArray();
             var activeAccounts = await db.LedgerAccounts.AsNoTracking()
                 .Where(x => x.TenantId == tenant && accountIds.Contains(x.Id) && x.Active && x.IsPostable)
                 .Select(x => x.Id).ToListAsync();
@@ -223,9 +224,9 @@ public static class FinanceLedgerEndpoints
             {
                 // Insert the draft parent first; SQL triggers on JournalLines require it to exist.
                 await db.SaveChangesAsync();
-                for (var i = 0; i < input.Lines.Count; i++)
+                for (var i = 0; i < inputLines.Count; i++)
                 {
-                    var line = input.Lines[i];
+                    var line = inputLines[i];
                     db.JournalLines.Add(new JournalLine
                     {
                         ClinicId = Security.Clinic(user),
