@@ -1,7 +1,13 @@
 import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:path_provider/path_provider.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'api.dart';
+import 'clinical_device_key_vault.dart';
+import 'clinical_sync_session.dart';
 import 'session_store.dart';
 import 'odontogram_page.dart';
 import 'offline_demo_page.dart';
@@ -35,6 +41,9 @@ class _DentalAppState extends State<DentalApp> {
   final email = TextEditingController();
   final password = TextEditingController();
   DentalApi? api;
+  ClinicalSyncSession? clinicalSession;
+  static const _powerSyncEndpoint =
+      String.fromEnvironment('POWER_SYNC_ENDPOINT', defaultValue: '');
   String userName = '';
   String role = '';
   String? error;
@@ -51,26 +60,197 @@ class _DentalAppState extends State<DentalApp> {
     _restoreSession();
   }
 
+  Future<String> _clinicalDatabasePath(String scope) async {
+    final directory = await getApplicationSupportDirectory();
+    return '${directory.path}${Platform.pathSeparator}clinical-$scope.sqlite';
+  }
+
+  Future<ClinicalDeviceKeyVault> _clinicalKeyVault({
+    required String userId,
+    required String clinicId,
+    required String currentRole,
+  }) async {
+    final scope = await ClinicalDeviceKeyVault.scopeFor(
+      clinicId: clinicId,
+      userId: userId,
+      role: currentRole,
+    );
+    return ClinicalDeviceKeyVault(
+      const FlutterClinicalDeviceSecretStore(),
+      scope: scope,
+    );
+  }
+
+  Future<ClinicalSyncSession?> _startOnlineClinicalSession(
+    DentalApi client,
+    Map<String, dynamic> me,
+  ) async {
+    if (_powerSyncEndpoint.trim().isEmpty || me['role'] == 'platform_admin') {
+      return null;
+    }
+    final userId = me['id']?.toString();
+    final clinicId = me['clinicId']?.toString();
+    final currentRole = me['role']?.toString();
+    if (userId == null || clinicId == null || currentRole == null) {
+      throw StateError('The authenticated clinic identity is incomplete.');
+    }
+    final vault = await _clinicalKeyVault(
+      userId: userId,
+      clinicId: clinicId,
+      currentRole: currentRole,
+    );
+    final scope = await ClinicalDeviceKeyVault.scopeFor(
+      clinicId: clinicId,
+      userId: userId,
+      role: currentRole,
+    );
+    final path = await _clinicalDatabasePath(scope);
+    final session = await ClinicalSyncSession.startOnline(
+      databasePath: path,
+      api: client,
+      keyVault: vault,
+      userId: userId,
+      clinicId: clinicId,
+      role: currentRole,
+      deviceName: '${defaultTargetPlatform.name} clinic app',
+      powerSyncEndpoint: _powerSyncEndpoint.trim(),
+    );
+    clinicalSession = session;
+    return session;
+  }
+
+  Future<ClinicalSyncSession?> _startOfflineClinicalSession(
+    DentalApi client,
+    DentalSession saved,
+  ) async {
+    if (_powerSyncEndpoint.trim().isEmpty ||
+        saved.userId == null ||
+        saved.clinicId == null ||
+        saved.role == null ||
+        saved.role == 'platform_admin') {
+      return null;
+    }
+    final vault = await _clinicalKeyVault(
+      userId: saved.userId!,
+      clinicId: saved.clinicId!,
+      currentRole: saved.role!,
+    );
+    final scope = await ClinicalDeviceKeyVault.scopeFor(
+      clinicId: saved.clinicId!,
+      userId: saved.userId!,
+      role: saved.role!,
+    );
+    final path = await _clinicalDatabasePath(scope);
+    final session = await ClinicalSyncSession.startOffline(
+      databasePath: path,
+      api: client,
+      keyVault: vault,
+      userId: saved.userId!,
+      clinicId: saved.clinicId!,
+      role: saved.role!,
+    );
+    clinicalSession = session;
+    return session;
+  }
+
+  Future<bool> _refreshLocal() async {
+    final session = clinicalSession;
+    if (session == null || !session.isDatabaseOpen) return false;
+    try {
+      await session.leaseManager.verifyStoredLease();
+      final database = session.database.database;
+      final p = await database.getAll(
+        'SELECT id, name, phone FROM patients ORDER BY name',
+      );
+      final a = role == 'assistant' || role == 'accountant'
+          ? <Map<String, dynamic>>[]
+          : await database.getAll(
+              'SELECT id, patient_id AS patientId, dentist_id AS dentistId, '
+              'chair_id AS chairId, starts_at AS startsAt, ends_at AS endsAt, '
+              'reason, status FROM appointments ORDER BY starts_at',
+            );
+      final i = role == 'owner' || role == 'reception' || role == 'accountant'
+          ? await database.getAll(
+              'SELECT id, patient_id AS patientId, total_mru AS totalMru, '
+              'description FROM invoices',
+            )
+          : <Map<String, dynamic>>[];
+      if (mounted) {
+        setState(() {
+          patients = p.map((row) => Map<String, dynamic>.from(row)).toList();
+          appointments = a.map((row) => Map<String, dynamic>.from(row)).toList();
+          invoices = i.map((row) => Map<String, dynamic>.from(row)).toList();
+        });
+      }
+      return true;
+    } catch (exception) {
+      message('انتهت صلاحية العمل دون اتصال أو تعذر فتح البيانات المحلية: $exception');
+      return false;
+    }
+  }
+
+  Future<void> _handleUnauthorized() async {
+    final session = clinicalSession;
+    if (session != null && session.isDatabaseOpen) {
+      try {
+        await session.leaseManager.verifyStoredLease();
+        await session.pauseSync();
+        if (await _refreshLocal()) {
+          message('انتهت جلسة الخادم؛ تم الانتقال إلى البيانات المحلية المشفرة.');
+          return;
+        }
+      } catch (_) {
+        // An expired/revoked lease must not leave the clinical workspace open.
+      }
+    }
+    await logout();
+  }
+
   Future<void> _restoreSession() async {
     try {
       final saved = await widget.sessionStore.read();
       if (saved == null || !mounted) return;
       address.text = saved.apiBaseUrl;
-      final client = DentalApi(saved.apiBaseUrl);
-      client.accessToken = saved.accessToken;
-      client.onUnauthorized = () => unawaited(logout());
-      final me = await client.call('GET', '/api/v1/me');
+      final client = DentalApi(saved.apiBaseUrl)..accessToken = saved.accessToken;
+
+      Map<String, dynamic>? me;
+      try {
+        me = await client.call('GET', '/api/v1/me') as Map<String, dynamic>;
+      } catch (onlineError) {
+        final offline = await _startOfflineClinicalSession(client, saved);
+        if (offline == null) rethrow;
+        client.onUnauthorized = () => unawaited(_handleUnauthorized());
+        if (!mounted) {
+          await offline.close();
+          return;
+        }
+        setState(() {
+          api = client;
+          role = saved.role!;
+          userName = saved.userName ?? saved.userId ?? 'مستخدم';
+        });
+        await _refreshLocal();
+        message('لا يوجد اتصال بالخادم؛ تم فتح النسخة المحلية ضمن مدة التصريح.');
+        return;
+      }
+
+      client.onUnauthorized = () => unawaited(_handleUnauthorized());
       if (!mounted) return;
       setState(() {
         api = client;
-        role = me['role'] as String;
+        role = me!['role'] as String;
         userName = me['name'] as String;
       });
+      try {
+        await _startOnlineClinicalSession(client, me);
+      } catch (syncError) {
+        message('تعذر تشغيل المزامنة الطبية؛ يستمر العمل المتصل دون تخزين سريري محلي: $syncError');
+      }
       await refresh();
     } catch (exception) {
       if (mounted) {
         setState(() {
-          error = 'تعذر استعادة الجلسة المحفوظة. تحقق من الاتصال بالخادم: $exception';
+          error = 'تعذر استعادة الجلسة أو التصريح المحلي: $exception';
         });
       }
     }
@@ -78,6 +258,8 @@ class _DentalAppState extends State<DentalApp> {
 
   @override
   void dispose() {
+    final session = clinicalSession;
+    if (session != null) unawaited(session.close());
     address.dispose();
     email.dispose();
     password.dispose();
@@ -87,6 +269,10 @@ class _DentalAppState extends State<DentalApp> {
   Future<void> login() async {
     setState(() { loading = true; error = null; });
     try {
+      final previousSession = clinicalSession;
+      clinicalSession = null;
+      if (previousSession != null) await previousSession.logout();
+
       final client = DentalApi(address.text.trim().replaceAll(RegExp(r'/$'), ''));
       final result = await client.call('POST', platformLogin
           ? '/api/v1/platform/auth/login' : '/api/v1/auth/login', {
@@ -94,19 +280,29 @@ class _DentalAppState extends State<DentalApp> {
       });
       final token = result['accessToken'] as String;
       client.accessToken = token;
-      client.onUnauthorized = () => unawaited(logout());
-      final me = await client.call('GET', '/api/v1/me');
+      final me = await client.call('GET', '/api/v1/me') as Map<String, dynamic>;
+      final currentRole = me['role']?.toString() ?? result['role'] as String;
       await widget.sessionStore.save(
         apiBaseUrl: client.baseUrl,
         accessToken: token,
+        userId: me['id']?.toString(),
+        clinicId: me['clinicId']?.toString(),
+        role: currentRole,
+        userName: me['name']?.toString(),
       );
+      client.onUnauthorized = () => unawaited(_handleUnauthorized());
       if (!mounted) return;
       setState(() {
         api = client;
-        role = result['role'] as String;
+        role = currentRole;
         userName = me['name'] as String;
         password.clear();
       });
+      try {
+        await _startOnlineClinicalSession(client, me);
+      } catch (syncError) {
+        message('تم تسجيل الدخول، لكن تعذر تفعيل التخزين الطبي المحلي: $syncError');
+      }
       await refresh();
     } catch (exception) {
       if (mounted) setState(() { error = exception.toString(); });
@@ -129,7 +325,11 @@ class _DentalAppState extends State<DentalApp> {
           : <Map<String, dynamic>>[];
       if (mounted) setState(() { patients = p; appointments = a; invoices = i; });
     } catch (exception) {
-      message('خطأ الاتصال: ' + exception.toString());
+      if (await _refreshLocal()) {
+        message('تعذر الاتصال بالخادم؛ عُرضت البيانات المحلية المشفرة.');
+      } else {
+        message('خطأ الاتصال: ' + exception.toString());
+      }
     }
   }
 
@@ -139,6 +339,8 @@ class _DentalAppState extends State<DentalApp> {
 
   Future<void> logout() async {
     if (!mounted) return;
+    final activeSession = clinicalSession;
+    clinicalSession = null;
     api?.accessToken = null;
     appNavigator.currentState?.popUntil((route) => route.isFirst);
     setState(() {
@@ -151,6 +353,11 @@ class _DentalAppState extends State<DentalApp> {
       invoices = [];
       selected = 0;
     });
+    try {
+      await activeSession?.logout();
+    } catch (exception) {
+      message('تم قفل الجلسة، لكن تعذر إغلاق قاعدة البيانات المحلية بالكامل: $exception');
+    }
     try {
       await widget.sessionStore.clear();
     } catch (_) {
