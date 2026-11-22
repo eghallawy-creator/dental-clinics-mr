@@ -31,7 +31,7 @@ cleanup() {
   if [[ "$status" -eq 0 || ! -f "$RESTORE_DIR/config" ]]; then
     rm -rf "$RESTORE_DIR" "$FIXTURE_DIR" "$RESTIC_PASSWORD_FILE"
   else
-    echo "Restore drill failed (exit $status); synthetic repository: $RESTORE_DIR; fixture: $FIXTURE_DIR; password file (mode 0600): $RESTIC_PASSWORD_FILE." >&2
+    echo "Restore drill failed (exit $status); keep the synthetic Restic snapshot at $RESTORE_DIR; fixture: $FIXTURE_DIR; password file (mode 0600): $RESTIC_PASSWORD_FILE." >&2
   fi
   return "$status"
 }
