@@ -85,6 +85,7 @@ public sealed class PowerSyncTokenServiceTests
             Assert.Equal(clinicId.ToString("D"), parameters.GetProperty("clinic_id").GetString());
             Assert.Equal(deviceId.ToString("D"), parameters.GetProperty("device_id").GetString());
             Assert.Equal(Roles.Dentist, parameters.GetProperty("role").GetString());
+            Assert.Equal("clinic_sync:read", parameters.GetProperty("scope").GetString());
 
             var principal = handler.ValidateToken(token, new TokenValidationParameters
             {
