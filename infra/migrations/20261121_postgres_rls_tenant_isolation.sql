@@ -296,8 +296,9 @@ BEGIN
 END
 $$;
 
--- All tenant-owned relations are protected, including the shared clinic directory
--- and platform identity/audit tables. FORCE also subjects table owners to policies.
+-- Every protected relation gets a permissive policy for the two controlled principals
+-- plus a restrictive PUBLIC floor. The floor is ANDed with every permissive policy,
+-- preventing future permissive policies from widening a clinic boundary.
 DO $$
 DECLARE
     table_name text;
@@ -314,8 +315,14 @@ BEGIN
         EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', table_name);
         EXECUTE format('ALTER TABLE public.%I FORCE ROW LEVEL SECURITY', table_name);
         EXECUTE format('DROP POLICY IF EXISTS clinic_isolation ON public.%I', table_name);
+        EXECUTE format('DROP POLICY IF EXISTS clinic_isolation_floor ON public.%I', table_name);
         EXECUTE format(
-            'CREATE POLICY clinic_isolation ON public.%I ' ||
+            'CREATE POLICY clinic_isolation ON public.%I AS PERMISSIVE FOR ALL TO dental_app, dental_migrator ' ||
+            'USING ("ClinicId" = (SELECT public.dental_current_clinic_id())) ' ||
+            'WITH CHECK ("ClinicId" = (SELECT public.dental_current_clinic_id()))',
+            table_name);
+        EXECUTE format(
+            'CREATE POLICY clinic_isolation_floor ON public.%I AS RESTRICTIVE FOR ALL TO PUBLIC ' ||
             'USING ("ClinicId" = (SELECT public.dental_current_clinic_id())) ' ||
             'WITH CHECK ("ClinicId" = (SELECT public.dental_current_clinic_id()))',
             table_name);
@@ -326,7 +333,16 @@ $$;
 ALTER TABLE public."Clinics" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."Clinics" FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS clinic_directory_isolation ON public."Clinics";
+DROP POLICY IF EXISTS clinic_isolation_floor ON public."Clinics";
 CREATE POLICY clinic_directory_isolation ON public."Clinics"
+    AS PERMISSIVE FOR ALL TO dental_app, dental_migrator
+    USING (
+        "Id" = (SELECT public.dental_current_clinic_id())
+        OR (SELECT public.dental_is_platform_admin())
+    )
+    WITH CHECK ((SELECT public.dental_is_platform_admin()));
+CREATE POLICY clinic_isolation_floor ON public."Clinics"
+    AS RESTRICTIVE FOR ALL TO PUBLIC
     USING (
         "Id" = (SELECT public.dental_current_clinic_id())
         OR (SELECT public.dental_is_platform_admin())
@@ -336,14 +352,26 @@ CREATE POLICY clinic_directory_isolation ON public."Clinics"
 ALTER TABLE public."PlatformAdmins" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."PlatformAdmins" FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS platform_admin_isolation ON public."PlatformAdmins";
+DROP POLICY IF EXISTS clinic_isolation_floor ON public."PlatformAdmins";
 CREATE POLICY platform_admin_isolation ON public."PlatformAdmins"
+    AS PERMISSIVE FOR ALL TO dental_app, dental_migrator
+    USING ((SELECT public.dental_is_platform_admin()))
+    WITH CHECK ((SELECT public.dental_is_platform_admin()));
+CREATE POLICY clinic_isolation_floor ON public."PlatformAdmins"
+    AS RESTRICTIVE FOR ALL TO PUBLIC
     USING ((SELECT public.dental_is_platform_admin()))
     WITH CHECK ((SELECT public.dental_is_platform_admin()));
 
 ALTER TABLE public."PlatformAuditEvents" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."PlatformAuditEvents" FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS platform_admin_isolation ON public."PlatformAuditEvents";
+DROP POLICY IF EXISTS clinic_isolation_floor ON public."PlatformAuditEvents";
 CREATE POLICY platform_admin_isolation ON public."PlatformAuditEvents"
+    AS PERMISSIVE FOR ALL TO dental_app, dental_migrator
+    USING ((SELECT public.dental_is_platform_admin()))
+    WITH CHECK ((SELECT public.dental_is_platform_admin()));
+CREATE POLICY clinic_isolation_floor ON public."PlatformAuditEvents"
+    AS RESTRICTIVE FOR ALL TO PUBLIC
     USING ((SELECT public.dental_is_platform_admin()))
     WITH CHECK ((SELECT public.dental_is_platform_admin()));
 
