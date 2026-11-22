@@ -34,6 +34,10 @@ for _ in range(45):
         last_error = error
         time.sleep(2)
     except ClientError as error:
+        code = error.response.get("Error", {}).get("Code", "")
+        if code in ("404", "NoSuchBucket", "NotFound"):
+            client.create_bucket(Bucket=bucket)
+            break
         last_error = error
         time.sleep(2)
 else:
