@@ -67,6 +67,43 @@ public sealed class MedicationRequestRulesTests
     }
 
     [Fact]
+    public void IdempotentReplayMustMatchOriginalPatientAndPrescriber()
+    {
+        var stored = new MedicationRequest {
+            PatientId = Guid.NewGuid(),
+            PrescriberId = Guid.NewGuid()
+        };
+        Assert.True(MedicationRequestRules.CanReplay(stored, stored.PatientId, stored.PrescriberId));
+        Assert.False(MedicationRequestRules.CanReplay(stored, Guid.NewGuid(), stored.PrescriberId));
+        Assert.False(MedicationRequestRules.CanReplay(stored, stored.PatientId, Guid.NewGuid()));
+    }
+
+    [Fact]
+    public void CancellationReplayRequiresOriginalPrescriberOrOwner()
+    {
+        var request = new MedicationRequest { PrescriberId = Guid.NewGuid() };
+        Assert.True(MedicationRequestRules.CanManage(request, request.PrescriberId, false));
+        Assert.True(MedicationRequestRules.CanManage(request, Guid.NewGuid(), true));
+        Assert.False(MedicationRequestRules.CanManage(request, Guid.NewGuid(), false));
+    }
+
+    [Fact]
+    public void PrintProjectionRejectsUnsignedCancelledAndExpiredRequests()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var request = new MedicationRequest {
+            Status = "active", SignedAt = now.AddMinutes(-1), ValidUntil = now.AddMinutes(1)
+        };
+        Assert.True(MedicationRequestRules.CanPrint(request, now));
+        Assert.False(MedicationRequestRules.CanPrint(request, now.AddMinutes(2)));
+        request.Status = "cancelled";
+        Assert.False(MedicationRequestRules.CanPrint(request, now));
+        request.Status = "active";
+        request.SignedAt = null;
+        Assert.False(MedicationRequestRules.CanPrint(request, now));
+    }
+
+    [Fact]
     public void IdempotencyRejectsChangedPayload()
     {
         var input = Valid();
