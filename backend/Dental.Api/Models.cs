@@ -188,6 +188,81 @@ public sealed class Payment {
     public string Method {get;set;}="cash";
     public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
 }
+public sealed class FiscalPeriod {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    [JsonIgnore] public string? TenantId {get;set;}
+    [NotMapped] public Guid ClinicId {
+        get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
+        set=>TenantId=value==Guid.Empty?string.Empty:value.ToString("D");
+    }
+    public string Code {get;set;}="";
+    public DateOnly StartsOn {get;set;}
+    public DateOnly EndsOn {get;set;}
+    public string Status {get;set;}="open";
+    public DateTimeOffset? ClosedAt {get;set;}
+    public Guid? ClosedBy {get;set;}
+    public int Version {get;set;}=1;
+    public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
+    public DateTimeOffset UpdatedAt {get;set;}=DateTimeOffset.UtcNow;
+}
+public sealed class LedgerAccount {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    [JsonIgnore] public string? TenantId {get;set;}
+    [NotMapped] public Guid ClinicId {
+        get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
+        set=>TenantId=value==Guid.Empty?string.Empty:value.ToString("D");
+    }
+    public string Code {get;set;}="";
+    public string Name {get;set;}="";
+    public string? Description {get;set;}
+    public int AccountClass {get;set;}
+    public string NormalBalance {get;set;}="debit";
+    public string PcmVersion {get;set;}="PCM96";
+    public Guid? ParentAccountId {get;set;}
+    public bool IsPostable {get;set;}=true;
+    public bool Active {get;set;}=true;
+    public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
+    public DateTimeOffset UpdatedAt {get;set;}=DateTimeOffset.UtcNow;
+}
+public sealed class JournalEntry {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    [JsonIgnore] public string? TenantId {get;set;}
+    [NotMapped] public Guid ClinicId {
+        get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
+        set=>TenantId=value==Guid.Empty?string.Empty:value.ToString("D");
+    }
+    public Guid FiscalPeriodId {get;set;}
+    public Guid OperationId {get;set;}
+    public string EntryNumber {get;set;}="";
+    public DateOnly AccountingDate {get;set;}
+    public string Description {get;set;}="";
+    public string SourceType {get;set;}="manual";
+    public Guid? SourceId {get;set;}
+    public string Status {get;set;}="draft";
+    public Guid? ReversalOfId {get;set;}
+    public Guid CreatedBy {get;set;}
+    public Guid? PostedBy {get;set;}
+    public DateTimeOffset? PostedAt {get;set;}
+    public int Version {get;set;}=1;
+    public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
+    public DateTimeOffset UpdatedAt {get;set;}=DateTimeOffset.UtcNow;
+}
+public sealed class JournalLine {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    [JsonIgnore] public string? TenantId {get;set;}
+    [NotMapped] public Guid ClinicId {
+        get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
+        set=>TenantId=value==Guid.Empty?string.Empty:value.ToString("D");
+    }
+    public Guid JournalEntryId {get;set;}
+    public Guid AccountId {get;set;}
+    public int LineNumber {get;set;}
+    public string Description {get;set;}="";
+    public decimal DebitMru {get;set;}
+    public decimal CreditMru {get;set;}
+    public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
+}
+
 public sealed class TrustedDevice {
     public Guid Id {get;set;}=Guid.NewGuid();
     [JsonIgnore]
@@ -417,6 +492,10 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
     public DbSet<DentalChair> DentalChairs=>Set<DentalChair>();
     public DbSet<Invoice> Invoices=>Set<Invoice>();
     public DbSet<Payment> Payments=>Set<Payment>();
+    public DbSet<FiscalPeriod> FiscalPeriods=>Set<FiscalPeriod>();
+    public DbSet<LedgerAccount> LedgerAccounts=>Set<LedgerAccount>();
+    public DbSet<JournalEntry> JournalEntries=>Set<JournalEntry>();
+    public DbSet<JournalLine> JournalLines=>Set<JournalLine>();
     public DbSet<TrustedDevice> TrustedDevices=>Set<TrustedDevice>();
     public DbSet<SyncOperationReceipt> SyncOperationReceipts=>Set<SyncOperationReceipt>();
     public DbSet<AuditEvent> Audit=>Set<AuditEvent>();
@@ -509,6 +588,14 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<Invoice>().IsMultiTenant();
         b.Entity<Payment>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
         b.Entity<Payment>().IsMultiTenant();
+        b.Entity<FiscalPeriod>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
+        b.Entity<FiscalPeriod>().IsMultiTenant();
+        b.Entity<LedgerAccount>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
+        b.Entity<LedgerAccount>().IsMultiTenant();
+        b.Entity<JournalEntry>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
+        b.Entity<JournalEntry>().IsMultiTenant();
+        b.Entity<JournalLine>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
+        b.Entity<JournalLine>().IsMultiTenant();
         b.Entity<TrustedDevice>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
         b.Entity<TrustedDevice>().IsMultiTenant();
         b.Entity<SyncOperationReceipt>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
@@ -559,6 +646,60 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<Payment>().Property(x=>x.CreatedAt).IsRequired();
         b.Entity<Payment>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
         b.Entity<Payment>().HasIndex(x=>new{x.TenantId,x.InvoiceId});
+        b.Entity<FiscalPeriod>().HasKey(x=>x.Id);
+        b.Entity<FiscalPeriod>().HasIndex(x=>new{x.TenantId,x.Code}).HasDatabaseName("UX_FiscalPeriods_ClinicId_Code").IsUnique();
+        b.Entity<FiscalPeriod>().Property(x=>x.Code).HasMaxLength(32).IsRequired();
+        b.Entity<FiscalPeriod>().Property(x=>x.Status).HasMaxLength(16).IsRequired();
+        b.Entity<FiscalPeriod>().Property(x=>x.Version).IsConcurrencyToken();
+        b.Entity<FiscalPeriod>().ToTable(t=>{
+            t.HasCheckConstraint("CK_FiscalPeriods_DateRange", "\"StartsOn\" <= \"EndsOn\"");
+            t.HasCheckConstraint("CK_FiscalPeriods_Status", "\"Status\" IN ('open','closed')");
+            t.HasCheckConstraint("CK_FiscalPeriods_ClosedState", "(\"Status\" = 'open' AND \"ClosedAt\" IS NULL AND \"ClosedBy\" IS NULL) OR (\"Status\" = 'closed' AND \"ClosedAt\" IS NOT NULL AND \"ClosedBy\" IS NOT NULL)");
+            t.HasCheckConstraint("CK_FiscalPeriods_Version", "\"Version\" >= 1");
+        });
+        b.Entity<LedgerAccount>().HasKey(x=>x.Id);
+        b.Entity<LedgerAccount>().HasIndex(x=>new{x.TenantId,x.Code}).HasDatabaseName("UX_LedgerAccounts_ClinicId_Code").IsUnique();
+        b.Entity<LedgerAccount>().HasIndex(x=>new{x.TenantId,x.ParentAccountId}).HasDatabaseName("IX_LedgerAccounts_ClinicId_ParentAccountId");
+        b.Entity<LedgerAccount>().Property(x=>x.Code).HasMaxLength(24).IsRequired();
+        b.Entity<LedgerAccount>().Property(x=>x.Name).HasMaxLength(160).IsRequired();
+        b.Entity<LedgerAccount>().Property(x=>x.Description).HasMaxLength(300);
+        b.Entity<LedgerAccount>().Property(x=>x.NormalBalance).HasMaxLength(8).IsRequired();
+        b.Entity<LedgerAccount>().Property(x=>x.PcmVersion).HasMaxLength(24).IsRequired();
+        b.Entity<LedgerAccount>().ToTable(t=>{
+            t.HasCheckConstraint("CK_LedgerAccounts_AccountClass", "\"AccountClass\" BETWEEN 0 AND 9");
+            t.HasCheckConstraint("CK_LedgerAccounts_NormalBalance", "\"NormalBalance\" IN ('debit','credit')");
+            t.HasCheckConstraint("CK_LedgerAccounts_Code", "char_length(btrim(\"Code\")) BETWEEN 1 AND 24");
+            t.HasCheckConstraint("CK_LedgerAccounts_Name", "char_length(btrim(\"Name\")) BETWEEN 1 AND 160");
+            t.HasCheckConstraint("CK_LedgerAccounts_PcmVersion", "char_length(btrim(\"PcmVersion\")) BETWEEN 1 AND 24");
+        });
+        b.Entity<JournalEntry>().HasKey(x=>x.Id);
+        b.Entity<JournalEntry>().HasIndex(x=>new{x.TenantId,x.OperationId}).HasDatabaseName("UX_JournalEntries_ClinicId_OperationId").IsUnique();
+        b.Entity<JournalEntry>().HasIndex(x=>new{x.TenantId,x.EntryNumber}).HasDatabaseName("UX_JournalEntries_ClinicId_EntryNumber").IsUnique();
+        b.Entity<JournalEntry>().HasIndex(x=>new{x.TenantId,x.FiscalPeriodId,x.AccountingDate,x.Status}).HasDatabaseName("IX_JournalEntries_ClinicId_Period_Date_Status");
+        b.Entity<JournalEntry>().HasIndex(x=>new{x.TenantId,x.ReversalOfId}).HasDatabaseName("UX_JournalEntries_ClinicId_ReversalOfId").IsUnique().HasFilter("\"ReversalOfId\" IS NOT NULL");
+        b.Entity<JournalEntry>().Property(x=>x.EntryNumber).HasMaxLength(48).IsRequired();
+        b.Entity<JournalEntry>().Property(x=>x.Description).HasMaxLength(300).IsRequired();
+        b.Entity<JournalEntry>().Property(x=>x.SourceType).HasMaxLength(40).IsRequired();
+        b.Entity<JournalEntry>().Property(x=>x.Status).HasMaxLength(16).IsRequired();
+        b.Entity<JournalEntry>().Property(x=>x.Version).IsConcurrencyToken();
+        b.Entity<JournalEntry>().ToTable(t=>{
+            t.HasCheckConstraint("CK_JournalEntries_Status", "\"Status\" IN ('draft','posted')");
+            t.HasCheckConstraint("CK_JournalEntries_PostedState", "(\"Status\" = 'draft' AND \"PostedAt\" IS NULL AND \"PostedBy\" IS NULL) OR (\"Status\" = 'posted' AND \"PostedAt\" IS NOT NULL AND \"PostedBy\" IS NOT NULL)");
+            t.HasCheckConstraint("CK_JournalEntries_Description", "char_length(btrim(\"Description\")) BETWEEN 1 AND 300");
+            t.HasCheckConstraint("CK_JournalEntries_EntryNumber", "char_length(btrim(\"EntryNumber\")) BETWEEN 1 AND 48");
+            t.HasCheckConstraint("CK_JournalEntries_Version", "\"Version\" >= 1");
+        });
+        b.Entity<JournalLine>().HasKey(x=>x.Id);
+        b.Entity<JournalLine>().HasIndex(x=>new{x.TenantId,x.JournalEntryId,x.LineNumber}).HasDatabaseName("UX_JournalLines_ClinicId_Entry_Line").IsUnique();
+        b.Entity<JournalLine>().HasIndex(x=>new{x.TenantId,x.AccountId}).HasDatabaseName("IX_JournalLines_ClinicId_AccountId");
+        b.Entity<JournalLine>().Property(x=>x.Description).HasMaxLength(300).IsRequired();
+        b.Entity<JournalLine>().Property(x=>x.DebitMru).HasPrecision(18,2);
+        b.Entity<JournalLine>().Property(x=>x.CreditMru).HasPrecision(18,2);
+        b.Entity<JournalLine>().ToTable(t=>{
+            t.HasCheckConstraint("CK_JournalLines_LineNumber", "\"LineNumber\" BETWEEN 1 AND 100");
+            t.HasCheckConstraint("CK_JournalLines_Amounts", "(\"DebitMru\" > 0 AND \"CreditMru\" = 0) OR (\"CreditMru\" > 0 AND \"DebitMru\" = 0)");
+            t.HasCheckConstraint("CK_JournalLines_Description", "char_length(btrim(\"Description\")) BETWEEN 1 AND 300");
+        });
         b.Entity<TrustedDevice>().HasKey(x=>x.Id);
         b.Entity<TrustedDevice>().HasIndex(x=>new{x.TenantId,x.DeviceId})
             .HasDatabaseName("UX_TrustedDevices_ClinicId_DeviceId").IsUnique();
