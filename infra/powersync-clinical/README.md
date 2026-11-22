@@ -136,10 +136,12 @@ Still required before clinical use:
 3. Expand API-backed upload transactions to appointments, visits, billing,
    alerts, odontogram, treatment plans and laboratory cases, each with
    domain-specific idempotency and conflict rules.
-4. Connect the implemented device registration, HMAC offline lease, local
-   lease verifier and owner revocation APIs to the Flutter login/logout and
-   reconnect lifecycle. Existing offline leases expire within 12 hours; remote
-   revocation cannot instantly invalidate a disconnected device.
+4. Run the Flutter lifecycle acceptance suite on Android, iOS and Windows:
+   online login/device enrollment, account switching, app background/foreground,
+   offline restart, lease renewal, lease-expiry lockout, owner revocation and
+   logout. The lifecycle coordinator and per-clinic/user/role device and lease
+   storage are implemented; remote revocation cannot instantly invalidate a
+   disconnected device.
 5. Connect the chunked AES-GCM encrypted backup/restore helper to the
    backup UI and run production key-rotation drills. The helper is implemented
    and covered with synthetic tests, but is not yet scheduled or surfaced in UI.
