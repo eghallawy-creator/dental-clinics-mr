@@ -12,7 +12,7 @@ stop_api() {
   fi
 }
 trap stop_api EXIT INT TERM
-for suite in smoke_api smoke_business smoke_sync; do
+for suite in smoke_api smoke_business smoke_exports smoke_sync; do
   # The shared login limiter stays enabled. Independent suites get fresh processes.
   dotnet backend/Dental.Api/bin/Release/net10.0/Dental.Api.dll > "artifacts/api-smoke/$suite-api.log" 2>&1 &
   api_pid=$!
