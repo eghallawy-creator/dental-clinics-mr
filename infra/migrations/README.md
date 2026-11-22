@@ -30,7 +30,7 @@ with the root or migration login. Use distinct roles:
    EF Core `EnsureCreated`, or EF Core will skip creating the application schema.
 6. Apply the RLS migration as `dental_migrator`:
    `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261121_postgres_rls_tenant_isolation.sql`.
-7. If enabling medical-file storage, apply the additive metadata/RLS migration after the base tenant migration:
+7. Apply the additive MedicalFiles metadata/RLS migration after the base tenant migration, even when object storage is disabled. The EF model and startup RLS guard include this table:
    `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_medical_files_rls.sql`.
 8. Bootstrap synthetic clinic owners and the platform operator:
    `dotnet run --project backend/Dental.Api -- --bootstrap-demo`, then
