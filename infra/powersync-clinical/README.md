@@ -75,10 +75,10 @@ separate bounded offline lease before production.
 - Every stream filters rows by the signed clinic_id parameter.
 - Each stream additionally filters by the role allowed by the corresponding
   existing API policy.
-- The dentist-resource stream selects only active dentist IDs and names;
-  the chair stream selects only active chair IDs and names; the billing patient
-  stream selects only patient IDs and names. PasswordHash and email addresses
-  are never replicated.
+- The dentist-resource and chair streams select only IDs, names and active
+  status; the client can filter inactive resources for new bookings while still
+  resolving historical appointments. The billing patient stream selects only
+  patient IDs and names. PasswordHash and email addresses are never replicated.
 - Platform administrator tables, clinic directory metadata, audit tables and
   synthetic image bytes are not included.
 - Patient image/DICOM data must use the separately reviewed encrypted object
