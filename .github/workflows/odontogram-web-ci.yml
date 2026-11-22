@@ -1,20 +1,88 @@
 name: Interactive odontogram web CI
 on:
-  pull_request:
-  push:
-    branches: [main, "feat/**"]
+  workflow_call:
+  workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   build:
+    name: Odontogram production build and HTTP smoke
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: apps/odontogram_web
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-audit --no-fund
-      - run: npm run build
+      - name: Prepare evidence directory and record toolchain
+        run: |
+          mkdir -p ../../artifacts/odontogram
+          node --version > ../../artifacts/odontogram/node-version.txt
+          npm --version > ../../artifacts/odontogram/npm-version.txt
+      - name: Install dependencies and capture resolved dependency tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund 2>&1 | tee ../../artifacts/odontogram/npm-install.log
+          npm ls --depth=0 --json > ../../artifacts/odontogram/dependency-tree.json || true
+          if [ -f package-lock.json ]; then
+            cp package-lock.json ../../artifacts/odontogram/package-lock.generated.json
+          fi
+      - name: Type-check and build production Odontogram
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run build 2>&1 | tee ../../artifacts/odontogram/build.log
+      - name: Start Vite production preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > ../../artifacts/odontogram/preview.log 2>&1 &
+          echo $! > ../../artifacts/odontogram/preview.pid
+      - name: Verify preview HTML and generated JavaScript bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/ -o ../../artifacts/odontogram/preview.html; then
+              break
+            fi
+            sleep 1
+          done
+          test -s ../../artifacts/odontogram/preview.html
+          grep -q '<div id="root"></div>' ../../artifacts/odontogram/preview.html
+          asset_path="$(grep -oE 'src="[^"]+\.js"' ../../artifacts/odontogram/preview.html | head -n 1 | cut -d '"' -f 2)"
+          if [ -z "$asset_path" ]; then
+            echo "::error::Vite preview did not expose a generated JavaScript entry bundle."
+            exit 1
+          fi
+          case "$asset_path" in
+            http://*|https://*) asset_url="$asset_path" ;;
+            /*) asset_url="http://127.0.0.1:4173$asset_path" ;;
+            *) asset_url="http://127.0.0.1:4173/$asset_path" ;;
+          esac
+          curl -fsS "$asset_url" -o ../../artifacts/odontogram/odontogram.bundle.js
+          test -s ../../artifacts/odontogram/odontogram.bundle.js
+          echo "Odontogram production preview and JavaScript bundle responded successfully."
+      - name: Stop Vite preview
+        if: always()
+        shell: bash
+        run: |
+          if [ -f ../../artifacts/odontogram/preview.pid ]; then
+            kill "$(cat ../../artifacts/odontogram/preview.pid)" 2>/dev/null || true
+          fi
+      - name: Upload Odontogram build and smoke evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: odontogram-web-results-${{ github.run_id }}
+          path: |
+            artifacts/odontogram/**
+            apps/odontogram_web/dist/**
+          if-no-files-found: warn
+          retention-days: 14
