@@ -88,6 +88,13 @@ iOS protected secrets:
 - API_BASE_URL
 - CONFIRM_TESTFLIGHT_UPLOAD
 
+Windows protected environment (`windows-release`) secrets:
+- `API_BASE_URL`
+- `WINDOWS_SIGNING_CERT_BASE64` — Base64-encoded PFX with a trusted Authenticode code-signing certificate and private key.
+- `WINDOWS_SIGNING_CERT_PASSWORD` — PFX password.
+
+Optional Windows environment variable: `WINDOWS_TIMESTAMP_URL` (defaults to `http://timestamp.digicert.com`). The Windows workflow signs every EXE/DLL, verifies the signatures, creates a signed portable ZIP and SHA-256 checksum, and deletes the temporary PFX. It does not create an MSIX installer or publish to Microsoft Store.
+
 The Android lane creates the keystore only in a temporary path outside the repository and deletes it with android/key.properties after the build. The iOS lane requires a Team App Store Connect API key and an encrypted private match repository. Keep all secrets in protected GitHub Environments; never paste them into chat or commit them.
 
 ## Maestro desktop limitation
