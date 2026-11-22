@@ -242,7 +242,9 @@ grow; monitor the WAL spool, `pg_wal`, free disk and remote health.
    repository/credentials. The systemd timer uses `restic_backup_offsite.sh`; do not
    point it at PostgreSQL's live data directory. For a multi-path setup instead, use
    `restic.env.example`, copy `restic-paths.example` to `restic-paths.txt`, and
-   change the service ExecStart to `scripts/restic_backup.sh`.
+   change the service ExecStart to `scripts/restic_backup.sh` and add
+   `Environment=RESTIC_SOURCE_PATHS_FILE=/etc/dental-backup/restic-paths.txt` to the
+   service's `[Service]` section.
 6. Install the unit and timer files, then enable the timers only after a successful
    initial backup and a documented restore test:
 
