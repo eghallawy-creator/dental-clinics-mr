@@ -104,3 +104,26 @@ IOS_DEVICE_ID=<PHYSICAL_DEVICE_UDID> ./scripts/test-ios-physical.sh
 ```
 
 Both helpers use synthetic data only. The Android helper runs Maestro plus the secure-storage integration test; the iOS helper runs the secure-storage integration test on the connected physical device. Neither helper signs or uploads a store release.
+
+
+## Windows desktop QA (x64)
+
+The CI workflow now generates the Windows runner scaffold, runs the OS secure-storage integration test on the Windows desktop target, builds a Release executable, and uploads an unsigned portable ZIP. Local equivalent on Windows 10/11 with Visual Studio 2022 C++ desktop workload:
+
+```powershell
+cd apps/clinic_app
+flutter create --platforms=windows --org=com.dentalclinics --project-name=mr --no-pub .
+flutter pub get
+flutter doctor -v
+flutter test integration_test/device_smoke_test.dart -d windows --reporter expanded
+flutter build windows --release
+```
+
+Output is under `build/windows/x64/runner/Release`. The folder must be distributed together with its DLLs, data directory and required runtime dependencies; copying only the EXE is not sufficient. The current CI ZIP is unsigned and is not an installer.
+
+## Store submission SDK requirements (current)
+
+- Google Play new apps and updates: target Android API 36 or higher from 31 August 2026. The Android QA scaffold patch sets compileSdk at least 36 and targetSdk 36; CI uses an API 36 emulator.
+- App Store Connect: uploads since 28 April 2026 must be built with Xcode 26+ and iOS 26 SDK. The CI iOS job selects Xcode 26.6 and verifies the SDK before compiling.
+- These policy-compliant SDK settings do not make the builds store-ready: production signing, store records, privacy declarations, assets, metadata and device testing remain mandatory.
+
