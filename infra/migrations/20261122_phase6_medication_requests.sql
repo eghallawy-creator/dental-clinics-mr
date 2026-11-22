@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS public."MedicationRequests" (
     CONSTRAINT "FK_MedicationRequests_Patients_ClinicId_PatientId"
         FOREIGN KEY ("ClinicId","PatientId") REFERENCES public."Patients" ("ClinicId","Id") ON DELETE RESTRICT,
     CONSTRAINT "FK_MedicationRequests_Staff_ClinicId_PrescriberId"
-        FOREIGN KEY ("ClinicId","PrescriberId") REFERENCES public."Staff" ("ClinicId","Id") ON DELETE RESTRICT,
+        FOREIGN KEY ("ClinicId","PrescriberId") REFERENCES public."Staff" ("ClinicId","Id") ON DELETE RESTRICT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "UX_MedicationRequests_ClinicId_Id"
     ON public."MedicationRequests" ("ClinicId","Id");
@@ -36,7 +36,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS "UX_MedicationRequests_ClinicId_OperationId" O
 CREATE INDEX IF NOT EXISTS "IX_MedicationRequests_ClinicId_PatientId_AuthoredAt" ON public."MedicationRequests" ("ClinicId","PatientId","AuthoredAt" DESC);
 CREATE INDEX IF NOT EXISTS "IX_MedicationRequests_ClinicId_Status_AuthoredAt" ON public."MedicationRequests" ("ClinicId","Status","AuthoredAt" DESC);
 CREATE INDEX IF NOT EXISTS "IX_MedicationRequests_ClinicId_PrescriberId" ON public."MedicationRequests" ("ClinicId","PrescriberId");
-DO $
+DO $phase6$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='FK_MedicationRequests_Clinics_ClinicId') THEN
         ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "FK_MedicationRequests_Clinics_ClinicId"
@@ -51,8 +51,7 @@ BEGIN
             FOREIGN KEY ("ClinicId","PrescriberId") REFERENCES public."Staff" ("ClinicId","Id") ON DELETE RESTRICT;
     END IF;
 END
-$;
-
+$phase6$;
 
 ALTER TABLE public."MedicationRequests" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."MedicationRequests" FORCE ROW LEVEL SECURITY;
