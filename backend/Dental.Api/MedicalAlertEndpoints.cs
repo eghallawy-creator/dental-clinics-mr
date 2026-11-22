@@ -21,7 +21,7 @@ public static class MedicalAlertEndpoints
 
     public static IEndpointRouteBuilder MapMedicalAlerts(this IEndpointRouteBuilder routes)
     {
-        routes.MapGet("/api/v1/patients/{patientId:guid}/medical-alerts", async (
+        routes.MapGet("patients/{patientId:guid}/medical-alerts", async (
             Guid patientId, ClaimsPrincipal user, DentalDb db) =>
         {
             var clinicId = Security.Clinic(user);
@@ -39,7 +39,7 @@ public static class MedicalAlertEndpoints
             return Results.Ok(result);
         }).RequireAuthorization("medical");
 
-        routes.MapPost("/api/v1/patients/{patientId:guid}/medical-alerts", async (
+        routes.MapPost("patients/{patientId:guid}/medical-alerts", async (
             Guid patientId, CreateMedicalAlert input, ClaimsPrincipal user, DentalDb db) =>
         {
             var clinicId=Security.Clinic(user);
@@ -70,7 +70,7 @@ public static class MedicalAlertEndpoints
                 new{alert.Id,alert.Status,alert.Version,repeated=false});
         }).RequireAuthorization("medical_write");
 
-        routes.MapPut("/api/v1/medical-alerts/{id:guid}/status", async (
+        routes.MapPut("medical-alerts/{id:guid}/status", async (
             Guid id, UpdateMedicalAlertStatus input, ClaimsPrincipal user, DentalDb db) =>
         {
             if(!Statuses.Contains(input.Status)||input.Version<1)

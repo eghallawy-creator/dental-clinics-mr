@@ -21,7 +21,7 @@ public static class PlatformAdminEndpoints
 
     public static IEndpointRouteBuilder MapPlatformAdminRoutes(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapPost("/api/v1/platform/auth/login", async (
+        endpoints.MapPost("platform/auth/login", async (
             PlatformLoginRequest input,
             DentalDb db,
             IPasswordHasher<PlatformAdmin> hasher,
@@ -33,9 +33,8 @@ public static class PlatformAdminEndpoints
                 return Results.Unauthorized();
 
             var email = input.Email.Trim().ToUpperInvariant();
-            var admin = await db.PlatformAdmins.AsNoTracking()
-                .FirstOrDefaultAsync(x => x.EmailNormalized == email && x.Active);
-            if (admin is null ||
+            var admin = await LoginLookup.FindPlatformAdminAsync(db, email);
+            if (admin is null || !admin.Active ||
                 hasher.VerifyHashedPassword(admin, admin.PasswordHash, input.Password) ==
                 PasswordVerificationResult.Failed)
                 return Results.Unauthorized();
@@ -47,19 +46,20 @@ public static class PlatformAdminEndpoints
                 role = Roles.PlatformAdmin,
                 scope = "platform"
             });
-        }).RequireRateLimiting("login");
+        }).RequireRateLimiting("login").AllowAnonymous();
 
-        endpoints.MapGet("/api/v1/platform/overview", async (DentalDb db) =>
+        endpoints.MapGet("platform/overview", async (DentalDb db) =>
         {
             var totalClinics = await db.Clinics.CountAsync();
             var activeClinics = await db.Clinics.CountAsync(x => x.Status == ClinicStatuses.Active);
             var suspendedClinics = await db.Clinics.CountAsync(x => x.Status == ClinicStatuses.Suspended);
             // Aggregate only. No staff identity, email, role or other user-level fields leave the database.
-            var activeStaff = await db.Staff.IgnoreQueryFilters().CountAsync(x => x.Active);
+            var staffCounts = await PlatformStaffCounts.GetAsync(db);
+            var activeStaff = staffCounts.Sum(x => x.ActiveStaffCount);
             return Results.Ok(new { totalClinics, activeClinics, suspendedClinics, activeStaff });
         }).RequireAuthorization("platform_admin");
 
-        endpoints.MapGet("/api/v1/platform/clinics", async (
+        endpoints.MapGet("platform/clinics", async (
             DentalDb db, string? status, int? limit) =>
         {
             var normalizedStatus = string.IsNullOrWhiteSpace(status) || status == "all"
@@ -82,35 +82,28 @@ public static class PlatformAdminEndpoints
                     x.SuspendedAt, x.SuspensionReason, x.Version
                 }).ToListAsync();
 
-            // This is the sole cross-clinic Staff query: a grouped count only.
-            // IgnoreQueryFilters must never be used here to return staff or clinical rows.
-            var counts = await db.Staff.IgnoreQueryFilters().AsNoTracking()
-                .Where(x => x.Active)
-                .GroupBy(x => x.TenantId)
-                .Select(group => new { TenantId = group.Key, Count = group.Count() })
-                .ToListAsync();
+            var counts = await PlatformStaffCounts.GetAsync(db);
 
             var items = clinics.Select(clinic => new
             {
                 clinic.Id, clinic.Name, clinic.Status, clinic.CreatedAt, clinic.MaxUsers,
                 clinic.SuspendedAt, clinic.SuspensionReason, clinic.Version,
-                ActiveStaffCount = counts.FirstOrDefault(x =>
-                    x.TenantId == clinic.Id.ToString("D"))?.Count ?? 0
+                ActiveStaffCount = counts.FirstOrDefault(x => x.ClinicId == clinic.Id)?.ActiveStaffCount ?? 0
             });
             return Results.Ok(new { items });
         }).RequireAuthorization("platform_admin");
 
-        endpoints.MapPost("/api/v1/platform/clinics/{id:guid}/suspend", async (
+        endpoints.MapPost("platform/clinics/{id:guid}/suspend", async (
             Guid id, ClinicLifecycleRequest input, ClaimsPrincipal principal, DentalDb db) =>
             await ChangeClinicStatus(id, input, principal, db, suspend: true))
             .RequireAuthorization("platform_admin");
 
-        endpoints.MapPost("/api/v1/platform/clinics/{id:guid}/reactivate", async (
+        endpoints.MapPost("platform/clinics/{id:guid}/reactivate", async (
             Guid id, ClinicLifecycleRequest input, ClaimsPrincipal principal, DentalDb db) =>
             await ChangeClinicStatus(id, input, principal, db, suspend: false))
             .RequireAuthorization("platform_admin");
 
-        endpoints.MapGet("/api/v1/platform/audit", async (DentalDb db, int? limit) =>
+        endpoints.MapGet("platform/audit", async (DentalDb db, int? limit) =>
         {
             var max = Math.Clamp(limit ?? 50, 1, 100);
             var events = await db.PlatformAuditEvents.AsNoTracking()

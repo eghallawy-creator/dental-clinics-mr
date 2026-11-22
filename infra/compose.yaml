@@ -4,14 +4,17 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_DB: dental_demo
-      POSTGRES_USER: dental_dev
-      POSTGRES_PASSWORD: ${DENTAL_DB_PASSWORD:?Set DENTAL_DB_PASSWORD in .env}
+      POSTGRES_USER: dental_root
+      POSTGRES_PASSWORD: ${DENTAL_DB_ADMIN_PASSWORD:?Set DENTAL_DB_ADMIN_PASSWORD in .env}
+      DENTAL_DB_MIGRATOR_PASSWORD: ${DENTAL_DB_MIGRATOR_PASSWORD:?Set DENTAL_DB_MIGRATOR_PASSWORD in .env}
+      DENTAL_DB_APP_PASSWORD: ${DENTAL_DB_APP_PASSWORD:?Set DENTAL_DB_APP_PASSWORD in .env}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
       - dental_pgdata:/var/lib/postgresql/data
+      - ./postgres/init/01-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U dental_dev -d dental_demo"]
+      test: ["CMD-SHELL", "pg_isready -U dental_root -d dental_demo"]
       interval: 5s
       timeout: 3s
       retries: 10

@@ -12,7 +12,7 @@ public static class AuditEndpoints
 {
     public static IEndpointRouteBuilder MapAuditEvents(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/v1/audit/events", async(
+        app.MapGet("audit/events", async(
             ClaimsPrincipal principal, DentalDb db, int? limit) =>
         {
             var clinic=Security.Clinic(principal);

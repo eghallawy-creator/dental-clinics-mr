@@ -11,7 +11,7 @@ public static class FhirPreviewEndpoints
 {
     public static IEndpointRouteBuilder MapFhirPreview(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/v1/patients/{id:guid}/fhir-preview", async (
+        app.MapGet("patients/{id:guid}/fhir-preview", async (
             Guid id, ClaimsPrincipal principal, DentalDb db, IWebHostEnvironment env) =>
         {
             if(!env.IsDevelopment())

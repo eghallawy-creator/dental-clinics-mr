@@ -16,7 +16,7 @@ public static class StaffEndpoints
 
     public static IEndpointRouteBuilder MapStaffRoutes(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/api/v1/staff", async (ClaimsPrincipal principal, DentalDb db) =>
+        endpoints.MapGet("staff", async (ClaimsPrincipal principal, DentalDb db) =>
         {
             var tenant = Security.Clinic(principal);
             var staff = await db.Staff.AsNoTracking()
@@ -27,7 +27,7 @@ public static class StaffEndpoints
             return Results.Ok(staff);
         }).RequireAuthorization(policy => policy.RequireRole(Roles.Owner));
 
-        endpoints.MapPost("/api/v1/staff", async (
+        endpoints.MapPost("staff", async (
             CreateStaffRequest input,
             ClaimsPrincipal principal,
             DentalDb db,
@@ -47,7 +47,6 @@ public static class StaffEndpoints
 
             // SERIALIZABLE prevents two simultaneous requests from overshooting
             // the clinic's user limit (one request may receive a retryable conflict).
-            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
             var clinic = await db.Clinics.SingleOrDefaultAsync(c => c.Id == tenant);
             if (clinic == null) return Results.NotFound();
             var activeCount = await db.Staff.CountAsync(u => u.TenantId==tenant.ToString("D") && u.Active);
@@ -67,12 +66,12 @@ public static class StaffEndpoints
             db.Staff.Add(user);
             Security.Audit(db, principal, "staff.created", "staff", user.Id);
             await db.SaveChangesAsync();
-            await tx.CommitAsync();
 
             return Results.Created("/api/v1/staff", new { user.Id, user.Name, user.Role });
-        }).RequireAuthorization(policy => policy.RequireRole(Roles.Owner));
+        }).RequireAuthorization(policy => policy.RequireRole(Roles.Owner))
+          .WithMetadata(new TenantTransactionMetadata(IsolationLevel.Serializable));
 
-        endpoints.MapPost("/api/v1/staff/{id:guid}/deactivate", async (
+        endpoints.MapPost("staff/{id:guid}/deactivate", async (
             Guid id, ClaimsPrincipal principal, DentalDb db) =>
         {
             var clinic=Security.Clinic(principal);

@@ -10,7 +10,7 @@ public static class BillingDetailsEndpoints
     public static IEndpointRouteBuilder MapBillingDetails(this IEndpointRouteBuilder routes)
     {
         // Billing-only metadata; no diagnoses, visit notes, alerts or images.
-        routes.MapGet("/api/v1/invoices/{id:guid}", async (Guid id, ClaimsPrincipal user, DentalDb db) =>
+        routes.MapGet("/invoices/{id:guid}", async (Guid id, ClaimsPrincipal user, DentalDb db) =>
         {
             var clinic = Security.Clinic(user);
             var tenant = clinic.ToString("D");

@@ -24,7 +24,7 @@ public static class AppointmentWorkflowEndpoints
     public static IEndpointRouteBuilder MapAppointmentWorkflow(this IEndpointRouteBuilder routes)
     {
         // Reception/booking staff register the patient's arrival, never clinical notes.
-        routes.MapPost("/api/v1/appointments/{id:guid}/check-in",
+        routes.MapPost("/appointments/{id:guid}/check-in",
             (Guid id, ClaimsPrincipal user, DentalDb db) =>
                 AdvanceAsync(id, user, db, AppointmentWorkflowRules.Scheduled,
                     AppointmentWorkflowRules.CheckedIn, "appointment.checked_in"))
@@ -32,7 +32,7 @@ public static class AppointmentWorkflowEndpoints
 
         // A clinician closes the operational appointment only after check-in.
         // The clinical visit is still created separately via POST /api/v1/visits.
-        routes.MapPost("/api/v1/appointments/{id:guid}/check-out",
+        routes.MapPost("/appointments/{id:guid}/check-out",
             (Guid id, ClaimsPrincipal user, DentalDb db) =>
                 AdvanceAsync(id, user, db, AppointmentWorkflowRules.CheckedIn,
                     AppointmentWorkflowRules.Completed, "appointment.completed"))
