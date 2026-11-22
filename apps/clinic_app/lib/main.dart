@@ -405,7 +405,8 @@ class _DentalAppState extends State<DentalApp> {
       await refresh();
     } catch (exception) {
       final networkOrExpiredSession = exception is! DentalApiException ||
-          exception.statusCode == 401 || exception.statusCode >= 500;
+          (exception is DentalApiException &&
+              (exception.statusCode == 401 || exception.statusCode >= 500));
       final session = clinicalSession;
       if (networkOrExpiredSession && session != null && session.isDatabaseOpen) {
         try {
