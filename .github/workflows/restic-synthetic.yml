@@ -58,6 +58,7 @@ jobs:
           bash -n scripts/backup_openbao_snapshot.sh
           bash -n scripts/test_openbao_snapshot_backup.sh
           python3 -m py_compile scripts/validate_offsite_s3_host.py
+          python3 -m py_compile scripts/validate_restic_source.py
           bash -n scripts/test_restic_backup_offsite.sh
           bash -n scripts/restic_init_offsite.sh
           if bash scripts/restic_init_offsite.sh 2>/dev/null; then
