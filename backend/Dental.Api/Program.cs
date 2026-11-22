@@ -37,6 +37,8 @@ builder.Services.AddSingleton<IPasswordHasher<StaffUser>,PasswordHasher<StaffUse
 builder.Services.AddSingleton<IPasswordHasher<PlatformAdmin>,PasswordHasher<PlatformAdmin>>();
 builder.Services.AddSingleton<IMedicalObjectStore>(sp => MedicalObjectStoreFactory.Create(
     sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IHostEnvironment>()));
+builder.Services.Configure<MedicalFileScannerOptions>(config.GetSection("MedicalFileScanner"));
+builder.Services.AddSingleton<IMedicalFileScanner, ClamAvMedicalFileScanner>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o=>{
     o.MapInboundClaims=false;
     o.TokenValidationParameters=new TokenValidationParameters{
