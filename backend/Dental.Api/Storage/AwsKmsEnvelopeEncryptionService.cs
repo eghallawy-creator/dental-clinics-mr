@@ -37,6 +37,8 @@ public interface IEnvelopeEncryptionService
     Task<EnvelopeEncryptionMetadata> EncryptFileAsync(
         string plaintextPath, string ciphertextPath, Guid clinicId, Guid fileId,
         string plaintextSha256, CancellationToken cancellationToken);
+    Task DecryptFileAsync(string ciphertextPath, string plaintextPath, Guid clinicId, Guid fileId,
+        string plaintextSha256, string encryptedDataKeyBase64, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -95,8 +97,15 @@ public sealed class AwsKmsEnvelopeEncryptionService(
             var aad = Encoding.UTF8.GetBytes(
                 $"dental-clinics-mr|DCL1|{clinicId:D}|{fileId:D}|{plaintextSha256.ToUpperInvariant()}");
 
-            using (var aes = new AesGcm(dataKey, TagBytes))
+            try
+            {
+                using var aes = new AesGcm(dataKey, TagBytes);
                 aes.Encrypt(nonce, plaintext, ciphertext, tag, aad);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(plaintext);
+            }
 
             await using (var output = new FileStream(ciphertextPath, FileMode.CreateNew,
                 FileAccess.Write, FileShare.None, 128 * 1024,
@@ -109,8 +118,20 @@ public sealed class AwsKmsEnvelopeEncryptionService(
                 await output.FlushAsync(cancellationToken);
             }
 
-            var digest = Convert.ToHexString(SHA256.HashData(
-                await File.ReadAllBytesAsync(ciphertextPath, cancellationToken)));
+            using var outputHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            await using (var encryptedInput = new FileStream(ciphertextPath, FileMode.Open,
+                FileAccess.Read, FileShare.Read, 128 * 1024,
+                FileOptions.Asynchronous | FileOptions.SequentialScan))
+            {
+                var hashBuffer = new byte[128 * 1024];
+                while (true)
+                {
+                    var read = await encryptedInput.ReadAsync(hashBuffer.AsMemory(), cancellationToken);
+                    if (read == 0) break;
+                    outputHash.AppendData(hashBuffer, 0, read);
+                }
+            }
+            var digest = Convert.ToHexString(outputHash.GetHashAndReset());
             return new EnvelopeEncryptionMetadata(
                 generated.KeyId ?? _options.KeyId,
                 Convert.ToBase64String(generated.CiphertextBlob.ToArray()),
@@ -121,4 +142,68 @@ public sealed class AwsKmsEnvelopeEncryptionService(
             CryptographicOperations.ZeroMemory(dataKey);
         }
     }
+    public async Task DecryptFileAsync(string ciphertextPath, string plaintextPath,
+        Guid clinicId, Guid fileId, string plaintextSha256, string encryptedDataKeyBase64,
+        CancellationToken cancellationToken)
+    {
+        if (!_options.IsValid(out var error)) throw new InvalidOperationException(error);
+        if (clinicId == Guid.Empty || fileId == Guid.Empty ||
+            plaintextSha256.Length != 64 || !plaintextSha256.All(Uri.IsHexDigit))
+            throw new ArgumentException("Valid clinic/file UUIDs and plaintext SHA-256 are required.");
+
+        var wrappedKey = Convert.FromBase64String(encryptedDataKeyBase64);
+        var context = new Dictionary<string, string>
+        {
+            ["application"] = "dental-clinics-mr",
+            ["purpose"] = "clinical-file",
+            ["clinic_id"] = clinicId.ToString("D"),
+            ["file_id"] = fileId.ToString("D")
+        };
+        var decryptedKey = await kms.DecryptAsync(new DecryptRequest
+        {
+            CiphertextBlob = new MemoryStream(wrappedKey, writable: false),
+            KeyId = _options.KeyId,
+            EncryptionContext = context
+        }, cancellationToken);
+
+        var dataKey = decryptedKey.Plaintext.ToArray();
+        try
+        {
+            if (dataKey.Length != 32)
+                throw new CryptographicException("KMS returned an invalid AES-256 data key.");
+            var encrypted = await File.ReadAllBytesAsync(ciphertextPath, cancellationToken);
+            if (encrypted.Length < Magic.Length + NonceBytes + TagBytes ||
+                !encrypted.AsSpan(0, Magic.Length).SequenceEqual(Magic))
+                throw new InvalidDataException("Unknown or truncated encrypted clinical object format.");
+
+            var nonceOffset = Magic.Length;
+            var tagOffset = nonceOffset + NonceBytes;
+            var cipherOffset = tagOffset + TagBytes;
+            var nonce = encrypted.AsSpan(nonceOffset, NonceBytes).ToArray();
+            var tag = encrypted.AsSpan(tagOffset, TagBytes).ToArray();
+            var cipher = encrypted.AsSpan(cipherOffset).ToArray();
+            var plaintext = new byte[cipher.Length];
+            var aad = Encoding.UTF8.GetBytes(
+                $"dental-clinics-mr|DCL1|{clinicId:D}|{fileId:D}|{plaintextSha256.ToUpperInvariant()}");
+            try
+            {
+                using var aes = new AesGcm(dataKey, TagBytes);
+                aes.Decrypt(nonce, cipher, tag, plaintext, aad);
+                var actual = Convert.ToHexString(SHA256.HashData(plaintext));
+                if (!CryptographicOperations.FixedTimeEquals(
+                    Convert.FromHexString(actual), Convert.FromHexString(plaintextSha256)))
+                    throw new CryptographicException("Decrypted clinical file SHA-256 mismatch.");
+                await File.WriteAllBytesAsync(plaintextPath, plaintext, cancellationToken);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(plaintext);
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(dataKey);
+        }
+    }
+
 }
