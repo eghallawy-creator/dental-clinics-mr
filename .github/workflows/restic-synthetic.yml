@@ -1,8 +1,30 @@
 name: Synthetic-only restic backup drill
 
 on:
-  workflow_call:
+  pull_request:
+    paths:
+      - '.github/workflows/restic-synthetic.yml'
+      - 'infra/backup/**'
+      - 'infra/compose.yaml'
+      - 'scripts/drill_restic_*.sh'
+      - 'scripts/restic_*.sh'
+      - 'scripts/test_restic_*.sh'
+      - 'scripts/backup_alert.sh'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/restic-synthetic.yml'
+      - 'infra/backup/**'
+      - 'infra/compose.yaml'
+      - 'scripts/drill_restic_*.sh'
+      - 'scripts/restic_*.sh'
+      - 'scripts/test_restic_*.sh'
+      - 'scripts/backup_alert.sh'
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
