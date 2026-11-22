@@ -143,7 +143,7 @@ The Fastfile now defines two explicitly gated release lanes:
 - `fastlane android release`: creates a signed AAB, verifies its signature, then uploads a **draft** to the Google Play **internal** track only.
 - `fastlane ios testflight`: retrieves existing distribution credentials using read-only `match`, builds a signed IPA, then uploads it to TestFlight only. It does not submit a public App Store release.
 
-Both lanes require `CONFIRM_*_UPLOAD=true`, a production `API_BASE_URL` using public HTTPS, and a committed `apps/clinic_app/pubspec.lock`. The lane fails closed when the lockfile or required credentials are missing.
+Both lanes require `CONFIRM_*_UPLOAD=true`, a production `API_BASE_URL` using public HTTPS, and committed `apps/clinic_app/pubspec.lock` and root `Gemfile.lock`. The lane fails closed when the lockfile or required credentials are missing.
 
 Android protected secrets:
 - `ANDROID_KEYSTORE_BASE64`
