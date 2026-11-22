@@ -422,7 +422,10 @@ app.MapSyntheticImages();
 app.MapClinicalModules();
 app.MapAuditEvents();
 app.MapMedicalAlerts();
-if(config.GetValue<bool>("ObjectStorage:SeaweedS3:Enabled"))
+// Clinical file upload is a synthetic-data development feature until scanning,
+ // envelope encryption, production migrations, and restore controls are independently verified.
+if(config.GetValue<bool>("ObjectStorage:SeaweedS3:Enabled") &&
+   app.Environment.IsDevelopment() && config["DENTAL_DEMO_SCHEMA"] == "true")
     app.MapClinicalFileEndpoints();
 app.MapPlatformAdminRoutes();
 app.MapFhirPreview();
