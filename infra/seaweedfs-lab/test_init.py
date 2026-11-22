@@ -42,6 +42,11 @@ class LabConfigTests(unittest.TestCase):
         self.assertIn("- -s3.encryptVolumeData=true", compose)
         self.assertIn("- -s3.iam.readOnly=true", compose)
         self.assertIn("WEED_S3_SSE_KEK_PASSPHRASE", compose)
+        self.assertIn('127.0.0.1:3310:3310', compose)
+        self.assertIn("CLAMD_CONF_StreamMaxLength: 80M", compose)
+        self.assertIn("CLAMD_CONF_MaxFileSize: 80M", compose)
+        self.assertIn("CLAMD_CONF_MaxScanSize: 128M", compose)
+        self.assertIn("CLAMD_CONF_ReadTimeout: 180", compose)
 
 if __name__ == "__main__":
     unittest.main()
