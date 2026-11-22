@@ -46,6 +46,21 @@ assert headers.get("X-Content-Type-Options") == "nosniff"
 assert "no-store" in headers.get("Cache-Control", "")
 assert headers.get("Pragma") == "no-cache"
 
+tus_path = None
+if manifest.get("tusFileId"):
+    tus_path = (
+        "/api/v1/patients/" + manifest["patientId"] +
+        "/medical-files/" + manifest["tusFileId"]
+    )
+    status, tus_payload, tus_headers = request("GET", tus_path, token)
+    assert status == 200, f"restored TUS medical file was not downloadable: HTTP {status}"
+    expected_tus = base64.b64decode(manifest["tusPayload"])
+    assert tus_payload == expected_tus, "restored TUS file bytes differ from the pre-backup payload"
+    assert hashlib.sha256(tus_payload).hexdigest() == manifest["tusSha256"]
+    assert tus_headers.get("X-Content-Type-Options") == "nosniff"
+    assert "no-store" in tus_headers.get("Cache-Control", "")
+    assert tus_headers.get("Pragma") == "no-cache"
+
 # The same restore must preserve both clinics' independent objects and tenant
 # boundaries. The fixture is created by smoke_api.py using synthetic bytes only.
 clinic_b_patient_id = manifest.get("clinicBPatientId")
@@ -74,6 +89,9 @@ if clinic_b_patient_id and clinic_b_file_id:
     assert status == 404, "clinic A must not read clinic B's restored medical file"
     status, _, _ = request("GET", path, token_b)
     assert status == 404, "clinic B must not read clinic A's restored medical file"
+    if tus_path is not None:
+        status, _, _ = request("GET", tus_path, token_b)
+        assert status == 404, "clinic B must not read clinic A's restored TUS medical file"
 
-print("PASS: Restic-restored SeaweedFS objects remain byte-identical, SHA-256 verified and isolated across clinics.")
+print("PASS: Restic-restored direct and TUS SeaweedFS objects remain byte-identical, SHA-256 verified and isolated across clinics.")
 manifest_path.unlink(missing_ok=True)
