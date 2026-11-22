@@ -300,7 +300,7 @@ public static class MedicalFileEndpoints
                     CryptographicOperations.ZeroMemory(sensitiveUploadBuffer);
                 TransferSlots.Release();
             }
-        }).RequireAuthorization("medical_write");
+        }).RequireAuthorization("medical_write").RequireRateLimiting("medical_direct_upload");
 
         api.MapGet("/patients/{patientId:guid}/medical-files/{fileId:guid}", async (
             Guid patientId, Guid fileId, ClaimsPrincipal user, DentalDb db,
