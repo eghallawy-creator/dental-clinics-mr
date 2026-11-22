@@ -1,23 +1,7 @@
 name: Synthetic-only restic backup drill
 
 on:
-  pull_request:
-    paths:
-      - "scripts/drill_restic_synthetic.sh"
-      - "scripts/drill_restic_s3_synthetic.sh"
-      - "infra/backup/env/**"
-      - "infra/backup/systemd/**"
-      - "scripts/backup_alert.sh"
-      - "scripts/test_restic_backup.sh"
-      - "infra/backup/systemd/dental-restic-verify.timer"
-      - "infra/backup/systemd/dental-restic-verify.service"
-      - "scripts/restic_verify.sh"
-      - "infra/backup/restic.s3.env.example"
-      - "scripts/test_restic_backup_offsite.sh"
-      - "scripts/restic_backup_offsite.sh"
-      - "scripts/restic_init_offsite.sh"
-      - "scripts/restic_backup.sh"
-      - ".github/workflows/restic-synthetic.yml"
+  workflow_call:
   workflow_dispatch:
 
 permissions:

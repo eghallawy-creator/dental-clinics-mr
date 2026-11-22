@@ -1,29 +1,7 @@
 name: pgBackRest synthetic backup and PITR restore
 
 on:
-  pull_request:
-    paths:
-      - "infra/backup/**"
-      - "infra/compose.yaml"
-      - "scripts/drill_pgbackrest_synthetic.sh"
-      - "scripts/drill_pgbackrest_s3_synthetic.sh"
-      - "infra/backup/env/**"
-      - "infra/backup/systemd/**"
-      - "scripts/test_restic_backup.sh"
-      - "scripts/test_restic_backup_offsite.sh"
-      - "scripts/restic_backup_offsite.sh"
-      - "scripts/restic_init_offsite.sh"
-      - "infra/backup/systemd/dental-restic-verify.timer"
-      - "infra/backup/systemd/dental-restic-verify.service"
-      - "infra/backup/systemd/dental-pgbackrest-verify.timer"
-      - "infra/backup/systemd/dental-pgbackrest-verify.service"
-      - "scripts/restic_verify.sh"
-      - "scripts/pgbackrest_verify.sh"
-      - "scripts/backup_alert.sh"
-      - "scripts/restic_backup.sh"
-      - "scripts/pgbackrest_backup.sh"
-      - "scripts/pgbackrest_init.sh"
-      - ".github/workflows/pgbackrest-synthetic.yml"
+  workflow_call:
   workflow_dispatch:
 
 permissions:
