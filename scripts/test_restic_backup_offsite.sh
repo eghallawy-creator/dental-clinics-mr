@@ -20,6 +20,10 @@ if [[ "$1" != "version" && ( -n "${AWS_PROFILE:-}" || -n "${AWS_DEFAULT_PROFILE:
   printf '%s\n' 'ambient AWS profile/endpoint leaked into Restic process' >&2
   exit 10
 fi
+if [[ "$1" != "version" && "${AWS_EC2_METADATA_DISABLED:-}" != "true" ]]; then
+  printf '%s\n' 'AWS metadata credentials were not disabled' >&2
+  exit 11
+fi
 printf '%s\n' "$*" >> "$RESTIC_TEST_LOG"
 case "$1" in
   version) printf '%s\n' 'restic 0.20.0 compiled with go1.23.0' ;;
@@ -114,6 +118,24 @@ RESTIC_PASSWORD_FILE="$work/password-link" bash "$script" >/dev/null 2>&1 && {
 ln -s "$work/cache" "$work/cache-link"
 RESTIC_CACHE_DIR="$work/cache-link" bash "$script" >/dev/null 2>&1 && {
   printf '%s\n' 'FAIL: symlinked Restic cache directory was accepted.' >&2
+  exit 1
+}
+
+# Initialization and full verification must use the same strict off-site endpoint policy.
+before_guard_calls="$(wc -l < "$RESTIC_TEST_LOG")"
+RESTIC_REPOSITORY="s3:https://seaweedfs:8333/bucket/prefix" DENTAL_RESTIC_INIT_CONFIRM=I_UNDERSTAND \
+  bash "$repo_root/scripts/restic_init_offsite.sh" >/dev/null 2>&1 && {
+  printf '%s\n' 'FAIL: Restic initialization accepted the synthetic SeaweedFS lab endpoint.' >&2
+  exit 1
+}
+RESTIC_REPOSITORY="s3:https://seaweedfs:8333/bucket/prefix" \
+  bash "$repo_root/scripts/restic_verify.sh" >/dev/null 2>&1 && {
+  printf '%s\n' 'FAIL: Restic verification accepted the synthetic SeaweedFS lab endpoint.' >&2
+  exit 1
+}
+after_guard_calls="$(wc -l < "$RESTIC_TEST_LOG")"
+[[ "$before_guard_calls" == "$after_guard_calls" ]] || {
+  printf '%s\n' 'FAIL: init/verify reached Restic before rejecting the local S3 endpoint.' >&2
   exit 1
 }
 
