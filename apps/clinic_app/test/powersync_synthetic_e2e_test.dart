@@ -150,13 +150,24 @@ Future<void> _verifyClinic({
       path: path,
       encryption: ps.EncryptionOptions(key: key),
     ));
-    await reopened.initialize();
-    final persistedRows = await reopened.getAll(
-      'SELECT fake_label FROM fake_events ORDER BY fake_label',
-    );
-    expect(persistedRows.map((row) => row['fake_label'] as String).toList(), [expectedLabel]);
-    await reopened.disconnectAndClear();
-    await reopened.close();
+    try {
+      await reopened.initialize();
+      final persistedRows = await reopened.getAll(
+        'SELECT fake_label FROM fake_events ORDER BY fake_label',
+      );
+      expect(persistedRows.map((row) => row['fake_label'] as String).toList(), [expectedLabel]);
+    } finally {
+      try {
+        await reopened.disconnectAndClear();
+      } catch (_) {
+        // Best-effort cleanup if initialization failed.
+      }
+      try {
+        await reopened.close();
+      } catch (_) {
+        // Preserve the original test failure.
+      }
+    }
     await vault.clearDemoKey();
 
     await auth.revokeCurrentDevice();
