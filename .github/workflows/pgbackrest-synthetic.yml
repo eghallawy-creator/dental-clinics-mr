@@ -6,6 +6,7 @@ on:
       - "infra/backup/**"
       - "infra/compose.yaml"
       - "scripts/drill_pgbackrest_synthetic.sh"
+      - "scripts/drill_pgbackrest_s3_synthetic.sh"
       - ".github/workflows/pgbackrest-synthetic.yml"
   workflow_dispatch:
 
