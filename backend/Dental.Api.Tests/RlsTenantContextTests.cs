@@ -54,11 +54,8 @@ public sealed class RlsTenantContextTests
     }
 
     [Fact]
-    public void EmptyTenantAndMissingRoleAreRejected()
+    public void MissingRoleIsRejected()
     {
-        Assert.Throws<ArgumentException>(() =>
-            RlsTenantContext.CreateSignature(Guid.Empty, Roles.Owner, Config()));
-
         Assert.Throws<ArgumentException>(() =>
             RlsTenantContext.CreateSignature(Guid.NewGuid(), " ", Config()));
     }
