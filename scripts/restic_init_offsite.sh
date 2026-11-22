@@ -59,6 +59,12 @@ unset AWS_PROFILE AWS_DEFAULT_PROFILE AWS_SHARED_CREDENTIALS_FILE AWS_CONFIG_FIL
   AWS_CONTAINER_CREDENTIALS_RELATIVE_URI AWS_CONTAINER_CREDENTIALS_FULL_URI AWS_SESSION_TOKEN || true
 export AWS_EC2_METADATA_DISABLED=true
 export RESTIC_REPOSITORY RESTIC_PASSWORD_FILE
+RESTIC_S3_BUCKET_LOOKUP="${RESTIC_S3_BUCKET_LOOKUP:-auto}"
+case "$RESTIC_S3_BUCKET_LOOKUP" in
+  auto|dns|path) ;;
+  *) printf '%s\\n' 'RESTIC_S3_BUCKET_LOOKUP must be auto, dns or path.' >&2; exit 2 ;;
+esac
+restic_cmd=(restic -o "s3.region=$AWS_DEFAULT_REGION" -o "s3.bucket-lookup=$RESTIC_S3_BUCKET_LOOKUP")
 RESTIC_CACHE_DIR="${RESTIC_CACHE_DIR:-/var/cache/restic}"
 [[ "$RESTIC_CACHE_DIR" == /* && ! -L "$RESTIC_CACHE_DIR" ]] || {
   printf '%s\n' 'RESTIC_CACHE_DIR must be an absolute non-symlink path.' >&2
@@ -73,10 +79,10 @@ chmod 700 "$RESTIC_CACHE_DIR"
 export RESTIC_CACHE_DIR
 
 # Refuse to initialize an existing or unreachable repository implicitly.
-if restic cat config >/dev/null 2>&1; then
+if "${restic_cmd[@]}" cat config >/dev/null 2>&1; then
   printf '%s\n' 'Repository already exists; refusing to initialize or overwrite it.' >&2
   exit 2
 fi
-restic init
-restic check --read-data
+"${restic_cmd[@]}" init
+"${restic_cmd[@]}" check --read-data
 printf '%s\n' 'PASS: off-site Restic repository initialized and metadata-checked.'
