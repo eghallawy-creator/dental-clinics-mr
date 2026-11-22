@@ -32,7 +32,7 @@ class DentalApp extends StatefulWidget {
   State<DentalApp> createState() => _DentalAppState();
 }
 
-class _DentalAppState extends State<DentalApp> {
+class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
   final messenger = GlobalKey<ScaffoldMessengerState>();
   final appNavigator = GlobalKey<NavigatorState>();
   final address = TextEditingController(text: const String.fromEnvironment(
@@ -57,7 +57,42 @@ class _DentalAppState extends State<DentalApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _restoreSession();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_resumeClinicalSession());
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      final session = clinicalSession;
+      if (session != null) unawaited(session.pauseSync());
+    }
+  }
+
+  Future<void> _resumeClinicalSession() async {
+    final session = clinicalSession;
+    if (session == null || !session.isDatabaseOpen) return;
+    if (session.isOnlineSyncEnabled) {
+      try {
+        await session.resumeOnlineSync();
+        await refresh();
+      } catch (exception) {
+        try {
+          await session.pauseSync();
+        } catch (_) {}
+        if (await _refreshLocal()) {
+          message('عاد التطبيق دون اتصال؛ يستمر العمل المحلي ضمن مدة التصريح.');
+        } else {
+          await logout();
+        }
+      }
+    } else if (!await _refreshLocal()) {
+      await logout();
+    }
   }
 
   Future<String> _clinicalDatabasePath(String scope) async {
@@ -262,6 +297,7 @@ class _DentalAppState extends State<DentalApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     final session = clinicalSession;
     if (session != null) unawaited(session.close());
     address.dispose();
