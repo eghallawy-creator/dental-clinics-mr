@@ -25,6 +25,13 @@ public sealed class ClamAvMedicalFileScannerTests
     }
 
     [Fact]
+    public async Task RejectsIfAnyClamAvReplyRecordReportsAnInfection()
+    {
+        var result = await ScanWithResponseAsync("stream: OK\\0stream: Eicar-Test-Signature FOUND");
+        Assert.False(result);
+    }
+
+    [Fact]
     public async Task FailsClosedForAnUnknownScannerResponse()
     {
         await Assert.ThrowsAsync<IOException>(
