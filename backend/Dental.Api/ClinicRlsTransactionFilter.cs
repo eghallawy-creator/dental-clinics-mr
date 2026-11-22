@@ -22,14 +22,13 @@ public sealed class ClinicRlsTransactionFilter : IEndpointFilter
         var http = context.HttpContext;
         var principal = http.User;
 
-        // Both login endpoints use tightly scoped SECURITY DEFINER lookup functions;
-        // they run before an authenticated tenant context exists.
-        if (principal.Identity?.IsAuthenticated != true ||
-            http.Request.Path.Equals("/api/v1/auth/login", StringComparison.OrdinalIgnoreCase) ||
+        // Only the two login endpoints may run without an authenticated tenant context.
+        if (http.Request.Path.Equals("/api/v1/auth/login", StringComparison.OrdinalIgnoreCase) ||
             http.Request.Path.Equals("/api/v1/platform/auth/login", StringComparison.OrdinalIgnoreCase))
-        {
             return await next(context);
-        }
+
+        if (principal.Identity?.IsAuthenticated != true)
+            return Results.Unauthorized();
 
         if (!Guid.TryParse(principal.FindFirst("clinic_id")?.Value, out var clinicId) ||
             !Guid.TryParse(principal.FindFirst("sub")?.Value, out var actorId) ||
