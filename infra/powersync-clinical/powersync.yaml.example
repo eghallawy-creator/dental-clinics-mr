@@ -1,0 +1,30 @@
+# Copy to powersync.yaml only after completing the gates in README.md.
+# This service is NOT started by the main development compose file.
+replication:
+  connections:
+    - type: postgresql
+      # Use a dedicated logical-replication account and TLS-verified connection URI.
+      uri: !env PS_DENTAL_SOURCE_URI
+
+storage:
+  # PowerSync 1.29.1 supports PostgreSQL bucket storage. Use a separate
+  # database and a least-privilege storage account.
+  type: postgresql
+  uri: !env PS_DENTAL_STORAGE_URI
+
+port: 8080
+
+sync_config:
+  path: sync-config.yaml
+
+client_auth:
+  # The API exposes only public RSA parameters. The private signing key stays
+  # in the API secret mount and is never copied into the PowerSync container.
+  jwks_uri: !env PS_DENTAL_JWKS_URI
+  audience:
+    - dental-powersync
+
+system:
+  logging:
+    level: info
+    format: json

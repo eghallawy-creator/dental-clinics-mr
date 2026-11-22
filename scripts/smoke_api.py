@@ -3,6 +3,7 @@
 import json
 import os
 import uuid
+from datetime import datetime, timedelta, timezone
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -46,6 +47,12 @@ expect(401, call("POST", "/api/v1/auth/login", data={
 a = login("clinic-a@example.invalid")
 b = login("clinic-b@example.invalid")
 assert call("GET", "/api/v1/me", a)[1]["clinicId"] != call("GET", "/api/v1/me", b)[1]["clinicId"]
+expect(409, call("POST", "/api/v1/staff", b, {
+    "name": "Cross-clinic duplicate email",
+    "email": "clinic-a@example.invalid",
+    "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"],
+    "role": "assistant",
+})[0], "global staff email uniqueness returns conflict without exposing cross-clinic Staff rows")
 
 op_id = str(uuid.uuid4())
 data = {"operationId": op_id, "name": "Synthetic Patient A", "phone": "0000"}
@@ -615,7 +622,8 @@ clinic_b_id = call("GET", "/api/v1/me", b)[1]["clinicId"]
 items = directory["items"]
 assert {clinic_a_id, clinic_b_id}.issubset({item["id"] for item in items})
 expected_fields = {"id", "name", "status", "createdAt", "maxUsers",
-                   "suspendedAt", "suspensionReason", "version", "activeStaffCount"}
+                   "suspendedAt", "suspensionReason", "version", "activeStaffCount",
+                   "subscription"}
 assert all(set(item.keys()) == expected_fields for item in items)
 assert all("patient" not in key.lower() and "clinical" not in key.lower()
            for item in items for key in item)
@@ -662,5 +670,140 @@ expect(200, call("GET", "/api/v1/patients", a)[0],
 expect(409, call("POST", "/api/v1/platform/clinics/" + clinic_a_id + "/reactivate",
                  platform, {"reason": "Duplicate reactivation"})[0],
        "duplicate clinic reactivation rejected")
+
+# Subscription control plane: create a plan, provision a clinic + owner, assign
+# a manual MRU subscription, preserve snapshots, and cancel without deleting users.
+expect(403, call("GET", "/api/v1/platform/plans", a)[0],
+       "clinic owner cannot read platform plans")
+expect(401, call("GET", "/api/v1/platform/plans")[0],
+       "anonymous plan catalogue access denied")
+
+code, plan = call("POST", "/api/v1/platform/plans", platform, {
+    "code": "ci-starter",
+    "name": "CI Starter",
+    "description": "Synthetic integration-test plan",
+    "monthlyPriceMru": 250.00,
+    "maxUsers": 5,
+})
+expect(201, code, "platform creates MRU subscription plan")
+plan_id = plan["id"]
+assert plan["currency"] == "MRU" and plan["monthlyPriceMru"] == 250
+
+owner_password = "ProvisionedOwnerPassword_123"
+code, provisioned = call("POST", "/api/v1/platform/clinics", platform, {
+    "name": "Synthetic Provisioned Clinic",
+    "ownerName": "Synthetic Clinic Owner",
+    "ownerEmail": "provisioned-owner@example.invalid",
+    "ownerPassword": owner_password,
+})
+expect(201, code, "platform creates clinic and initial owner atomically")
+new_clinic_id = provisioned["id"]
+assert provisioned["maxUsers"] == 1
+assert "ownerPassword" not in provisioned
+expect(409, call("POST", "/api/v1/platform/clinics", platform, {
+    "name": "Duplicate Email Clinic",
+    "ownerName": "Duplicate Owner",
+    "ownerEmail": "provisioned-owner@example.invalid",
+    "ownerPassword": owner_password,
+})[0], "clinic provisioning rejects globally reused owner email")
+code, provisioned_login = call("POST", "/api/v1/auth/login", data={
+    "email": "provisioned-owner@example.invalid",
+    "password": owner_password,
+})
+expect(200, code, "new clinic owner can sign in")
+provisioned_token = provisioned_login["accessToken"]
+assert call("GET", "/api/v1/me", provisioned_token)[1]["clinicId"] == new_clinic_id
+
+trial_start = datetime.now(timezone.utc)
+trial_end = trial_start + timedelta(days=14)
+subscription_end_before_trial = trial_start + timedelta(days=7)
+expect(400, call("PUT", "/api/v1/platform/clinics/" + new_clinic_id + "/subscription",
+    platform, {
+        "planId": plan_id,
+        "status": "trial",
+        "startsAt": trial_start.isoformat(),
+        "trialEndsAt": trial_end.isoformat(),
+        "endsAt": subscription_end_before_trial.isoformat(),
+    })[0], "subscription end cannot precede the trial end")
+
+code, assigned = call("PUT", "/api/v1/platform/clinics/" + new_clinic_id + "/subscription",
+    platform, {
+        "planId": plan_id,
+        "status": "active",
+        "startsAt": "2026-11-22T00:00:00Z",
+    })
+expect(201, code, "platform assigns active plan to clinic")
+subscription_id = assigned["id"]
+assert assigned["monthlyPriceMru"] == 250 and assigned["maxUsers"] == 5
+code, provisioned_directory = call("GET", "/api/v1/platform/clinics?status=all&limit=100", platform)
+expect(200, code, "platform directory shows current plan metadata")
+new_clinic_row = next(item for item in provisioned_directory["items"] if item["id"] == new_clinic_id)
+assert new_clinic_row["subscription"]["planCode"] == "ci-starter"
+assert new_clinic_row["maxUsers"] == 5
+code, subscription_list = call("GET", "/api/v1/platform/subscriptions?limit=100", platform)
+expect(200, code, "platform lists subscription assignments")
+assert any(item["id"] == subscription_id and item["isCurrent"] for item in subscription_list["items"])
+
+# Plan edits affect new assignments; existing subscription keeps its price/seat snapshot.
+code, updated_plan = call("PUT", "/api/v1/platform/plans/" + plan_id, platform, {
+    "name": "CI Starter Updated",
+    "description": "Updated synthetic plan",
+    "monthlyPriceMru": 300.00,
+    "maxUsers": 8,
+    "active": True,
+})
+expect(200, code, "platform updates plan catalogue")
+assert updated_plan["monthlyPriceMru"] == 300 and updated_plan["maxUsers"] == 8
+code, subscription_list = call("GET", "/api/v1/platform/subscriptions?limit=100", platform)
+expect(200, code, "subscription history remains readable after plan edit")
+snapshot = next(item for item in subscription_list["items"] if item["id"] == subscription_id)
+assert snapshot["monthlyPriceMru"] == 250 and snapshot["maxUsers"] == 5
+
+# Fill the plan's five account seats, then cancel: existing accounts remain active,
+# but the owner-only fallback prevents adding any further account.
+for index, role in enumerate(["dentist", "assistant", "reception", "accountant"]):
+    expect(201, call("POST", "/api/v1/staff", provisioned_token, {
+        "name": "Provisioned Staff " + str(index),
+        "email": "provisioned-staff-" + str(index) + "@example.invalid",
+        "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"],
+        "role": role,
+    })[0], "new plan allows provisioned staff " + role)
+expect(409, call("POST", "/api/v1/staff", provisioned_token, {
+    "name": "Over Limit", "email": "provisioned-sixth@example.invalid",
+    "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"], "role": "assistant",
+})[0], "subscription account limit enforced")
+assert len(call("GET", "/api/v1/staff", provisioned_token)[1]) == 5
+
+code, cancelled = call("POST", "/api/v1/platform/subscriptions/" + subscription_id + "/cancel",
+    platform, {"reason": "Synthetic cancellation test"})
+expect(200, code, "platform cancels current subscription")
+assert cancelled["status"] == "cancelled" and cancelled["maxUsers"] == 1
+assert len(call("GET", "/api/v1/staff", provisioned_token)[1]) == 5
+expect(409, call("POST", "/api/v1/staff", provisioned_token, {
+    "name": "After Cancellation", "email": "provisioned-after-cancel@example.invalid",
+    "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"], "role": "assistant",
+})[0], "cancelled subscription prevents adding new accounts without deleting existing users")
+code, cancelled_rows = call("GET", "/api/v1/platform/subscriptions?status=cancelled", platform)
+expect(200, code, "platform filters cancelled subscription history")
+assert any(item["id"] == subscription_id and not item["isCurrent"] for item in cancelled_rows["items"])
+
+# A deactivated plan remains in history but cannot be assigned again.
+code, inactive_plan = call("PUT", "/api/v1/platform/plans/" + plan_id, platform, {
+    "name": "CI Starter Updated",
+    "description": "No new assignments",
+    "monthlyPriceMru": 300.00,
+    "maxUsers": 8,
+    "active": False,
+})
+expect(200, code, "platform deactivates plan")
+expect(400, call("PUT", "/api/v1/platform/clinics/" + new_clinic_id + "/subscription",
+    platform, {"planId": plan_id, "status": "active"})[0],
+    "inactive plan cannot be assigned")
+
+code, provisioned_audit = call("GET", "/api/v1/platform/audit?limit=100", platform)
+expect(200, code, "platform audit includes provisioning and billing metadata")
+actions = {event["action"] for event in provisioned_audit["items"]}
+assert {"clinic.created", "plan.created", "plan.updated",
+        "subscription.assigned", "subscription.cancelled"}.issubset(actions)
 
 print("All synthetic API smoke tests passed.")

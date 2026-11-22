@@ -31,3 +31,28 @@ Appointments require patientId, startsAt, endsAt (ISO timestamps), and optional 
 See docs/DENTALERP_WORKFLOW_ADAPTATION.md for scope and tests.
 
 Inter-clinic records, consent and device sync endpoints are NOT implemented.
+
+
+## Platform Super Admin (separate role)
+
+Platform login: POST /api/v1/platform/auth/login with the platform-admin email and password. Use its accessToken as a Bearer token. GET /api/v1/me returns the platform identity when the token role is platform_admin.
+
+Metadata-only control-plane routes (all require platform_admin):
+
+- GET /api/v1/platform/overview
+- GET /api/v1/platform/clinics?status=all&limit=100
+- POST /api/v1/platform/clinics — create a clinic and its first owner in one serializable transaction. Body: { "name": "Clinic", "ownerName": "Owner", "ownerEmail": "owner@example.mr", "ownerPassword": "at-least-12-characters" }.
+- POST /api/v1/platform/clinics/{clinicId}/suspend and /reactivate — body requires a reason of 5–300 characters.
+- GET /api/v1/platform/plans
+- POST /api/v1/platform/plans — body: { "code": "starter", "name": "Starter", "description": "Optional", "monthlyPriceMru": 250.00, "maxUsers": 5 }.
+- PUT /api/v1/platform/plans/{planId} — update the catalogue fields and active flag.
+- GET /api/v1/platform/subscriptions?limit=100
+- PUT /api/v1/platform/clinics/{clinicId}/subscription — body: { "planId": "UUID", "status": "active", "startsAt": "2026-11-22T00:00:00Z" }. Trial assignment uses status=trial and requires trialEndsAt after startsAt.
+- POST /api/v1/platform/subscriptions/{subscriptionId}/cancel — body requires a reason of 5–300 characters.
+- GET /api/v1/platform/audit?limit=100
+
+All prices and subscription snapshots are in MRU. Updating a plan affects future assignments only; existing subscriptions retain the assigned monthly price and account limit. Cancelling a subscription preserves its history and existing staff accounts, while reducing the clinic's account limit for new provisioning to one (owner-only fallback).
+
+Important: this is manual subscription administration only. There is no payment gateway, card collection, recurring charge, invoice, tax, proration, refund, automated renewal or automatic expiry processing. Clinic provisioning creates an owner password hash but does not send an email; the platform operator must deliver the initial password through a secure out-of-band channel. Password reset and first-login password-change flows remain future work.
+
+The platform role is not a clinic role and cannot use patient or clinical endpoints. Platform responses expose clinic directory metadata and aggregate active-account counts only; they do not return patient records, clinical notes, odontograms, images, invoices or payments.
