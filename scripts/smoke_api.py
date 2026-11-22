@@ -115,7 +115,7 @@ assert sync_claims["scope"] == "clinic_sync:read"
 assert sync_claims["device_id"] == sync_device_id_a
 assert sync_claims["parameters"] == {
     "clinic_id": me_a["clinicId"], "role": "owner",
-    "device_id": sync_device_id_a
+    "device_id": sync_device_id_a, "scope": "clinic_sync:read"
 }
 assert 0 < sync_claims["exp"] - sync_claims["iat"] <= 300
 assert sync_result["expiresInSeconds"] == 300
