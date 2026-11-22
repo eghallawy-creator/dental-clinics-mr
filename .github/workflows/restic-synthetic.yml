@@ -35,8 +35,12 @@ jobs:
           cd /tmp
           checksum_line="$(grep -F "${asset}" SHA256SUMS)"
           printf '%s\n' "$checksum_line" | sha256sum --check --strict -
-          bunzip2 -c "${asset}" > /usr/local/bin/restic
-          chmod 0755 /usr/local/bin/restic
+          install_dir="${HOME}/.local/bin"
+          mkdir -p "${install_dir}"
+          bunzip2 -c "${asset}" > "${install_dir}/restic"
+          chmod 0755 "${install_dir}/restic"
+          echo "${install_dir}" >> "${GITHUB_PATH}"
+          export PATH="${install_dir}:${PATH}"
           restic version | grep -F "restic ${version}"
 
       - name: Rehearse encrypted backup, integrity check and byte-for-byte restore of one generated FAKE fixture
