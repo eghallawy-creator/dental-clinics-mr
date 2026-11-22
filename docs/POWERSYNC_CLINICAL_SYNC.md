@@ -34,15 +34,16 @@ is not reused. This branch adds:
 - POST /api/v1/sync/token, available only over HTTPS to an authenticated
   active clinic staff identity with an active, enrolled device. Unbound sync
   tokens are rejected.
-- A separate signing secret, DENTAL_POWERSYNC_JWT_SECRET.
-- A five-minute HS256 token with aud=dental-powersync, matching kid,
+- A separate RSA-3072 private key mounted read-only at DENTAL_SYNC_RSA_PRIVATE_KEY_PATH, with a versioned DENTAL_SYNC_KEY_ID.
+- A five-minute RS256 token with aud=dental-powersync, a versioned kid,
   explicit iat and exp, and scope clinic_sync:read.
 - Signed JSON parameters clinic_id and role for the Service stream rules.
 - A unit test and black-box API smoke checks for signature, expiry, scope and
   two-clinic separation.
 
-The Service config example uses a static HS256 JWK. The JWK k value must be
-Base64URL-encoded from the exact UTF-8 bytes of the separate signing secret.
+The Service config resolves the API's public JWKS URI at /api/v1/sync/jwks.
+The API returns only the RSA modulus and exponent; the private PEM remains in
+an API-only secret mount and is never copied into the PowerSync container.
 
 ## Read replication boundaries
 
@@ -112,7 +113,7 @@ Trusted-device and offline-lease foundations are now present:
   its clinic and device ID through authenticated associated data.
 - POST /api/v1/devices/offline-lease requires an HMAC proof from that device.
   Its timestamp is monotonic and consumed once to prevent request replay.
-- The API issues a device-specific HS256 lease with a 12-hour maximum lifetime,
+- The API issues a device-specific RS256 lease with a 12-hour maximum lifetime,
   clinic/user/device/role claims and a narrow offline write scope. Owner,
   dentist and reception roles may create/update patients offline; assistant
   and accountant leases are read-only.
