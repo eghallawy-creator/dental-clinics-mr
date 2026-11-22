@@ -110,13 +110,13 @@ LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $
+AS $staff_lookup$
     SELECT s."Id", s."ClinicId", s."EmailNormalized", s."PasswordHash", s."Role", s."Active", c."Status"
     FROM public."Staff" AS s
     JOIN public."Clinics" AS c ON c."Id" = s."ClinicId"
     WHERE s."EmailNormalized" = p_email
     LIMIT 1
-$;
+$staff_lookup$;
 
 CREATE OR REPLACE FUNCTION public.dental_lookup_platform_admin_for_login(p_email text)
 RETURNS TABLE (
