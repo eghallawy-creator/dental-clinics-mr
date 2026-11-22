@@ -1,6 +1,5 @@
 # Synthetic-only PowerSync Service lab. Never connect to the clinical database.
-# The uploaded PowerSync Service v1.29.1 archive supports edition 3 Sync Streams
-# and auth.user_id() for the signed JWT's sub claim.
+# Uses the API's short-lived RS256 token and public-only JWKS endpoint.
 telemetry:
   disable_telemetry_sharing: true
 replication:
@@ -11,7 +10,7 @@ replication:
 storage:
   type: mongodb
   uri: !env PS_LAB_MONGO_URI
-# The official container exposes port 80; keep this in sync with compose.yaml.
+# The official container listens on port 80; host access is loopback-only.
 port: 80
 sync_config:
   content: |
@@ -21,12 +20,10 @@ sync_config:
       synthetic_events:
         auto_subscribe: true
         queries:
-          - SELECT id, fake_label, created_at FROM fake_events WHERE owner_id = auth.user_id()
-# HS256 for the disposable FAKE lab only. Never reuse the actual API JWT secret.
+          - SELECT id, fake_label, created_at FROM fake_events WHERE clinic_id = auth.parameter('clinic_id') AND owner_id = auth.user_id()
 client_auth:
-  supabase: true
-  supabase_jwt_secret: !env PS_LAB_JWT_SECRET
-  audience: ["authenticated"]
+  jwks_uri: http://jwks-synthetic/jwks.json
+  audience: ["dental-powersync"]
 system:
   logging:
     level: info
