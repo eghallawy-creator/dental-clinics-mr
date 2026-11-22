@@ -1,0 +1,17 @@
+[Unit]
+Description=Verify Dental pgBackRest repositories
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+OnFailure=dental-backup-alert@%n.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/dental-clinics-mr
+EnvironmentFile=/etc/dental-backup/pgbackrest.env
+ExecStart=/opt/dental-clinics-mr/scripts/pgbackrest_verify.sh
+UMask=0077
+Nice=15
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=infinity
