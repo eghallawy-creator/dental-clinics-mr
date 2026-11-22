@@ -71,7 +71,7 @@ FROM (
                  AND cardinality(p.polroles) = 1
                  AND 0::oid = ANY (p.polroles)
            ) AS public_restrictive
-    FROM unnest(ARRAY['Clinics', 'PlatformAdmins', 'PlatformAuditEvents', 'SubscriptionPlans', 'ClinicSubscriptions', 'Staff', 'Patients', 'Visits', 'DentalChairs', 'Appointments', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts', 'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages']::text[]) AS expected(name)
+    FROM unnest(ARRAY['Clinics', 'PlatformAdmins', 'PlatformAuditEvents', 'SubscriptionPlans', 'ClinicSubscriptions', 'Staff', 'Patients', 'Visits', 'DentalChairs', 'Appointments', 'AppointmentWaitlist', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts', 'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages']::text[]) AS expected(name)
     LEFT JOIN pg_class c
       ON c.relname = expected.name
      AND c.relnamespace = 'public'::regnamespace
@@ -86,6 +86,7 @@ assert protected_policy_shape == "0", protected_policy_shape
 print("PASS: protected tables grant permissive RLS only to dental_app/dental_migrator and retain the PUBLIC restrictive floor")
 
 assert run_psql(app_url, 'SELECT count(*) FROM public."Patients"') == "0"
+assert run_psql(app_url, 'SELECT count(*) FROM public."AppointmentWaitlist"') == "0"
 assert run_psql(app_url, 'SELECT count(*) FROM public."Clinics"') == "0"
 print("PASS: no tenant context fails closed on clinic-owned and directory rows")
 
@@ -111,6 +112,31 @@ COMMIT;
 insert_patient(clinic_a, patient_a, operation_a, "RLS-SYNTHETIC-A")
 insert_patient(clinic_b, patient_b, operation_b, "RLS-SYNTHETIC-B")
 
+waitlist_a = str(uuid.uuid4())
+waitlist_b = str(uuid.uuid4())
+waitlist_operation_a = str(uuid.uuid4())
+waitlist_operation_b = str(uuid.uuid4())
+
+def insert_waitlist(clinic, patient, entry_id, operation_id):
+    signature = rls_signature(clinic, "owner")
+    run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature}', true);
+INSERT INTO public."AppointmentWaitlist"
+    ("Id", "ClinicId", "PatientId", "OperationId", "PreferredDays",
+     "PreferredTime", "ProcedureName", "Notes", "Status", "Version", "CreatedAt")
+VALUES
+    ('{entry_id}', '{clinic}', '{patient}', '{operation_id}',
+     ARRAY['MONDAY','WEDNESDAY']::text[], 'morning',
+     'SYNTHETIC CHECKUP', 'RLS SYNTHETIC ONLY', 'active', 1, now());
+COMMIT;
+""")
+
+insert_waitlist(clinic_a, patient_a, waitlist_a, waitlist_operation_a)
+insert_waitlist(clinic_b, patient_b, waitlist_b, waitlist_operation_b)
+
 signature_a = rls_signature(clinic_a, "owner")
 visible = run_psql(app_url, f"""
 BEGIN;
@@ -125,7 +151,34 @@ SELECT count(*) FROM public."Patients";
 """).splitlines()
 assert "1|0" in visible, visible
 assert visible[-1] == "0", visible
-print("PASS: clinic A sees only A rows; SET LOCAL does not leak after COMMIT")
+waitlist_visible = run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+SELECT (SELECT count(*) FROM public."AppointmentWaitlist" WHERE "Id" = '{waitlist_a}')
+       || '|' ||
+       (SELECT count(*) FROM public."AppointmentWaitlist" WHERE "Id" = '{waitlist_b}');
+COMMIT;
+SELECT count(*) FROM public."AppointmentWaitlist";
+""").splitlines()
+assert "1|0" in waitlist_visible and waitlist_visible[-1] == "0", waitlist_visible
+print("PASS: clinic A sees only its own waitlist entries")
+
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+INSERT INTO public."AppointmentWaitlist"
+    ("Id", "ClinicId", "PatientId", "OperationId", "PreferredDays",
+     "PreferredTime", "ProcedureName", "Notes", "Status", "Version", "CreatedAt")
+VALUES
+    ('{uuid.uuid4()}', '{clinic_a}', '{patient_b}', '{uuid.uuid4()}',
+     ARRAY['MONDAY']::text[], 'any', 'SYNTHETIC', '', 'active', 1, now());
+COMMIT;
+""", expect_success=False)
+print("PASS: composite FK blocks waitlist entry in clinic A referencing clinic B patient")
 
 invalid_context = run_psql(app_url, f"""
 BEGIN;
