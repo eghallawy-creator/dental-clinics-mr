@@ -46,7 +46,12 @@ class FakeDentalApi extends DentalApi {
       return {'deviceId': id, 'registered': true};
     }
     if (method == 'POST' && path == '/api/v1/sync/token') {
-      if (denyTokenRefresh) throw StateError('device revoked');
+      if (denyTokenRefresh) {
+        for (final device in devices) {
+          device['revokedAt'] = DateTime.now().toUtc().toIso8601String();
+        }
+        throw StateError('device revoked');
+      }
       issuedToken = fakeJwt(DateTime.now().toUtc().add(const Duration(minutes: 5)));
       return {
         'token': issuedToken,
