@@ -78,8 +78,10 @@ rollback, and apply it only through an approved migration process.
 2. Only one active signing key is exposed by the current JWKS implementation.
    Planned key rotation requires an overlapping multi-key JWKS deployment and
    a cache/expiry runbook before changing the active signer.
-3. A five-minute token limits new service connections after revocation; it
+3. A five-minute token limits new credential issuance after revocation; it
    cannot remotely erase data already downloaded to a disconnected device.
+   Do not assume expiry forcibly closes an already-established sync connection:
+   connection termination behavior must be verified against the deployed service.
    Offline authorization duration, app lock, local key retention, secure logout,
    and remote wipe-on-reconnect still need explicit design and testing.
 4. No PowerSync sync stream is connected to clinical tables. Future queries
