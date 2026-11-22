@@ -44,7 +44,7 @@ public sealed class ClamAvClinicalFileScannerTests
                     remaining -= read;
                 }
             }
-            await stream.WriteAsync(Encoding.UTF8.GetBytes(verdict + "\\0"));
+            await stream.WriteAsync(Encoding.UTF8.GetBytes(verdict + "\0"));
             await stream.FlushAsync();
             listener.Stop();
         });
