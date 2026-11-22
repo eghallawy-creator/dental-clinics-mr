@@ -144,14 +144,13 @@ public sealed class SeaweedS3ObjectStore(
 public static class SeaweedS3Registration
 {
     public static IServiceCollection AddSeaweedS3ObjectStore(
-        this IServiceCollection services, IConfiguration configuration)
+        this IServiceCollection services, IConfiguration configuration, bool isDevelopment)
     {
         var section = configuration.GetSection("ObjectStorage:SeaweedS3");
         services.AddOptions<SeaweedS3Options>()
             .Bind(section)
             .Validate(x => x.IsValid(out _), "Invalid SeaweedFS S3 configuration.")
-            .Validate((x, sp) => !x.AllowInsecureHttp ||
-                sp.GetRequiredService<IHostEnvironment>().IsDevelopment(),
+            .Validate(x => !x.AllowInsecureHttp || isDevelopment,
                 "Insecure SeaweedFS HTTP is permitted only in Development.")
             .ValidateOnStart();
 
