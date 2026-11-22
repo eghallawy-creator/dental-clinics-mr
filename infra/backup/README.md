@@ -178,6 +178,15 @@ the local Compose overlay: production must supply a pre-created bucket, endpoint
 region, dedicated least-privilege credentials, encryption passphrase, and
 versioning/immutability policy through the deployment secret manager.
 
+**Do not enable default S3 Object Lock retention blindly on the active pgBackRest or
+Restic repositories.** pgBackRest expiry and Restic `forget --prune` must eventually
+remove expired objects; a still-active retention lock can reject those deletes and
+break scheduled backup/retention jobs. Align the lock period with each tool's
+retention window, or use a separately managed immutable replica/vault. Keep any
+governance-bypass permission outside the backup service identity. Before production,
+test backup, expiry/prune, object-version behavior and a full restore against the
+actual provider and bucket policy. The synthetic SeaweedFS lab does not prove this.
+
 Set these environment variables in the pgBackRest service process:
 `PGBACKREST_REPO1_CIPHER_PASS`, `PGBACKREST_REPO1_S3_KEY`, and
 `PGBACKREST_REPO1_S3_KEY_SECRET`. Do not put their values in GitHub, Compose
