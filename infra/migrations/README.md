@@ -62,9 +62,10 @@ Before applying this migration to any database with data:
 
 The migration uses `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY`
 on every clinic-owned table, the clinic directory, and platform identity/audit
-tables. Each protected relation receives a PERMISSIVE policy scoped to
-`dental_app` and a RESTRICTIVE floor scoped to `PUBLIC`; both enforce the same
-tenant predicate (or platform-admin predicate). Policies use transaction-local
+tables. Each protected relation receives a PERMISSIVE policy scoped exactly to
+`dental_app` and the trusted `dental_migrator` bootstrap/migration role, plus
+a RESTRICTIVE floor scoped to `PUBLIC`; both enforce the same tenant predicate
+(or platform-admin predicate). The API connects only as `dental_app`. Policies use transaction-local
 `app.clinic_id` and `app.actor_role`; application requests must set them inside
 a transaction. This is compatible with transaction-pooling connection reuse.
 
