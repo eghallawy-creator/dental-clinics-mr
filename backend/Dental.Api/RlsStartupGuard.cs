@@ -242,7 +242,7 @@ public static class RlsStartupGuard
                 await appendOnlyCommand.ExecuteScalarAsync(cancellationToken));
             if (unsafeCount != 0)
                 throw new InvalidOperationException(
-                    "RLS append-only guard failed: dental_app must have only SELECT/INSERT on Audit, PlatformAuditEvents and SyncOperationReceipts.");
+                    "RLS append-only guard failed: dental_app must have only SELECT/INSERT on Audit, PlatformAuditEvents, SyncOperationReceipts and JournalLines.");
         }
 
         await using (var subscriptionForeignKeys = new NpgsqlCommand("""
