@@ -155,7 +155,7 @@ public static class PowerSyncEndpoints
             }
             return Results.Created("/api/v1/sync/devices/" + device.Id,
                 new { deviceId = device.Id, registered = true, repeated = false });
-        }).RequireAuthorization("sync");
+        }).RequireAuthorization("sync").RequireRateLimiting("sync-token");
 
         api.MapDelete("/api/v1/sync/devices/{deviceId:guid}", async (
             Guid deviceId, ClaimsPrincipal user, DentalDb db) =>
