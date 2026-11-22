@@ -25,6 +25,8 @@ builder.Services.AddMultiTenant<TenantInfo>()
     .WithClaimStrategy("clinic_id")
     .WithStore<ClinicTenantStore>(ServiceLifetime.Scoped);
 builder.Services.AddDbContext<DentalDb>(o=>o.UseNpgsql(connection));
+if (PowerSyncTokenService.IsConfigured(config))
+    builder.Services.AddSingleton(new PowerSyncTokenService(config));
 builder.Services.AddSingleton<IPasswordHasher<StaffUser>,PasswordHasher<StaffUser>>();
 builder.Services.AddSingleton<IPasswordHasher<PlatformAdmin>,PasswordHasher<PlatformAdmin>>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o=>{
@@ -44,6 +46,8 @@ builder.Services.AddAuthorization(o=>{
     o.AddPolicy("medical_write",p=>p.RequireRole(Roles.Owner,Roles.Dentist));
     o.AddPolicy("booking",p=>p.RequireRole(Roles.Owner,Roles.Dentist,Roles.Reception));
     o.AddPolicy("billing",p=>p.RequireRole(Roles.Owner,Roles.Accountant,Roles.Reception));
+    o.AddPolicy("clinic_staff",p=>p.RequireRole(Roles.Owner,Roles.Dentist,Roles.Assistant,Roles.Reception,Roles.Accountant));
+    o.AddPolicy("clinic_owner",p=>p.RequireRole(Roles.Owner));
     o.AddPolicy("platform_admin",p=>p.RequireRole(Roles.PlatformAdmin));
 });
 builder.Services.AddRateLimiter(o=>{
@@ -51,6 +55,9 @@ builder.Services.AddRateLimiter(o=>{
     o.AddPolicy("login",ctx=>RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString()??"unknown",
         _=>new FixedWindowRateLimiterOptions{PermitLimit=8,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));
+    o.AddPolicy("sync-token",ctx=>RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString()??"unknown",
+        _=>new FixedWindowRateLimiterOptions{PermitLimit=12,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));
 });
 builder.Services.AddProblemDetails();
 var app=builder.Build();
@@ -87,13 +94,15 @@ app.Use(async (context, next) => {
             var active = await db.Staff.AsNoTracking().AnyAsync(u =>
                 u.Id == actorId && u.TenantId == clinicId.ToString("D") && u.Active && u.Role == role);
             if (!active) {
-                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await context.Response.WriteAsJsonAsync(new { error = "staff_access_revoked" });
                 return;
             }
             var clinicActive = await db.Clinics.AsNoTracking().AnyAsync(c =>
                 c.Id == clinicId && c.Status == ClinicStatuses.Active);
             if (!clinicActive) {
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await context.Response.WriteAsJsonAsync(new { error = "clinic_suspended" });
                 return;
             }
         }
@@ -234,13 +243,23 @@ app.MapGet("/api/v1/patients/{id:guid}/visits",async(Guid id,ClaimsPrincipal use
 }).RequireAuthorization("medical");
 app.MapPost("/api/v1/visits",async(CreateVisit input,ClaimsPrincipal user,DentalDb db)=>{
     var clinic=Security.Clinic(user);
+    var actor=Security.Actor(user);
     if(string.IsNullOrWhiteSpace(input.Note)||input.Note.Length>4000||
        (input.ToothFdi.HasValue&&!Validation.Tooth(input.ToothFdi.Value)))return Results.BadRequest();
     if(!await db.Patients.AnyAsync(p=>p.TenantId==clinic.ToString("D")&&p.Id==input.PatientId))return Results.NotFound();
-    var v=new Visit{ClinicId=clinic,PatientId=input.PatientId,DentistId=Security.Actor(user),
+    var operationId=input.OperationId==Guid.Empty?Guid.NewGuid():input.OperationId;
+    var existing=await db.Visits.AsNoTracking().FirstOrDefaultAsync(v=>
+       v.TenantId==clinic.ToString("D")&&v.OperationId==operationId);
+    if(existing!=null){
+       if(existing.PatientId!=input.PatientId||existing.DentistId!=actor||
+          existing.ToothFdi!=input.ToothFdi||existing.ClinicalNote!=input.Note.Trim())
+          return Results.Conflict(new{error="operation_payload_mismatch"});
+       return Results.Ok(new{existing.Id,repeated=true});
+    }
+    var v=new Visit{ClinicId=clinic,OperationId=operationId,PatientId=input.PatientId,DentistId=actor,
        ClinicalNote=input.Note.Trim(),ToothFdi=input.ToothFdi};
     db.Visits.Add(v);Security.Audit(db,user,"visit.created","visit",v.Id);await db.SaveChangesAsync();
-    return Results.Created("/api/v1/patients/"+v.PatientId+"/visits",new{v.Id});
+    return Results.Created("/api/v1/patients/"+v.PatientId+"/visits",new{v.Id,repeated=false});
 }).RequireAuthorization("medical_write");
 app.MapGet("/api/v1/appointments",async(ClaimsPrincipal user,DentalDb db)=>{
     var clinic=Security.Clinic(user);
@@ -291,8 +310,7 @@ app.MapPost("/api/v1/appointments",async(CreateAppointment input,ClaimsPrincipal
             return Results.BadRequest(new{error="invalid_chair_resource"});
 
         var overlaps=await db.Appointments.AsNoTracking().AnyAsync(x=>
-            x.TenantId==clinic.ToString("D") && x.PatientId==input.PatientId &&
-            (x.Status==AppointmentWorkflowRules.Scheduled || x.Status==AppointmentWorkflowRules.CheckedIn) &&
+            x.TenantId==clinic.ToString("D") && x.PatientId==input.PatientId && x.Status=="scheduled" &&
             x.StartsAt<end && x.EndsAt>start);
         if(overlaps)
             return Results.Conflict(new{error="patient_appointment_overlap"});
@@ -300,11 +318,11 @@ app.MapPost("/api/v1/appointments",async(CreateAppointment input,ClaimsPrincipal
         // overlapping intervals, including concurrent requests from two clients.
         if (input.DentistId.HasValue && await db.Appointments.AsNoTracking().AnyAsync(x=>
             x.TenantId==clinic.ToString("D") && x.DentistId==input.DentistId &&
-            (x.Status==AppointmentWorkflowRules.Scheduled || x.Status==AppointmentWorkflowRules.CheckedIn) && x.StartsAt<end && x.EndsAt>start))
+            x.Status=="scheduled" && x.StartsAt<end && x.EndsAt>start))
             return Results.Conflict(new{error="dentist_appointment_overlap"});
         if (input.ChairId.HasValue && await db.Appointments.AsNoTracking().AnyAsync(x=>
             x.TenantId==clinic.ToString("D") && x.ChairId==input.ChairId &&
-            (x.Status==AppointmentWorkflowRules.Scheduled || x.Status==AppointmentWorkflowRules.CheckedIn) && x.StartsAt<end && x.EndsAt>start))
+            x.Status=="scheduled" && x.StartsAt<end && x.EndsAt>start))
             return Results.Conflict(new{error="chair_appointment_overlap"});
 
         var appointment=new Appointment{
@@ -334,8 +352,6 @@ app.MapPost("/api/v1/appointments/{id:guid}/cancel",async(
     if(appointment==null)return Results.NotFound();
     if(appointment.Status=="cancelled")
         return Results.Ok(new{appointment.Id,appointment.Status,appointment.Version,repeated=true});
-    if(!AppointmentWorkflowRules.CanCancel(appointment.Status))
-        return Results.Conflict(new{error="appointment_cannot_cancel_after_arrival"});
     appointment.Status="cancelled";
     appointment.Version++;
     appointment.CancelledAt=DateTimeOffset.UtcNow;
@@ -411,8 +427,6 @@ app.MapPost("/api/v1/payments",async(CreatePayment input,ClaimsPrincipal user,De
 
 app.MapStaffRoutes();
 app.MapSchedulingResources();
-app.MapAppointmentWorkflow();
-app.MapBillingDetails();
 app.MapLabCases();
 app.MapSyntheticImages();
 app.MapClinicalModules();
@@ -420,11 +434,14 @@ app.MapAuditEvents();
 app.MapMedicalAlerts();
 app.MapPlatformAdminRoutes();
 app.MapFhirPreview();
+app.MapPowerSyncTokenEndpoints();
+app.MapPowerSyncSyncUpload();
+app.MapDeviceEndpoints();
 app.Run();
 public sealed record Login(string Email,string Password);
 public sealed record CreatePatient(Guid OperationId,string Name,string? Phone);
 public sealed record UpdatePatient(int Version,string Name,string? Phone);
-public sealed record CreateVisit(Guid PatientId,int? ToothFdi,string Note);
+public sealed record CreateVisit(Guid PatientId,int? ToothFdi,string Note,Guid OperationId=default);
 public sealed record CreateAppointment(Guid OperationId,Guid PatientId,DateTimeOffset StartsAt,
     DateTimeOffset EndsAt,string? Reason,Guid? DentistId=null,Guid? ChairId=null);
 public sealed record CreateInvoice(Guid OperationId,Guid PatientId,decimal TotalMru,string? Description);
