@@ -432,11 +432,20 @@ expect(404, call("POST", arrival_url + "/check-in", b)[0],
        "other clinic cannot check in own clinic's patient")
 expect(409, call("POST", arrival_url + "/check-out", a)[0],
        "checkout requires patient arrival")
-expect(200, call("POST", arrival_url + "/check-in", a)[0],
-       "patient checked in")
+code, checked_in = call("POST", arrival_url + "/check-in", a)
+expect(200, code, "patient checked in")
+assert checked_in["checkedInAt"] is not None
 code, repeated_arrival = call("POST", arrival_url + "/check-in", a)
 expect(200, code, "repeat check-in idempotent")
 assert repeated_arrival["repeated"] is True
+assert repeated_arrival["checkedInAt"] == checked_in["checkedInAt"]
+code, queue_a = call("GET", "/api/v1/appointments/queue", a)
+expect(200, code, "clinic A reads waiting-room queue")
+assert any(row["id"] == arrival["id"] for row in queue_a)
+queue_b = call("GET", "/api/v1/appointments/queue", b)[1]
+assert all(row["id"] != arrival["id"] for row in queue_b)
+assert any(row["id"] == arrival["id"] and row["waitMinutes"] is not None
+           for row in queue_a)
 expect(409, call("POST", arrival_url + "/cancel", a)[0],
        "checked-in appointment cannot be cancelled")
 expect(409, call("POST", "/api/v1/appointments", a, {
@@ -444,11 +453,15 @@ expect(409, call("POST", "/api/v1/appointments", a, {
     "startsAt": "2026-12-12T09:15:00Z",
     "endsAt": "2026-12-12T09:45:00Z"
 })[0], "checked-in patient still blocks overlapping booking")
-expect(200, call("POST", arrival_url + "/check-out", a)[0],
-       "clinician completes appointment")
+code, checked_out = call("POST", arrival_url + "/check-out", a)
+expect(200, code, "clinician completes appointment")
+assert checked_out["checkedOutAt"] is not None
 code, repeated_checkout = call("POST", arrival_url + "/check-out", a)
 expect(200, code, "repeat checkout idempotent")
 assert repeated_checkout["repeated"] is True
+assert repeated_checkout["checkedOutAt"] == checked_out["checkedOutAt"]
+queue_after_checkout = call("GET", "/api/v1/appointments/queue", a)[1]
+assert all(row["id"] != arrival["id"] for row in queue_after_checkout)
 expect(409, call("POST", arrival_url + "/cancel", a)[0],
        "completed appointment cannot be cancelled")
 expect(404, call("POST", arrival_url + "/check-out", b)[0],
