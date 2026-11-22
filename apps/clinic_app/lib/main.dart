@@ -632,6 +632,15 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
               Text(patient['name'].toString(), style: Theme.of(context).textTheme.headlineSmall),
               Text('الهاتف: ' + (patient['phone']?.toString() ?? '')),
               const SizedBox(height: 8),
+              if (role == 'owner' || role == 'dentist' || role == 'reception')
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.edit_outlined),
+                  label: const Text('تعديل بيانات المريض'),
+                  onPressed: () {
+                    Navigator.pop(context);
+                    editPatient(patient);
+                  },
+                ),
               if (role == 'owner' || role == 'dentist' || role == 'assistant')
                 OutlinedButton.icon(
                   icon: const Icon(Icons.health_and_safety_outlined),
