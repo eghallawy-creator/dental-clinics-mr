@@ -149,9 +149,9 @@ public sealed class SeaweedS3ObjectStore(
             request.ServerSideEncryptionKeyManagementServiceKeyId = kmsKeyId;
     }
 
-    private void VerifyEncryption(ServerSideEncryptionMethod method, string? returnedKeyId)
+    private void VerifyEncryption(ServerSideEncryptionMethod? method, string? returnedKeyId)
     {
-        if (method != ExpectedEncryption)
+        if (!string.Equals(method?.Value, ExpectedEncryption.Value, StringComparison.Ordinal))
             throw new InvalidDataException($"Stored medical object encryption does not match configured {encryptionMode}.");
         if (UsesKms && !string.Equals(returnedKeyId, kmsKeyId, StringComparison.Ordinal))
             throw new InvalidDataException("Stored medical object was not encrypted with the configured managed KMS key.");
