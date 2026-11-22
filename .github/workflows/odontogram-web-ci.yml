@@ -33,21 +33,15 @@ jobs:
           if [ -f package-lock.json ]; then
             cp package-lock.json ../../artifacts/odontogram/package-lock.generated.json
           fi
-      - name: Type-check and build production Odontogram
+      - name: Build and smoke-test the production Odontogram preview
         shell: bash
         run: |
           set -euo pipefail
           npm run build 2>&1 | tee ../../artifacts/odontogram/build.log
-      - name: Start Vite production preview
-        shell: bash
-        run: |
-          set -euo pipefail
           npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > ../../artifacts/odontogram/preview.log 2>&1 &
-          echo $! > ../../artifacts/odontogram/preview.pid
-      - name: Verify preview HTML and generated JavaScript bundle
-        shell: bash
-        run: |
-          set -euo pipefail
+          preview_pid=$!
+          echo "$preview_pid" > ../../artifacts/odontogram/preview.pid
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:4173/ -o ../../artifacts/odontogram/preview.html; then
               break
@@ -69,13 +63,6 @@ jobs:
           curl -fsS "$asset_url" -o ../../artifacts/odontogram/odontogram.bundle.js
           test -s ../../artifacts/odontogram/odontogram.bundle.js
           echo "Odontogram production preview and JavaScript bundle responded successfully."
-      - name: Stop Vite preview
-        if: always()
-        shell: bash
-        run: |
-          if [ -f ../../artifacts/odontogram/preview.pid ]; then
-            kill "$(cat ../../artifacts/odontogram/preview.pid)" 2>/dev/null || true
-          fi
       - name: Upload Odontogram build and smoke evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
