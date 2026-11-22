@@ -247,6 +247,8 @@ jobs:
       - name: Generate Windows native scaffold
         working-directory: apps/clinic_app
         run: flutter create --platforms=windows --org=com.dentalclinics --project-name=mr --no-pub .
+      - name: Configure Windows product metadata
+        run: python scripts/configure_windows_metadata.py
       - name: Resolve dependencies
         working-directory: apps/clinic_app
         run: flutter pub get
