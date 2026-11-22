@@ -7,7 +7,8 @@
 - Automated Flutter static analysis and unit/widget tests.
 - Android API 36 emulator QA: debug APK build, install, Maestro UI flow, secure-storage integration test.
 - iOS Simulator QA: app build/install, Maestro UI flow, secure-storage integration test.
-- Windows x64 QA: generate native scaffold, brand CMake/EXE/resource/window metadata as Dental Clinics MR, run secure-storage integration test, build release executable and package unsigned portable output.
+- Windows x64 QA: generate native scaffold, brand CMake/EXE/resource/window metadata as Dental Clinics MR, run secure-storage integration test, build release executable and package unsigned portable QA output.
+- Protected Windows release workflow: build a production-configured x64 release, Authenticode-sign and verify every EXE/DLL with SHA-256 plus RFC 3161 timestamp, package a signed portable ZIP and publish its SHA-256 checksum as a private workflow artifact. This is not an MSIX installer or Microsoft Store submission.
 - Maestro CLI 2.12.1 pinned; archive SHA-256 checked before extraction.
 - Fastlane 2.242.0 pinned in Gemfile and QA lanes.
 - Android generated manifest: Arabic label, Android OS backup disabled; Gradle compile SDK >=36 and target SDK 36.
@@ -32,7 +33,7 @@ Flutter 3.50.1 bundles Dart 3.14.0. The app minimum Dart SDK is 3.13.0 because t
 4. Confirm the application ID / bundle ID `com.dentalclinics.mr` is available and registered in the actual Google Play and Apple Developer accounts.
 5. Android production release requires a protected upload/release keystore, signing configuration, recovery/rotation procedure and Google Play App Signing configuration. Current Android artifact is a debug APK only.
 6. iOS distribution requires Apple Developer Team, distribution certificate, provisioning profile, App Store Connect app record and protected API key/certificates. Current iOS artifact is Simulator-only, not a signed IPA.
-7. Windows distribution needs an installer (MSIX or signed installer), app icon, version/product metadata, VC++ runtime/dependency validation and Authenticode signing if distributing outside Store. Current ZIP is unsigned and portable, not an installer.
+7. Windows release needs a trusted code-signing PFX in the protected `windows-release` environment. The new `windows-portable` lane signs PE binaries and creates a signed portable ZIP, but it is not an installer or MSIX package and does not submit to Microsoft Store. Decide MSIX/Store versus signed installer/portable distribution and complete VC++ runtime/dependency validation.
 8. Execute physical Android and iPhone tests on supported hardware: fresh install, upgrade, reinstall, secure-storage migration, backup/restore, key-loss, offline/online transitions, network switching and push notifications if implemented.
 9. Validate Windows install/uninstall/upgrade, data-directory persistence, firewall/loopback API connectivity, auto-start/service dependency behavior and offline mode.
 10. Add real API authentication and tenant isolation acceptance tests for mobile clients. The current Maestro flow uses synthetic-only local demo functionality; it does not prove production login, real PowerSync synchronization or patient-data encryption.
@@ -54,11 +55,11 @@ Use synthetic test records and synthetic credentials only. The app is an enginee
 
 ## Fastlane release lanes prepared (not executed)
 
-The Fastfile contains explicit fail-closed lanes:
+The Fastfile contains explicit fail-closed mobile lanes:
 - **android release** signs an AAB with a protected upload keystore, verifies the bundle signature, and uploads only a draft to the Google Play internal track.
 - **ios testflight** uses read-only Fastlane match to retrieve an existing App Store distribution certificate/profile, builds a signed IPA, and uploads only to TestFlight. It does not publish a public App Store release.
 
-Both lanes require:
+Both mobile lanes require:
 - a committed and reviewed apps/clinic_app/pubspec.lock;
 - a production API_BASE_URL using public HTTPS (no localhost, credentials, query or fragment);
 - a unique positive BUILD_NUMBER;
@@ -95,7 +96,7 @@ Maestro's Flutter integration supports Android and iOS mobile apps through acces
 
 ## Remaining release blockers
 
-No production signing secrets, store records, Apple Developer team, Play service account, Match repository, Windows code-signing certificate or production API URL have been configured. The Fastlane release lanes are therefore prepared but not run. The Windows artifact remains unsigned and portable (not an MSI/MSIX installer). Store metadata, icons, screenshots, privacy declarations, age/content ratings, review instructions, and physical-device validation remain outstanding.
+No production signing secrets, store records, Apple Developer team, Play service account, Match repository, Windows code-signing certificate or production API URL have been configured. The Fastlane release lanes are therefore prepared but not run. The automated QA ZIP remains unsigned and portable. The separate protected `windows-portable` release lane is prepared to sign every EXE/DLL and create a signed ZIP, but it has not run because the Windows signing certificate and protected environment are not configured; it does not create an MSI/MSIX installer. Store metadata, icons, screenshots, privacy declarations, age/content ratings, review instructions, and physical-device validation remain outstanding.
 
 
 ## Local validation performed in this environment
@@ -109,7 +110,7 @@ No production signing secrets, store records, Apple Developer team, Play service
 ## Manual store-release workflow prepared
 
 A separate workflow, .github/workflows/mobile-app-release.yml, now supports workflow_dispatch only:
-- choose android-internal, ios-testflight or both;
+- choose android-internal, ios-testflight, windows-portable, both (mobile only) or all (Android+iOS+Windows);
 - provide a unique positive build number;
 - explicitly set confirm_upload=true;
 - use protected android-release and ios-release GitHub Environments.
