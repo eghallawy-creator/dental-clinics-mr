@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'session_store.dart';
+import 'powersync_devices_page.dart';
 import 'odontogram_page.dart';
 import 'offline_demo_page.dart';
 import 'clinic_workflows.dart';
@@ -37,6 +38,7 @@ class _DentalAppState extends State<DentalApp> {
   DentalApi? api;
   String userName = '';
   String role = '';
+  String staffId = '';
   String? error;
   bool loading = false;
   bool platformLogin = false;
@@ -65,6 +67,7 @@ class _DentalAppState extends State<DentalApp> {
         api = client;
         role = me['role'] as String;
         userName = me['name'] as String;
+        staffId = me['id'] as String;
       });
       await refresh();
     } catch (exception) {
@@ -105,6 +108,7 @@ class _DentalAppState extends State<DentalApp> {
         api = client;
         role = result['role'] as String;
         userName = me['name'] as String;
+        staffId = me['id'] as String;
         password.clear();
       });
       await refresh();
@@ -145,6 +149,7 @@ class _DentalAppState extends State<DentalApp> {
       api = null;
       role = '';
       userName = '';
+      staffId = '';
       platformLogin = false;
       patients = [];
       appointments = [];
@@ -646,6 +651,17 @@ class _DentalAppState extends State<DentalApp> {
                 builder: (_) => ClinicStaffPage(api: api!),
               )),
             )),
+          IconButton(
+            tooltip: 'الأجهزة وتفويض المزامنة',
+            icon: const Icon(Icons.sync_alt),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => PowerSyncDevicesPage(
+                api: api!,
+                staffId: staffId,
+                role: role,
+              ),
+            )),
+          ),
           IconButton(onPressed: refresh, tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
           IconButton(onPressed: logout, tooltip: 'خروج', icon: const Icon(Icons.logout)),
         ],
