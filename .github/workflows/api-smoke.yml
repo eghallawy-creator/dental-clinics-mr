@@ -58,6 +58,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Prepare security evidence directory
         run: mkdir -p artifacts/security
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install API smoke dependency
+        run: python -m pip install --disable-pip-version-check cryptography==45.0.7
+      - name: Compile synthetic security smoke scripts
+        run: python -m py_compile scripts/smoke_api.py scripts/smoke_rls.py
       - name: Generate synthetic device-encryption and PowerSync signing keys
         shell: bash
         run: |
@@ -142,9 +149,6 @@ jobs:
           python3 scripts/smoke_api.py | tee artifacts/security/smoke-api.log
       - name: Execute direct PostgreSQL RLS tests
         run: python3 scripts/smoke_rls.py | tee artifacts/security/smoke-rls.log
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
       - name: Install pinned pgrls auditor
         run: python -m pip install --disable-pip-version-check "pgrls==0.57.1" cryptography==45.0.7
       - name: Audit PostgreSQL RLS catalog and prove tenant isolation
