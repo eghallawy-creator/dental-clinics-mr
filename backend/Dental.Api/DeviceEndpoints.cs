@@ -220,7 +220,7 @@ public static class DeviceEndpoints
             var device = await db.TrustedDevices.FirstOrDefaultAsync(x =>
                 x.TenantId == clinic && x.DeviceId == input.DeviceId &&
                 x.UserId == actorId && x.Active);
-            if (device == null) return Results.Forbid();
+            if (device == null) return Results.Json(new { error = "device_not_active" }, statusCode: StatusCodes.Status403Forbidden);
             // A proof timestamp can be consumed only once. Monotonic versioning
             // prevents two concurrent requests from both receiving a lease.
             if (input.IssuedAt <= device.LastLeaseIssuedAtUnixSeconds)
