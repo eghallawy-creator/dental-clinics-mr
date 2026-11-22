@@ -8,6 +8,8 @@ pinned PyPI package `pgrls==0.57.1` and audits the disposable PostgreSQL 17
 database after the clinic RLS migration and synthetic tenant bootstrap.
 
 - `pgrls lint` inspects the live PostgreSQL catalog and emits SARIF + Markdown.
+- `pgrls verify --mode anon` asks Z3 to prove that an unauthenticated caller
+  cannot read protected rows.
 - `pgrls verify --mode cross-tenant` asks Z3 to prove that a clinic cannot
   read another clinic's rows.
 - `pgrls verify --mode write` asks Z3 to prove that a clinic cannot insert,
