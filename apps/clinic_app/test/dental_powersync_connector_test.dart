@@ -1577,7 +1577,6 @@ void main() {
     }
   });
 
-
   test('concurrent update response remains queued for a safe retry', () async {
     final folder = await Directory.systemTemp.createTemp('dental-sync-concurrent-retry-');
     final endpointServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
