@@ -164,6 +164,12 @@ public static class MedicalTusUploadEndpoints
                     return;
                 }
 
+                if (!await store.FileExistAsync(context.FileId, context.CancellationToken))
+                {
+                    context.FailRequest(HttpStatusCode.NotFound, "medical_upload_not_found");
+                    return;
+                }
+
                 var rawMetadata = await ((ITusCreationStore)store)
                     .GetUploadMetadataAsync(context.FileId, context.CancellationToken);
                 if (string.IsNullOrWhiteSpace(rawMetadata) ||
