@@ -28,6 +28,9 @@ CREATE TABLE IF NOT EXISTS "ClinicalFiles" (
 CREATE UNIQUE INDEX IF NOT EXISTS "IX_Patients_ClinicId_Id"
     ON "Patients" ("ClinicId", "Id");
 
+CREATE UNIQUE INDEX IF NOT EXISTS "IX_Staff_ClinicId_Id"
+    ON "Staff" ("ClinicId", "Id");
+
 CREATE UNIQUE INDEX IF NOT EXISTS "IX_ClinicalFiles_ClinicId_Id"
     ON "ClinicalFiles" ("ClinicId", "Id");
 
@@ -53,6 +56,18 @@ BEGIN
             ADD CONSTRAINT "FK_ClinicalFiles_Patients_ClinicId_PatientId"
             FOREIGN KEY ("ClinicId", "PatientId")
             REFERENCES "Patients" ("ClinicId", "Id")
+            ON DELETE RESTRICT;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'FK_ClinicalFiles_Staff_ClinicId_AuthorId'
+          AND conrelid = '"ClinicalFiles"'::regclass
+    ) THEN
+        ALTER TABLE "ClinicalFiles"
+            ADD CONSTRAINT "FK_ClinicalFiles_Staff_ClinicId_AuthorId"
+            FOREIGN KEY ("ClinicId", "AuthorId")
+            REFERENCES "Staff" ("ClinicId", "Id")
             ON DELETE RESTRICT;
     END IF;
 END $clinical_files$;
