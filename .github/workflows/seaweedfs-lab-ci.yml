@@ -1,6 +1,7 @@
 name: SeaweedFS synthetic lab checks
 on:
   push:
+    branches: [main]
     paths:
       - "infra/seaweedfs-lab/**"
       - ".github/workflows/seaweedfs-lab-ci.yml"
