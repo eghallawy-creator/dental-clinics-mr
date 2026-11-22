@@ -128,7 +128,7 @@ FROM (
                  AND cardinality(p.polroles) = 1
                  AND 0::oid = ANY (p.polroles)
            ) AS public_restrictive
-    FROM unnest(ARRAY['Clinics', 'PlatformAdmins', 'PlatformAuditEvents', 'SubscriptionPlans', 'ClinicSubscriptions', 'Staff', 'Patients', 'Visits', 'DentalChairs', 'Appointments', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts', 'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages', 'TrustedDevices', 'SyncOperationReceipts', 'MedicationRequests']::text[]) AS expected(name)
+    FROM unnest(ARRAY['Clinics', 'PlatformAdmins', 'PlatformAuditEvents', 'SubscriptionPlans', 'ClinicSubscriptions', 'Staff', 'Patients', 'Visits', 'DentalChairs', 'Appointments', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts', 'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages', 'TrustedDevices', 'SyncOperationReceipts', 'MedicationRequests', 'FiscalPeriods', 'LedgerAccounts', 'JournalEntries', 'JournalLines']::text[]) AS expected(name)
     LEFT JOIN pg_class c
       ON c.relname = expected.name
      AND c.relnamespace = 'public'::regnamespace
@@ -149,7 +149,7 @@ FROM unnest(ARRAY[
     'ClinicSubscriptions', 'Staff', 'Patients', 'Visits', 'DentalChairs',
     'Appointments', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts',
     'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages',
-    'TrustedDevices', 'SyncOperationReceipts', 'MedicationRequests'
+    'TrustedDevices', 'SyncOperationReceipts', 'MedicationRequests', 'FiscalPeriods', 'LedgerAccounts', 'JournalEntries', 'JournalLines'
 ]::text[]) AS expected(name)
 LEFT JOIN pg_class c
   ON c.relname = expected.name
@@ -157,7 +157,7 @@ LEFT JOIN pg_class c
 WHERE c.oid IS NULL OR NOT c.relrowsecurity OR NOT c.relforcerowsecurity
 """)
 assert rls_flags == "0", rls_flags
-print("PASS: all 20 protected relations have ENABLE and FORCE ROW LEVEL SECURITY")
+print("PASS: all 25 protected relations have ENABLE and FORCE ROW LEVEL SECURITY")
 
 dangerous_privileges = run_psql(app_url, """
 SELECT count(*)
@@ -166,7 +166,7 @@ FROM unnest(ARRAY[
     'ClinicSubscriptions', 'Staff', 'Patients', 'Visits', 'DentalChairs',
     'Appointments', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts',
     'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages',
-    'TrustedDevices', 'SyncOperationReceipts', 'MedicationRequests'
+    'TrustedDevices', 'SyncOperationReceipts', 'MedicationRequests', 'FiscalPeriods', 'LedgerAccounts', 'JournalEntries', 'JournalLines'
 ]::text[]) AS protected(table_name)
 WHERE has_table_privilege(
           current_user, format('public.%I', table_name), 'TRUNCATE')
@@ -250,6 +250,77 @@ WHERE conrelid = 'public."TreatmentPlanItems"'::regclass
 """)
 assert treatment_billing_constraints == "2", treatment_billing_constraints
 print("PASS: treatment billing has a validated clinic-composite invoice FK and billing-state constraint")
+
+finance_foreign_keys = run_psql(admin_url, """
+SELECT count(*)
+FROM pg_constraint
+WHERE convalidated AND contype='f'
+  AND (
+      (conrelid='public."FiscalPeriods"'::regclass AND conname IN (
+          'FK_FiscalPeriods_Clinics_ClinicId','FK_FiscalPeriods_Staff_ClinicId_ClosedBy'))
+      OR
+      (conrelid='public."LedgerAccounts"'::regclass AND conname IN (
+          'FK_LedgerAccounts_Clinics_ClinicId','FK_LedgerAccounts_LedgerAccounts_ClinicId_ParentAccountId'))
+      OR
+      (conrelid='public."JournalEntries"'::regclass AND conname IN (
+          'FK_JournalEntries_Clinics_ClinicId','FK_JournalEntries_FiscalPeriods_ClinicId_FiscalPeriodId',
+          'FK_JournalEntries_Staff_ClinicId_CreatedBy','FK_JournalEntries_Staff_ClinicId_PostedBy',
+          'FK_JournalEntries_JournalEntries_ClinicId_ReversalOfId'))
+      OR
+      (conrelid='public."JournalLines"'::regclass AND conname IN (
+          'FK_JournalLines_Clinics_ClinicId','FK_JournalLines_JournalEntries_ClinicId_JournalEntryId',
+          'FK_JournalLines_LedgerAccounts_ClinicId_AccountId'))
+  )
+""")
+assert finance_foreign_keys == "12", finance_foreign_keys
+print("PASS: PCM ledger relations have 12 validated same-clinic foreign keys")
+
+finance_checks = run_psql(admin_url, """
+SELECT count(*)
+FROM pg_constraint
+WHERE convalidated AND contype='c'
+  AND (
+      (conrelid='public."FiscalPeriods"'::regclass AND conname IN (
+          'CK_FiscalPeriods_DateRange','CK_FiscalPeriods_Status','CK_FiscalPeriods_ClosedState','CK_FiscalPeriods_Version'))
+      OR
+      (conrelid='public."LedgerAccounts"'::regclass AND conname IN (
+          'CK_LedgerAccounts_AccountClass','CK_LedgerAccounts_NormalBalance','CK_LedgerAccounts_Code',
+          'CK_LedgerAccounts_Name','CK_LedgerAccounts_PcmVersion'))
+      OR
+      (conrelid='public."JournalEntries"'::regclass AND conname IN (
+          'CK_JournalEntries_Status','CK_JournalEntries_PostedState','CK_JournalEntries_Description',
+          'CK_JournalEntries_EntryNumber','CK_JournalEntries_Version'))
+      OR
+      (conrelid='public."JournalLines"'::regclass AND conname IN (
+          'CK_JournalLines_LineNumber','CK_JournalLines_Amounts','CK_JournalLines_Description'))
+  )
+""")
+assert finance_checks == "17", finance_checks
+print("PASS: PCM ledger data-integrity constraints are validated")
+
+finance_triggers = run_psql(admin_url, """
+SELECT count(*)
+FROM pg_trigger
+WHERE NOT tgisinternal AND (
+    (tgrelid='public."JournalLines"'::regclass AND tgname='dental_guard_journal_line')
+    OR (tgrelid='public."JournalEntries"'::regclass AND tgname='dental_guard_journal_entry_update')
+    OR (tgrelid='public."FiscalPeriods"'::regclass AND tgname='dental_guard_fiscal_period_update')
+)
+""")
+assert finance_triggers == "3", finance_triggers
+print("PASS: database posting, reversal, immutability and period triggers are installed")
+
+finance_privileges = run_psql(admin_url, """
+SELECT has_table_privilege('dental_app','public."JournalLines"','SELECT')::text || '|' ||
+       has_table_privilege('dental_app','public."JournalLines"','INSERT')::text || '|' ||
+       has_table_privilege('dental_app','public."JournalLines"','UPDATE')::text || '|' ||
+       has_any_column_privilege('dental_app','public."JournalLines"','UPDATE')::text || '|' ||
+       has_table_privilege('dental_app','public."JournalLines"','DELETE')::text || '|' ||
+       has_column_privilege('dental_app','public."JournalEntries"','Status','UPDATE')::text || '|' ||
+       has_column_privilege('dental_app','public."JournalEntries"','AccountingDate','UPDATE')::text
+""")
+assert finance_privileges == "true|true|false|false|false|true|false", finance_privileges
+print("PASS: journal lines are append-only and journal posting exposes only lifecycle columns")
 
 medication_privileges = run_psql(admin_url, """
 SELECT has_table_privilege('dental_app', 'public."MedicationRequests"', 'SELECT')::text || '|' ||
