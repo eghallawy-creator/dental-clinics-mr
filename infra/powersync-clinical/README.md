@@ -123,9 +123,11 @@ tampering before mutation. The first transactional upload lane supports
 patient create/update and append-only visit creation. Clinic-scoped receipts
 keyed by stable operation UUIDs make retries idempotent across enrolled devices, stale patient
 versions return the server snapshot, and rejected local operations are
-preserved in the encrypted local-only conflict table with a read-only review
-screen. Other clinical tables remain download-only until their domain-specific
-write rules are implemented. Never grant the mobile app direct write credentials
+preserved in the encrypted local-only conflict table. The conflict screen
+supports a server-wins decision and a version-checked reapply for stale patient
+PATCH operations; other conflict types remain review-only until their own safe
+resolution policies are implemented. Other clinical tables remain download-only
+until their domain-specific write rules are implemented. Never grant the mobile app direct write credentials
 to PostgreSQL.
 
 Still required before clinical use:
