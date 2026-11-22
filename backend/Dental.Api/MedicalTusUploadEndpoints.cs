@@ -76,12 +76,14 @@ public static class MedicalTusUploadEndpoints
                     }
                 });
             })
-            .RequireAuthorization("medical_write");
+            .RequireAuthorization("medical_write")
+            .RequireRateLimiting("medical_upload");
 
         endpoints.MapPost(
             "/api/v1/patients/{patientId:guid}/medical-file-uploads/{uploadId}/finalize",
             FinalizeAsync)
-            .RequireAuthorization("medical_write");
+            .RequireAuthorization("medical_write")
+            .RequireRateLimiting("medical_upload");
 
         return endpoints;
     }
