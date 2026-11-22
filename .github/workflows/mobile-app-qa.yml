@@ -18,6 +18,7 @@ concurrency:
 
 env:
   MAESTRO_CLI_NO_ANALYTICS: "1"
+  MAESTRO_DRIVER_STARTUP_TIMEOUT: "240000"
 
 jobs:
   android-install-test:
@@ -62,10 +63,16 @@ jobs:
           curl -fsSL "https://get.maestro.mobile.dev" | bash
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
 
+      - name: Free runner disk space for Android emulator
+        run: |
+          df -h
+          sudo rm -rf /usr/local/lib/android/sdk/system-images /opt/ghc /usr/share/dotnet
+          df -h
+
       - name: Install APK and run Maestro on Android emulator
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 34
           target: google_apis
           arch: x86_64
           profile: pixel_6
@@ -89,7 +96,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: dental-clinics-mr-android-maestro-${{ github.run_number }}
-          path: ~/.maestro
+          path: ~/.maestro/tests
           if-no-files-found: ignore
           include-hidden-files: true
           retention-days: 7
@@ -119,6 +126,9 @@ jobs:
         working-directory: apps/clinic_app
         run: flutter create --platforms=ios --org=com.dentalclinics --project-name=mr --no-pub .
 
+      - name: Configure iOS Keychain entitlements for flutter_secure_storage
+        run: python3 scripts/configure_ios_keychain_entitlements.py
+
       - name: Set up Ruby for Fastlane
         uses: ruby/setup-ruby@v1
         with:
@@ -127,7 +137,7 @@ jobs:
       - name: Install pinned Fastlane
         run: gem install fastlane --version 2.242.0 --no-document
 
-      - name: Build unsigned iOS Simulator app with Fastlane
+      - name: Build iOS Simulator app with Fastlane
         run: fastlane ios simulator
 
       - name: Install Maestro CLI
