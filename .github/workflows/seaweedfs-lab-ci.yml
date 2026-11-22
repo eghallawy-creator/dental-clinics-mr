@@ -18,8 +18,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Unit checks
         run: python3 -m unittest discover -s infra/seaweedfs-lab -p 'test_*.py' -v
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Install S3 test client
-        run: python3 -m pip install --user boto3
+        run: python3 -m pip install boto3
       - name: Generate throwaway fake-only local credentials
         run: python3 infra/seaweedfs-lab/init.py --image chrislusf/seaweedfs:4.54
       - name: Validate Docker Compose structure
