@@ -2,6 +2,16 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+class DentalApiException implements Exception {
+  const DentalApiException(this.statusCode, this.body);
+
+  final int statusCode;
+  final dynamic body;
+
+  @override
+  String toString() => 'HTTP $statusCode: $body';
+}
+
 class DentalApi {
   final String baseUrl;
   String? accessToken;
@@ -25,10 +35,19 @@ class DentalApi {
         accessToken = null;
         onUnauthorized?.call();
       }
+      final dynamic decoded = raw.isEmpty
+          ? null
+          : (() {
+              try {
+                return jsonDecode(raw);
+              } on FormatException {
+                return raw;
+              }
+            })();
       if (response.statusCode >= 400) {
-        throw Exception('HTTP ' + response.statusCode.toString() + ': ' + raw);
+        throw DentalApiException(response.statusCode, decoded);
       }
-      return raw.isEmpty ? null : jsonDecode(raw);
+      return decoded;
     } finally {
       client.close(force: true);
     }
