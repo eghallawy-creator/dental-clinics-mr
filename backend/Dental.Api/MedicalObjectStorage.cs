@@ -63,6 +63,7 @@ public static class MedicalObjectStoreFactory
         {
             ServiceURL = endpoint.ToString().TrimEnd('/'),
             ForcePathStyle = true,
+            UseHttp = endpoint.Scheme == Uri.UriSchemeHttp,
             AuthenticationRegion = options.Region
         };
         var credentials = new BasicAWSCredentials(options.AccessKey, options.SecretKey);
