@@ -18,6 +18,8 @@ streams:
         "UpdatedAt" AS updated_at
       FROM "Patients" AS patients
       WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND auth.parameter('scope') = 'clinic_sync:read'
+        AND auth.parameter('device_id') IS NOT NULL
         AND auth.parameter('role') IN ('owner', 'dentist', 'assistant', 'reception')
 
   clinic_visits:
@@ -31,6 +33,8 @@ streams:
         "OccurredAt" AS occurred_at
       FROM "Visits" AS visits
       WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND auth.parameter('scope') = 'clinic_sync:read'
+        AND auth.parameter('device_id') IS NOT NULL
         AND auth.parameter('role') IN ('owner', 'dentist', 'assistant')
 
   clinic_appointments:
@@ -49,6 +53,8 @@ streams:
         "Version" AS version
       FROM "Appointments" AS appointments
       WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND auth.parameter('scope') = 'clinic_sync:read'
+        AND auth.parameter('device_id') IS NOT NULL
         AND auth.parameter('role') IN ('owner', 'dentist', 'reception')
 
   clinic_dental_chairs:
@@ -60,6 +66,8 @@ streams:
         "Active" AS active
       FROM "DentalChairs" AS dental_chairs
       WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND auth.parameter('scope') = 'clinic_sync:read'
+        AND auth.parameter('device_id') IS NOT NULL
         AND auth.parameter('role') IN ('owner', 'dentist', 'reception')
 
   clinic_dentist_resources:
@@ -72,6 +80,8 @@ streams:
       FROM "Staff" AS staff
       WHERE "ClinicId" = auth.parameter('clinic_id')
         AND "Role" = 'dentist'
+        AND auth.parameter('scope') = 'clinic_sync:read'
+        AND auth.parameter('device_id') IS NOT NULL
         AND auth.parameter('role') IN ('owner', 'dentist', 'reception')
 
   clinic_billing_patient_options:
@@ -82,6 +92,8 @@ streams:
         "Name" AS name
       FROM "Patients" AS patients
       WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND auth.parameter('scope') = 'clinic_sync:read'
+        AND auth.parameter('device_id') IS NOT NULL
         AND auth.parameter('role') = 'accountant'
 
   clinic_invoices:
@@ -95,6 +107,8 @@ streams:
         "Description" AS description
       FROM "Invoices" AS invoices
       WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND auth.parameter('scope') = 'clinic_sync:read'
+        AND auth.parameter('device_id') IS NOT NULL
         AND auth.parameter('role') IN ('owner', 'accountant', 'reception')
 
   clinic_payments:
@@ -108,6 +122,8 @@ streams:
         "Method" AS method
       FROM "Payments" AS payments
       WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND auth.parameter('scope') = 'clinic_sync:read'
+        AND auth.parameter('device_id') IS NOT NULL
         AND auth.parameter('role') IN ('owner', 'accountant', 'reception')
 
   clinic_medical_alerts:
@@ -127,6 +143,8 @@ streams:
         "ResolvedAt" AS resolved_at
       FROM "MedicalAlerts" AS medical_alerts
       WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND auth.parameter('scope') = 'clinic_sync:read'
+        AND auth.parameter('device_id') IS NOT NULL
         AND auth.parameter('role') IN ('owner', 'dentist', 'assistant')
 
   clinic_tooth_findings:
@@ -143,6 +161,8 @@ streams:
         "RecordedAt" AS recorded_at
       FROM "ToothFindings" AS tooth_findings
       WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND auth.parameter('scope') = 'clinic_sync:read'
+        AND auth.parameter('device_id') IS NOT NULL
         AND auth.parameter('role') IN ('owner', 'dentist', 'assistant')
 
   clinic_treatment_plan:
@@ -160,6 +180,8 @@ streams:
         "CreatedAt" AS created_at
       FROM "TreatmentPlanItems" AS treatment_plan_items
       WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND auth.parameter('scope') = 'clinic_sync:read'
+        AND auth.parameter('device_id') IS NOT NULL
         AND auth.parameter('role') IN ('owner', 'dentist', 'assistant')
 
   clinic_lab_cases:
@@ -184,4 +206,6 @@ streams:
         "CreatedAt" AS created_at
       FROM "LabCases" AS lab_cases
       WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND auth.parameter('scope') = 'clinic_sync:read'
+        AND auth.parameter('device_id') IS NOT NULL
         AND auth.parameter('role') IN ('owner', 'dentist', 'assistant')
