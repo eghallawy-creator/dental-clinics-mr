@@ -317,3 +317,10 @@ Tax rules must be configurable by effective date, transaction category, exemptio
 - ONEC-RIM, Plan Comptable Mauritanien PCM 96 and reference texts: https://www.onec-rim.mr/ressources
 - DGTF, National Accounting Council / PCM modernization context: https://www.dgtf.gov.mr/fr/gouvernance-tutelle-financiere/normalisation-comptable-cnc
 
+
+
+## Implementation update — PCM general-ledger foundation
+
+The integrated Phase 6 branch now adds clinic-scoped fiscal periods, PCM-versioned chart accounts, balanced journal entries/lines, posting and exact reversal workflows, plus trial-balance and preliminary class-based P&L/balance-sheet-account reports. Database enforcement includes FORCE RLS, composite same-clinic foreign keys, column-scoped grants, append-only journal lines and triggers for balanced posting, reversal integrity, non-overlapping periods and period closure.
+
+No chart codes are seeded or treated as authoritative. The accountant must select/import the applicable PCM edition and approve each account mapping. Invoices and payments are not yet auto-posted; cash sessions, bank/wallet reconciliation, purchasing, stock/COGS, tax, opening balances, closing entries and statutory reports remain release gates. The current reports are operational previews, not audited statutory financial statements.
