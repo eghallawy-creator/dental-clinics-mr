@@ -203,12 +203,56 @@ ALTER TABLE public."JournalLines" VALIDATE CONSTRAINT "FK_JournalLines_Clinics_C
 ALTER TABLE public."JournalLines" VALIDATE CONSTRAINT "FK_JournalLines_JournalEntries_ClinicId_JournalEntryId";
 ALTER TABLE public."JournalLines" VALIDATE CONSTRAINT "FK_JournalLines_LedgerAccounts_ClinicId_AccountId";
 
+CREATE OR REPLACE FUNCTION public.dental_require_finance_role()
+RETURNS void
+LANGUAGE plpgsql
+AS $
+BEGIN
+    IF coalesce(current_setting('app.actor_role',true),'') NOT IN ('owner','accountant') THEN
+        RAISE EXCEPTION 'finance_role_required' USING ERRCODE='42501';
+    END IF;
+END
+$;
+
+CREATE OR REPLACE FUNCTION public.dental_guard_ledger_account()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $
+DECLARE parent_class integer; parent_postable boolean; parent_active boolean;
+BEGIN
+    PERFORM public.dental_require_finance_role();
+    IF TG_OP='INSERT' AND NEW."ParentAccountId" IS NOT NULL THEN
+        SELECT "AccountClass","IsPostable","Active"
+          INTO parent_class,parent_postable,parent_active
+        FROM public."LedgerAccounts"
+        WHERE "ClinicId"=NEW."ClinicId" AND "Id"=NEW."ParentAccountId";
+        IF parent_class IS NULL OR parent_postable IS DISTINCT FROM false OR
+           parent_active IS DISTINCT FROM true OR parent_class<>NEW."AccountClass" THEN
+            RAISE EXCEPTION 'invalid_parent_ledger_account' USING ERRCODE='23514';
+        END IF;
+    END IF;
+    IF TG_OP='UPDATE' AND OLD."Active"=true AND NEW."Active"=false AND EXISTS (
+        SELECT 1 FROM public."LedgerAccounts"
+        WHERE "ClinicId"=OLD."ClinicId" AND "ParentAccountId"=OLD."Id" AND "Active"=true
+    ) THEN
+        RAISE EXCEPTION 'ledger_account_has_active_children' USING ERRCODE='23514';
+    END IF;
+    RETURN NEW;
+END
+$;
+
+DROP TRIGGER IF EXISTS dental_guard_ledger_account ON public."LedgerAccounts";
+CREATE TRIGGER dental_guard_ledger_account
+BEFORE INSERT OR UPDATE ON public."LedgerAccounts"
+FOR EACH ROW EXECUTE FUNCTION public.dental_guard_ledger_account();
+
 CREATE OR REPLACE FUNCTION public.dental_guard_journal_line()
 RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 DECLARE entry_status text; entry_reversal_of uuid; account_active boolean; account_postable boolean;
 BEGIN
+    PERFORM public.dental_require_finance_role();
     IF TG_OP = 'DELETE' THEN
         SELECT "Status" INTO entry_status FROM public."JournalEntries"
         WHERE "ClinicId"=OLD."ClinicId" AND "Id"=OLD."JournalEntryId";
@@ -255,6 +299,7 @@ DECLARE period_status text; period_start date; period_end date;
         line_count bigint; debit_total numeric(18,2); credit_total numeric(18,2);
         inactive_count bigint; original_status text; original_line_count bigint; mismatch_count bigint;
 BEGIN
+    PERFORM public.dental_require_finance_role();
     IF TG_OP='INSERT' THEN
         IF NEW."Status"<>'draft' OR NEW."PostedAt" IS NOT NULL OR NEW."PostedBy" IS NOT NULL THEN
             RAISE EXCEPTION 'journal_entry_must_be_created_as_draft' USING ERRCODE='23514';
@@ -349,6 +394,7 @@ RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
+    PERFORM public.dental_require_finance_role();
     IF TG_OP='INSERT' THEN
         IF NEW."Status"<>'open' OR NEW."ClosedAt" IS NOT NULL OR NEW."ClosedBy" IS NOT NULL THEN
             RAISE EXCEPTION 'fiscal_period_must_be_created_open' USING ERRCODE='23514';
