@@ -11,6 +11,7 @@ import ipaddress
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -70,6 +71,31 @@ def parse_listening_sockets(content: str) -> list[dict[str, Any]]:
     return sockets
 
 
+def parse_docker_published_ports(content: str) -> list[dict[str, Any]]:
+    """Parse Docker's Ports column; an omitted host IP means wildcard exposure."""
+    published: list[dict[str, Any]] = []
+    pattern = re.compile(r"(?:(\[[^\]]+\]|[0-9a-fA-F:.]+):)?(\d+)->")
+    for match in pattern.finditer(content):
+        raw_host, port_text = match.groups()
+        host = raw_host.strip("[]") if raw_host else "*"
+        wildcard = host in {"*", "0.0.0.0", "::"}
+        try:
+            address = ipaddress.ip_address(host)
+            loopback = address.is_loopback
+            private = address.is_private or address.is_link_local or loopback
+        except ValueError:
+            loopback = host.lower() == "localhost"
+            private = loopback
+        published.append({
+            "host": host,
+            "port": int(port_text),
+            "loopback": loopback,
+            "private": private,
+            "wildcard": wildcard,
+        })
+    return published
+
+
 def evaluate_snapshot(snapshot: dict[str, Any]) -> list[Check]:
     checks: list[Check] = []
     os_id = str(snapshot.get("os_id", "")).lower()
@@ -110,7 +136,7 @@ def evaluate_snapshot(snapshot: dict[str, Any]) -> list[Check]:
         else "NTP is not synchronized; correct clock drift before TLS, audit and backup operations",
     ))
 
-    listeners = snapshot.get("listeners", [])
+    listeners = snapshot.get("listeners", []) + snapshot.get("docker_published", [])
     exposed = [s for s in listeners if s.get("wildcard") or not s.get("private", False)]
     blocked = [s for s in exposed if s.get("port") not in {22, 80, 443}]
     if blocked:
@@ -180,6 +206,7 @@ def collect_snapshot() -> dict[str, Any]:
     ufw_text = _run(["ufw", "status"])
     ntp_text = _run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"])
     ss_text = _run(["ss", "-H", "-lnt"])
+    docker_ports = _run(["docker", "ps", "--format", "{{.Ports}}"])
     root_source = _run(["findmnt", "-n", "-o", "SOURCE", "/"])
     ancestry = _run(["lsblk", "-s", "-n", "-o", "TYPE", root_source]) if root_source else ""
     memory_bytes = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
@@ -198,6 +225,7 @@ def collect_snapshot() -> dict[str, Any]:
         "ufw_active": "status: active" in ufw_text.lower(),
         "ntp_synced": ntp_text.lower() == "yes",
         "listeners": parse_listening_sockets(ss_text),
+        "docker_published": parse_docker_published_ports(docker_ports),
         "memory_gib": memory_bytes / (1024 ** 3),
         "root_free_gib": root_free_bytes / (1024 ** 3),
         "root_encrypted": "crypt" in ancestry.lower().split(),
