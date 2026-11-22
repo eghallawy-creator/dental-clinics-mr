@@ -119,7 +119,14 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 - Role: backend-only S3-compatible client; credentials are never sent to Flutter/web clients.
 - License: Apache-2.0; full text: `third_party/licenses/APACHE_2.0.txt`.
 
-## No GPL source imported
+## No GPL application source copied\n\n## ClamAV 1.4.3 (external malware-scanning service)
+- Source: https://github.com/Cisco-Talos/clamav
+- Container image: `clamav/clamav:1.4.3`; pulled as a separate service by the development Compose file and CI workflow.
+- Role: backend-only antivirus scanning of synthetic medical-file uploads via clamd INSTREAM.
+- License: GPL-2.0-or-later. ClamAV source and binaries are not vendored into this repository; the container is pulled from the upstream image registry. If redistributing the image or a modified ClamAV build, provide the corresponding source and comply with the applicable GPL terms.
+- TCP is unencrypted and must remain on loopback for local development or a private service network in production; never expose clamd publicly.
+
+Apexo, OpenEMR, and ERPNext were studied as references, but no substantial GPL-3.0 application code was copied to this branch. Original Dental MR application source remains distinct.\n\n## Historical GPL source review
 
 Apexo, OpenEMR, and ERPNext were studied as references, but no substantial GPL-3.0 code was copied to this branch. Original Dental MR application source remains distinct.
 
