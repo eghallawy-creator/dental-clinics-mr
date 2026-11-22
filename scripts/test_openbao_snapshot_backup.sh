@@ -21,6 +21,10 @@ printf '%s\n' "$*" >> "$BAO_TEST_LOG"
 case "$1" in
   status) exit 0 ;;
   version) printf '%s\n' 'OpenBao v2.7.3' ;;
+  write)
+    [[ "$2" == "-format=json" && "$3" == "auth/approle/login" ]] || exit 9
+    printf '%s\n' '{"auth":{"client_token":"synthetic-read-only-snapshot-token"}}'
+    ;;
   operator)
     [[ "$2" == "raft" && "$3" == "snapshot" && "$4" == "save" && -n "${5:-}" ]] || exit 9
     printf '%s\n' 'synthetic OpenBao raft snapshot' > "$5"
@@ -54,7 +58,9 @@ chmod 0755 "$work/bin/restic"
 export PATH="$work/bin:$PATH"
 export BAO_ADDR="https://openbao.example.test:8200"
 export BAO_CACERT="$work/ca.pem"
-export BAO_TOKEN="synthetic-read-only-snapshot-token"
+export BAO_AUTH_MOUNT="approle"
+export BAO_ROLE_ID="synthetic-role-id"
+export BAO_SECRET_ID="synthetic-secret-id"
 export BAO_CLIENT_TIMEOUT="30s"
 export OPENBAO_RESTIC_REPOSITORY="s3:https://backup.example.net/dental-openbao-backups/raft-snapshots"
 export OPENBAO_RESTIC_PASSWORD_FILE="$work/password"
@@ -80,6 +86,10 @@ grep -F "openbao-raft-snapshot" "$RESTIC_TEST_LOG" >/dev/null || {
 }
 grep -F "openbao-kms-backup" "$RESTIC_TEST_LOG" >/dev/null || {
   printf '%s\n' 'FAIL: OpenBao snapshot backup did not use its dedicated Restic host.' >&2
+  exit 1
+}
+grep -F "write -format=json auth/approle/login" "$BAO_TEST_LOG" >/dev/null || {
+  printf '%s\n' 'FAIL: OpenBao AppRole login was not used for a short-lived token.' >&2
   exit 1
 }
 grep -F "openbao-raft.snapshot" "$BAO_TEST_LOG" >/dev/null || {
