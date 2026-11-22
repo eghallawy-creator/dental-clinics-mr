@@ -15,6 +15,8 @@
 
 ## Staging acceptance sequence
 
+Run the read-only host preflight first. It checks Docker-published ports as well as listening sockets, but it cannot prove provider firewalls, Docker forwarding-chain policy or external reachability. Follow the Ubuntu host runbook and perform an independent external port scan after every firewall/network change.
+
 1. **Inventory**: record server region, subprocessor chain, public and private IPs, volume encryption evidence, hostname/DNS, network diagram and custody of keys (never commit credentials). Choose a provider only after hosting questionnaire and legal review.
 2. **Build**: pin/rebuild API and mobile artifacts at an approved commit SHA; run unit, integration, RLS, auth/role, dependency, SBOM, SAST and image-scan jobs. Capture real job links and logs; a job with zero runner steps is not a passing test.
 3. **Migrate**: dry-run approved EF schema baseline against clean PostgreSQL 17 and previous-version clone; check schema drift, role isolation, fail/rollback/forward-fix and backup-before-migrate. Never use `EnsureCreated` in production.
@@ -29,6 +31,9 @@
 ## Operator commands (examples; do not run on live clinics)
 
 ```sh
+# Run the non-mutating baseline checker; attach its JSON output to staging evidence:
+python3 infra/production/host_preflight.py --json
+
 # Read-only host inventory; ensure you are on a designated synthetic staging host:
 uname -a
 findmnt -no SOURCE,FSTYPE,OPTIONS /
