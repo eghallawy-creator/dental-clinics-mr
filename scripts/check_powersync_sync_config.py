@@ -36,6 +36,10 @@ for name, block in streams.items():
         raise SystemExit(f"FAIL: {name} is missing its signed clinic filter")
     if "auth.parameter('role')" not in block:
         raise SystemExit(f"FAIL: {name} is missing its signed role filter")
+    if "auth.parameter('scope') = 'clinic_sync:read'" not in block:
+        raise SystemExit(f"FAIL: {name} is missing its signed read-only scope filter")
+    if "auth.parameter('device_id') IS NOT NULL" not in block:
+        raise SystemExit(f"FAIL: {name} is missing its signed device binding filter")
     source_alias = re.search(
         r'FROM\s+"([A-Za-z][A-Za-z0-9_]*)"\s+AS\s+([a-z][a-z0-9_]*)',
         block,
