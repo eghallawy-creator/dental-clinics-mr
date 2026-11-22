@@ -26,6 +26,8 @@ Endpoint base:
 
 Metadata keys are clinicId, patientId, actorId, operationId, filename and contentType. The API checks these values against the authenticated user and route on every tus request. A clinic cannot inspect or resume another clinic's upload. The server checks file magic bytes and requires the filename extension to match the detected media type (PNG, JPEG, PDF or DICOM); client-supplied MIME types are not trusted.
 
+This is signature validation, not full document sanitization: deep DICOM parsing/de-identification, EXIF removal, PDF active-content sanitization and image re-encoding are not implemented and remain production hardening items.
+
 The current maximum file size remains **64 MiB**, matching the existing medical-file API contract. The tus server advertises creation, checksum, expiration and termination; it does not enable concatenation or deferred upload length. Chunk checksums use the protocol-required SHA-1 extension; the final stored file is independently hashed with SHA-256 and that digest is persisted in PostgreSQL.
 
 The upload is not a medical record until finalization commits. An incomplete upload is never returned by the medical-file list endpoint. Finalization is idempotent using the tus upload ID plus the existing operation ID. The additive migration 20261122_medical_files_tus_upload_id.sql adds the upload identifier and a tenant-scoped unique index; existing rows remain null.
