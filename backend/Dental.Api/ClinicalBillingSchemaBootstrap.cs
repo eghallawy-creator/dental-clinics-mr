@@ -14,6 +14,8 @@ public static class ClinicalBillingSchemaBootstrap
                 ADD COLUMN IF NOT EXISTS "InvoiceId" uuid NULL;
             ALTER TABLE IF EXISTS public."TreatmentPlanItems"
                 ADD COLUMN IF NOT EXISTS "BilledAt" timestamp with time zone NULL;
+            ALTER TABLE IF EXISTS public."Invoices"
+                ADD COLUMN IF NOT EXISTS "CreatedAt" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP;
             ALTER TABLE IF EXISTS public."Payments"
                 ADD COLUMN IF NOT EXISTS "CreatedAt" timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP;
 
