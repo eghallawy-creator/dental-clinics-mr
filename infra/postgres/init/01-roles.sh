@@ -79,9 +79,9 @@ BEGIN
     END LOOP;
 END
 $$;
-GRANT dental_auth_definer TO dental_migrator WITH INHERIT FALSE, SET TRUE;
+GRANT dental_auth_definer TO dental_migrator WITH INHERIT FALSE, SET TRUE, ADMIN FALSE;
 GRANT CONNECT ON DATABASE :"database_name" TO dental_migrator, dental_app;
-REVOKE CREATE ON DATABASE :"database_name" FROM dental_app;
+REVOKE CREATE ON DATABASE :"database_name" FROM PUBLIC, dental_app;
 
 ALTER SCHEMA public OWNER TO dental_migrator;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC, dental_app;
