@@ -10,7 +10,8 @@ fail() { printf 'ERROR: %s\n' "$1" >&2; exit 1; }
 
 : "${BAO_ADDR:?Set BAO_ADDR to the OpenBao HTTPS API origin}"
 : "${BAO_CACERT:?Set BAO_CACERT to the trusted OpenBao CA certificate}"
-: "${BAO_TOKEN:?Inject a read-only OpenBao snapshot token from the secret manager}"
+: "${BAO_ROLE_ID:?Set the dedicated OpenBao snapshot-backup AppRole role ID}"
+: "${BAO_SECRET_ID:?Inject the short-lived OpenBao snapshot-backup AppRole secret ID}"
 : "${OPENBAO_RESTIC_REPOSITORY:?Set a dedicated off-site Restic S3 repository for OpenBao snapshots}"
 : "${OPENBAO_RESTIC_PASSWORD_FILE:?Set the separate OpenBao Restic password file}"
 : "${OPENBAO_AWS_ACCESS_KEY_ID:?Set the dedicated OpenBao backup S3 access key}"
@@ -51,6 +52,29 @@ chmod 700 "$OPENBAO_SNAPSHOT_DIR" "$OPENBAO_RESTIC_CACHE_DIR"
 
 # Fail closed if the cluster is sealed, unavailable or not using integrated Raft.
 bao status >/dev/null 2>&1 || fail "OpenBao status failed or the cluster is sealed."
+
+# Obtain a short-lived token from a dedicated read-only AppRole; never persist the token.
+BAO_AUTH_MOUNT="${BAO_AUTH_MOUNT:-approle}"
+[[ "$BAO_AUTH_MOUNT" =~ ^[A-Za-z0-9._/-]{1,64}$ && "$BAO_AUTH_MOUNT" != /* && "$BAO_AUTH_MOUNT" != */ ]] ||
+  fail "BAO_AUTH_MOUNT must be a valid relative auth mount path."
+unset BAO_TOKEN || true
+login_json="$(bao write -format=json "auth/$BAO_AUTH_MOUNT/login" role_id="$BAO_ROLE_ID" secret_id="$BAO_SECRET_ID")"
+BAO_TOKEN="$(python3 - "$login_json" <<'PY'
+import json
+import sys
+try:
+    payload = json.loads(sys.argv[1])
+    token = payload.get("auth", {}).get("client_token")
+except (json.JSONDecodeError, AttributeError, TypeError):
+    token = None
+if not isinstance(token, str) or not token:
+    raise SystemExit("OpenBao AppRole login did not return a client token.")
+print(token)
+PY
+)"
+[[ -n "$BAO_TOKEN" ]] || fail "OpenBao AppRole login returned an empty token."
+export BAO_TOKEN
+unset BAO_SECRET_ID BAO_ROLE_ID
 restic version | grep -F "restic 0.20.0" >/dev/null ||
   fail "This backup job requires the reviewed Restic 0.20.0 binary."
 
