@@ -256,10 +256,13 @@ class _OdontogramPageState extends State<OdontogramPage> {
       Card(child: ListTile(
         title: Text(item['procedureName']?.toString() ?? ''),
         subtitle: Text('السن: ' + (item['toothFdi']?.toString() ?? '—') +
-          ' | ' + (treatmentStatuses[item['status']] ?? '—')),
+          ' | ' + (treatmentStatuses[item['status']] ?? '—') +
+          (item['invoiceId'] == null ? ' | غير مفوتر' : ' | تمت الفوترة')),
         trailing: Column(mainAxisSize: MainAxisSize.min, children: [
           Text((item['feeMru']?.toString() ?? '0') + ' MRU'),
-          if (widget.canWrite)
+          if (item['invoiceId'] != null)
+            const Text('مفوتر', style: TextStyle(fontSize: 11)),
+          if (widget.canWrite && item['invoiceId'] == null)
             PopupMenuButton<String>(
               tooltip: 'تغيير الحالة',
               onSelected: (next) => changeStatus(item, next),
