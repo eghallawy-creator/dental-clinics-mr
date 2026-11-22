@@ -130,7 +130,7 @@ ALTER TABLE public."TrustedDevices" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."TrustedDevices" FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS clinic_isolation ON public."TrustedDevices";
 DROP POLICY IF EXISTS clinic_isolation_floor ON public."TrustedDevices";
-CREATE POLICY clinic_isolation ON public."TrustedDevices" AS PERMISSIVE FOR ALL TO dental_app
+CREATE POLICY clinic_isolation ON public."TrustedDevices" AS PERMISSIVE FOR ALL TO dental_app, dental_migrator
     USING ("ClinicId" = (SELECT public.dental_current_clinic_id()))
     WITH CHECK ("ClinicId" = (SELECT public.dental_current_clinic_id()));
 CREATE POLICY clinic_isolation_floor ON public."TrustedDevices" AS RESTRICTIVE FOR ALL TO PUBLIC
@@ -141,7 +141,7 @@ ALTER TABLE public."SyncOperationReceipts" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."SyncOperationReceipts" FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS clinic_isolation ON public."SyncOperationReceipts";
 DROP POLICY IF EXISTS clinic_isolation_floor ON public."SyncOperationReceipts";
-CREATE POLICY clinic_isolation ON public."SyncOperationReceipts" AS PERMISSIVE FOR ALL TO dental_app
+CREATE POLICY clinic_isolation ON public."SyncOperationReceipts" AS PERMISSIVE FOR ALL TO dental_app, dental_migrator
     USING ("ClinicId" = (SELECT public.dental_current_clinic_id()))
     WITH CHECK ("ClinicId" = (SELECT public.dental_current_clinic_id()));
 CREATE POLICY clinic_isolation_floor ON public."SyncOperationReceipts" AS RESTRICTIVE FOR ALL TO PUBLIC
