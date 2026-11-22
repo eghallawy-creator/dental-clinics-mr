@@ -1,0 +1,192 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Dental.Api.Storage;
+
+namespace Dental.Api;
+
+public static class ClinicalFileEndpoints
+{
+    private static readonly HashSet<string> AllowedMediaTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "application/pdf", "image/jpeg", "image/png", "application/dicom"
+    };
+
+    public static IEndpointRouteBuilder MapClinicalFileEndpoints(this IEndpointRouteBuilder routes)
+    {
+        const string collection = "/api/v1/patients/{patientId:guid}/files";
+
+        // Raw-body upload: Content-Length is mandatory in this first slice.
+        // The request is streamed to a temporary file; it is never buffered in RAM.
+        routes.MapPost(collection, async (
+            Guid patientId,
+            HttpContext context,
+            ClaimsPrincipal user,
+            DentalDb db,
+            IClinicObjectStore store,
+            IOptions<SeaweedS3Options> storageOptions,
+            CancellationToken cancellationToken) =>
+        {
+            var clinicId = Security.Clinic(user);
+            var clinicKey = clinicId.ToString("D");
+
+            if (!await db.Patients.AsNoTracking().AnyAsync(
+                p => p.TenantId == clinicKey && p.Id == patientId, cancellationToken))
+                return Results.NotFound();
+
+            if (!Guid.TryParse(context.Request.Headers["Idempotency-Key"], out var operationId) ||
+                operationId == Guid.Empty)
+                return Results.BadRequest(new { error = "idempotency_key_must_be_uuid" });
+
+            var contentLength = context.Request.ContentLength;
+            if (contentLength is null)
+                return Results.StatusCode(StatusCodes.Status411LengthRequired);
+
+            var maxBytes = storageOptions.Value.MaxObjectBytes;
+            if (contentLength <= 0 || contentLength > maxBytes)
+                return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+
+            var mediaType = context.Request.ContentType?.Split(';', 2)[0].Trim();
+            if (string.IsNullOrWhiteSpace(mediaType) || !AllowedMediaTypes.Contains(mediaType))
+                return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+
+            var bodyLimit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
+            if (bodyLimit is { IsReadOnly: false })
+                bodyLimit.MaxRequestBodySize = maxBytes;
+
+            var tempPath = Path.Combine(Path.GetTempPath(), $"dental-upload-{Guid.NewGuid():N}.tmp");
+            try
+            {
+                string sha256;
+                long copied = 0;
+                using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+                await using (var output = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write,
+                    FileShare.None, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
+                {
+                    var buffer = new byte[128 * 1024];
+                    while (true)
+                    {
+                        var read = await context.Request.Body.ReadAsync(buffer, cancellationToken);
+                        if (read == 0) break;
+                        copied += read;
+                        if (copied > maxBytes || copied > contentLength)
+                            return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+                        hash.AppendData(buffer, 0, read);
+                        await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                    }
+                    await output.FlushAsync(cancellationToken);
+                    sha256 = Convert.ToHexString(hash.GetHashAndReset());
+                }
+
+                if (copied != contentLength)
+                    return Results.BadRequest(new { error = "content_length_mismatch" });
+
+                var existing = await db.ClinicalFiles.AsNoTracking().FirstOrDefaultAsync(
+                    f => f.TenantId == clinicKey && f.OperationId == operationId, cancellationToken);
+                if (existing is not null)
+                {
+                    if (existing.PatientId != patientId || existing.ByteLength != copied ||
+                        existing.MediaType != mediaType || existing.Sha256Hex != sha256)
+                        return Results.Conflict(new { error = "operation_payload_mismatch" });
+                    return Results.Ok(new
+                    {
+                        existing.Id, existing.State, existing.ByteLength, existing.Sha256Hex,
+                        repeated = true
+                    });
+                }
+
+                var file = new ClinicalFile
+                {
+                    ClinicId = clinicId,
+                    PatientId = patientId,
+                    AuthorId = Security.Actor(user),
+                    OperationId = operationId,
+                    MediaType = mediaType,
+                    ByteLength = copied,
+                    Sha256Hex = sha256,
+                    State = "uploading"
+                };
+                db.ClinicalFiles.Add(file);
+                Security.Audit(db, user, "clinical_file.upload_started", "clinical_file", file.Id);
+                try
+                {
+                    await db.SaveChangesAsync(cancellationToken);
+                }
+                catch (DbUpdateException ex) when (BookingConcurrency.IsRetryable(ex))
+                {
+                    return Results.Conflict(new { error = "concurrent_upload_retry" });
+                }
+
+                try
+                {
+                    await using var input = new FileStream(tempPath, FileMode.Open, FileAccess.Read,
+                        FileShare.Read, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                    await store.PutAsync(clinicId, file.Id, input, copied, mediaType, sha256, cancellationToken);
+
+                    file.State = "quarantined";
+                    file.Version++;
+                    Security.Audit(db, user, "clinical_file.quarantined", "clinical_file", file.Id);
+                    await db.SaveChangesAsync(cancellationToken);
+
+                    return Results.Accepted(collection, new
+                    {
+                        file.Id, file.State, file.ByteLength, file.Sha256Hex,
+                        message = "Upload stored in quarantine; it is not downloadable until malware scanning and integrity verification pass.",
+                        repeated = false
+                    });
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    file.State = "failed";
+                    file.Version++;
+                    await db.SaveChangesAsync(CancellationToken.None);
+                    throw;
+                }
+                catch
+                {
+                    file.State = "failed";
+                    file.Version++;
+                    Security.Audit(db, user, "clinical_file.upload_failed", "clinical_file", file.Id);
+                    await db.SaveChangesAsync(CancellationToken.None);
+                    try { await store.DeleteAsync(clinicId, file.Id, CancellationToken.None); }
+                    catch { /* orphan cleanup is retried by a future reconciler */ }
+                    return Results.Problem(
+                        title: "Object storage upload failed",
+                        statusCode: StatusCodes.Status503ServiceUnavailable);
+                }
+            }
+            finally
+            {
+                try { if (File.Exists(tempPath)) File.Delete(tempPath); }
+                catch { /* temporary-file sweeper handles locked leftovers */ }
+            }
+        }).RequireAuthorization("medical_write");
+
+        // Metadata listing only. Quarantined bytes are never exposed by this route.
+        routes.MapGet(collection, async (
+            Guid patientId, ClaimsPrincipal user, DentalDb db, CancellationToken cancellationToken) =>
+        {
+            var clinicKey = Security.Clinic(user).ToString("D");
+            if (!await db.Patients.AsNoTracking().AnyAsync(
+                p => p.TenantId == clinicKey && p.Id == patientId, cancellationToken))
+                return Results.NotFound();
+
+            var files = await db.ClinicalFiles.AsNoTracking()
+                .Where(f => f.TenantId == clinicKey && f.PatientId == patientId)
+                .OrderByDescending(f => f.CreatedAt)
+                .Take(100)
+                .Select(f => new
+                {
+                    f.Id, f.MediaType, f.ByteLength, f.Sha256Hex, f.State, f.CreatedAt
+                })
+                .ToListAsync(cancellationToken);
+            Security.Audit(db, user, "clinical_files.list", "patient", patientId);
+            await db.SaveChangesAsync(cancellationToken);
+            return Results.Ok(files);
+        }).RequireAuthorization("medical");
+
+        return routes;
+    }
+}
