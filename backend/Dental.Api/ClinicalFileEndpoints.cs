@@ -28,6 +28,7 @@ public static class ClinicalFileEndpoints
             IClinicObjectStore store,
             IClinicalFileScanner scanner,
             IOptions<SeaweedS3Options> storageOptions,
+            IOptions<ClamAvOptions> clamAvOptions,
             CancellationToken cancellationToken) =>
         {
             var clinicId = Security.Clinic(user);
@@ -46,7 +47,8 @@ public static class ClinicalFileEndpoints
                 return Results.StatusCode(StatusCodes.Status411LengthRequired);
 
             var maxBytes = storageOptions.Value.MaxObjectBytes;
-            if (contentLength <= 0 || contentLength > maxBytes)
+            if (contentLength <= 0 || contentLength > maxBytes ||
+                contentLength > clamAvOptions.Value.MaxScanBytes)
                 return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
 
             var mediaType = context.Request.ContentType?.Split(';', 2)[0].Trim();
