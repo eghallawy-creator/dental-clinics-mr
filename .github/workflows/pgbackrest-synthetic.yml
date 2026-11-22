@@ -1,6 +1,7 @@
 name: pgBackRest synthetic backup and PITR restore
 
 on:
+  workflow_call:
   pull_request:
     paths:
       - '.github/workflows/pgbackrest-synthetic.yml'
