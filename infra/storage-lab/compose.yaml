@@ -54,7 +54,7 @@ services:
   clamav:
     image: ${CLAMAV_IMAGE:?Set CLAMAV_IMAGE to a pinned ClamAV image}
     profiles: ["storage-lab"]
-    # clamd is reachable only on the private storage network; no host port is published.
+    # clamd is reachable from the host only through the loopback-only published port below.
     volumes:
       - clamav_db:/var/lib/clamav
     ports:
