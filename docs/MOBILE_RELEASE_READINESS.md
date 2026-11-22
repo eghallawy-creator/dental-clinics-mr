@@ -46,3 +46,46 @@ The PR remains Draft. No merge to main, release signing, store upload, or clinic
 
 ## Safety
 Use synthetic test records and synthetic credentials only. The app is an engineering prototype and is not approved for clinical deployment or real patient data. Passing build/smoke tests is not a security, privacy, regulatory or medical release approval.
+
+
+## Fastlane release lanes prepared (not executed)
+
+The Fastfile contains explicit fail-closed lanes:
+- **android release** signs an AAB with a protected upload keystore, verifies the bundle signature, and uploads only a draft to the Google Play internal track.
+- **ios testflight** uses read-only Fastlane match to retrieve an existing App Store distribution certificate/profile, builds a signed IPA, and uploads only to TestFlight. It does not publish a public App Store release.
+
+Both lanes require:
+- a committed and reviewed apps/clinic_app/pubspec.lock;
+- a production API_BASE_URL using public HTTPS (no localhost, credentials, query or fragment);
+- a unique positive BUILD_NUMBER;
+- explicit CONFIRM_PLAY_UPLOAD=true or CONFIRM_TESTFLIGHT_UPLOAD=true.
+
+Android protected secrets:
+- ANDROID_KEYSTORE_BASE64
+- ANDROID_STORE_PASSWORD
+- ANDROID_KEY_PASSWORD
+- ANDROID_KEY_ALIAS
+- PLAY_STORE_JSON_KEY
+- API_BASE_URL
+- CONFIRM_PLAY_UPLOAD
+
+iOS protected secrets:
+- APP_STORE_CONNECT_API_KEY_ID
+- APP_STORE_CONNECT_ISSUER_ID
+- APP_STORE_CONNECT_API_KEY_BASE64
+- APPLE_TEAM_ID
+- MATCH_GIT_URL
+- MATCH_PASSWORD
+- IOS_BUNDLE_ID (must equal com.dentalclinics.mr)
+- API_BASE_URL
+- CONFIRM_TESTFLIGHT_UPLOAD
+
+The Android lane creates the keystore only in a temporary path outside the repository and deletes it with android/key.properties after the build. The iOS lane requires a Team App Store Connect API key and an encrypted private match repository. Keep all secrets in protected GitHub Environments; never paste them into chat or commit them.
+
+## Maestro desktop limitation
+
+Maestro's Flutter integration supports Android and iOS mobile apps through accessibility semantics; it does not support Flutter desktop. Windows uses Flutter integration_test on the Windows runner. This is intentional and avoids reporting an unsupported test as passing.
+
+## Remaining release blockers
+
+No production signing secrets, store records, Apple Developer team, Play service account, Match repository, Windows code-signing certificate or production API URL have been configured. The Fastlane release lanes are therefore prepared but not run. The Windows artifact remains unsigned and portable (not an MSI/MSIX installer). Store metadata, icons, screenshots, privacy declarations, age/content ratings, review instructions, and physical-device validation remain outstanding.
