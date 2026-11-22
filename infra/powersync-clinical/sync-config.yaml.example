@@ -103,7 +103,7 @@ streams:
         "Id" AS id,
         "OperationId" AS operation_id,
         "PatientId" AS patient_id,
-        "TotalMru"::text AS total_mru,
+        CAST("TotalMru" AS TEXT) AS total_mru,
         "Description" AS description
       FROM "Invoices" AS invoices
       WHERE "ClinicId" = auth.parameter('clinic_id')::uuid
@@ -118,7 +118,7 @@ streams:
         "Id" AS id,
         "OperationId" AS operation_id,
         "InvoiceId" AS invoice_id,
-        "AmountMru"::text AS amount_mru,
+        CAST("AmountMru" AS TEXT) AS amount_mru,
         "Method" AS method
       FROM "Payments" AS payments
       WHERE "ClinicId" = auth.parameter('clinic_id')::uuid
@@ -174,7 +174,7 @@ streams:
         "PatientId" AS patient_id,
         "ToothFdi" AS tooth_fdi,
         "ProcedureName" AS procedure_name,
-        "FeeMru"::text AS fee_mru,
+        CAST("FeeMru" AS TEXT) AS fee_mru,
         "Status" AS status,
         "Version" AS version,
         "CreatedAt" AS created_at
@@ -195,7 +195,7 @@ streams:
         "CaseType" AS case_type,
         "ToothFdi" AS tooth_fdi,
         "Shade" AS shade,
-        "FeeMru"::text AS fee_mru,
+        CAST("FeeMru" AS TEXT) AS fee_mru,
         "Note" AS note,
         "Status" AS status,
         "Version" AS version,
