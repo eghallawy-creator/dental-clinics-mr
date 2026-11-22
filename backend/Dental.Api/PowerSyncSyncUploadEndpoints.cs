@@ -122,6 +122,7 @@ public static class PowerSyncSyncUploadEndpoints
                     var receipt = await db.SyncOperationReceipts.AsNoTracking()
                         .FirstOrDefaultAsync(x =>
                             x.TenantId == clinic &&
+                            x.DeviceId == input.DeviceId &&
                             x.ClientId == clientId &&
                             x.ClientOperationId == operation.OpId);
 
@@ -305,6 +306,7 @@ public static class PowerSyncSyncUploadEndpoints
                     db.SyncOperationReceipts.Add(new SyncOperationReceipt
                     {
                         ClinicId = clinicId,
+                        DeviceId = input.DeviceId,
                         ClientId = clientId,
                         ClientOperationId = operation.OpId,
                         PayloadSha256 = payloadHash
