@@ -87,6 +87,8 @@ jobs:
         run: |
           psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
             -f infra/migrations/20261121_postgres_rls_tenant_isolation.sql
+          psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
+            -f infra/migrations/20261122_powersync_device_security.sql
       - name: Apply additive MedicalFiles RLS policy
         env:
           PGPASSWORD: ${{ env.DENTAL_DB_MIGRATOR_PASSWORD }}
@@ -160,6 +162,37 @@ jobs:
           python3 scripts/smoke_api.py
       - name: Execute direct PostgreSQL RLS tests
         run: python3 scripts/smoke_rls.py
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned pgrls auditor
+        run: python -m pip install --disable-pip-version-check "pgrls==0.57.1"
+      - name: Audit PostgreSQL RLS catalog and prove tenant isolation
+        shell: bash
+        run: |
+          mkdir -p artifacts/pgrls
+          set +e
+          pgrls lint --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --format sarif --output artifacts/pgrls/lint.sarif --fail-on error
+          lint_sarif_status=$?
+          pgrls lint --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --format markdown --output artifacts/pgrls/lint.md --fail-on error
+          lint_markdown_status=$?
+          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode anon --auth-function public.dental_current_clinic_id --format json --output artifacts/pgrls/anonymous-read.json
+          anon_status=$?
+          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode cross-tenant --auth-function public.dental_current_clinic_id --format json --output artifacts/pgrls/cross-tenant.json
+          cross_tenant_status=$?
+          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode write --auth-function public.dental_current_clinic_id --format json --output artifacts/pgrls/write-isolation.json
+          write_status=$?
+          printf 'pgrls exit codes: lint-sarif=%s lint-markdown=%s anon=%s cross-tenant=%s write=%s\\n' "$lint_sarif_status" "$lint_markdown_status" "$anon_status" "$cross_tenant_status" "$write_status"
+          if [ "$lint_sarif_status" -ne 0 ] || [ "$lint_markdown_status" -ne 0 ] || [ "$anon_status" -ne 0 ] || [ "$cross_tenant_status" -ne 0 ] || [ "$write_status" -ne 0 ]; then
+            exit 1
+          fi
+      - name: Upload pgrls audit reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pgrls-rls-audit
+          path: artifacts/pgrls/
+          if-no-files-found: warn
       - name: Reject unreviewed EF filter bypasses
         run: |
           if grep -R -nE 'IgnoreQueryFilters\(|FromSqlRaw\(' backend/Dental.Api --include='*.cs'; then
