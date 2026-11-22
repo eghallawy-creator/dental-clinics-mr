@@ -18,6 +18,7 @@ class DentalApi {
   final String baseUrl;
   String? accessToken;
   void Function()? onUnauthorized;
+  void Function()? onAccessRevoked;
 
   static String _validateBaseUrl(String value) {
     var normalized = value.trim();
@@ -70,6 +71,13 @@ class DentalApi {
                 return raw;
               }
             })();
+      if (response.statusCode == 403 && decoded is Map) {
+        final errorCode = decoded['error'];
+        if (errorCode == 'staff_access_revoked' || errorCode == 'clinic_suspended') {
+          accessToken = null;
+          onAccessRevoked?.call();
+        }
+      }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw DentalApiException(response.statusCode, decoded);
       }
