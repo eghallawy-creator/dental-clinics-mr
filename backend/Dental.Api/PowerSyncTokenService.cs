@@ -39,7 +39,8 @@ public sealed class PowerSyncTokenService
         if (_keyId.Length is < 1 or > 64 ||
             _keyId.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')))
             throw new InvalidOperationException("PowerSync signing key ID is invalid");
-        if (_issuer.Length is < 1 or > 200 || _audience.Length is < 1 or > 200)
+        if (_issuer.Length is < 1 or > 200 || _audience.Length is < 1 or > 200 ||
+            _issuer.Any(char.IsControl) || _audience.Any(char.IsControl))
             throw new InvalidOperationException("PowerSync issuer or audience is invalid");
 
         using var rsa = RSA.Create();
@@ -58,8 +59,8 @@ public sealed class PowerSyncTokenService
     public string Issue(Guid staffId, Guid clinicId, Guid deviceId, string role, DateTimeOffset? now = null)
     {
         if (staffId == Guid.Empty || clinicId == Guid.Empty || deviceId == Guid.Empty ||
-            string.IsNullOrWhiteSpace(role))
-            throw new ArgumentException("PowerSync token subject, clinic, device and role are required");
+            !SyncDeviceRules.CanSyncRole(role))
+            throw new ArgumentException("PowerSync token subject, clinic, device and an allowed staff role are required");
 
         using var rsa = RSA.Create();
         rsa.ImportFromPem(_privateKeyPem);
