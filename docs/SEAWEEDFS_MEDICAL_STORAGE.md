@@ -70,7 +70,7 @@ ClamAV is configured with `StreamMaxLength=80M`, `MaxFileSize=80M`, `MaxScanSize
 - Upload sends the bounded payload to ClamAV using the clamd INSTREAM protocol before writing the object to SeaweedFS. An infected verdict returns 422; unavailable, timed-out or malformed scanner responses fail closed with 503. The CI smoke script includes the harmless EICAR test signature and verifies rejection before persistence. Runtime CI has not executed yet because GitHub Actions runners are not being allocated. This does not replace deep format validation, PDF sanitization, EXIF stripping or DICOM de-identification.
 - The API currently has no reviewed deletion/retention endpoint, quota management, background orphan reconciliation, immutable audit archive, encrypted offline file cache, or tested backup/restore of both PostgreSQL metadata and object bytes.
 - PostgreSQL migration `20261122_medical_files_rls.sql` must be applied after `20261121_postgres_rls_tenant_isolation.sql`; the startup guard refuses to run if `MedicalFiles` lacks its dental_app/dental_migrator permissive clinic policy plus a restrictive PUBLIC tenant floor.
-- This work is stacked on the draft RLS branch. PR #28's clinic-subscription RLS integration blocker remains unresolved. Do not merge this stack into `main` until all related RLS work is reconciled and the owner explicitly approves.
+- This work is stacked on the draft RLS/PowerSync foundation and SeaweedFS lab branches. PR #28 was closed without merge; subscription-table RLS and plan-entitlement integration remain outside this stack. Do not merge this stack into `main` until all CI checks, related RLS work and owner approval are complete.
 
 ## Acceptance gates still required
 
