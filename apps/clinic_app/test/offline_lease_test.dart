@@ -152,6 +152,45 @@ void main() {
     expect(claims.canWritePatients, isFalse);
   });
 
+  test('revoked device registration clears its lease and never silently re-enrolls', () async {
+    final store = MemoryClinicalSecretStore();
+    final vault = ClinicalDeviceKeyVault(store);
+    final keys = await vault.loadOrCreate(databaseFileExists: false);
+    final secretBefore = await vault.loadOrCreateDeviceSecret();
+    await vault.storeOfflineLease('FAKE_STORED_OFFLINE_LEASE');
+
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final subscription = server.listen((request) async {
+      await utf8.decoder.bind(request).join();
+      request.response.statusCode = HttpStatus.conflict;
+      request.response.headers.contentType = ContentType.json;
+      request.response.write(jsonEncode({'error': 'device_id_reserved_or_revoked'}));
+      await request.response.close();
+    });
+    try {
+      final manager = OfflineLeaseManager(
+        api: DentalApi('http://127.0.0.1:${server.port}')
+          ..accessToken = 'FAKE_API_ACCESS_TOKEN',
+        keyVault: vault,
+        deviceId: keys.deviceId,
+        userId: 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f3',
+        clinicId: 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f4',
+        role: 'owner',
+      );
+
+      await expectLater(
+        manager.registerDevice('Synthetic revoked device'),
+        throwsA(isA<DentalApiException>()),
+      );
+      expect(await vault.readOfflineLease(), isNull);
+      expect(manager.deviceId, keys.deviceId);
+      expect(await vault.loadOrCreateDeviceSecret(), secretBefore);
+    } finally {
+      await subscription.cancel();
+      await server.close(force: true);
+    }
+  });
+
   test('manager registers device, proves possession and stores a verified lease securely', () async {
     final store = MemoryClinicalSecretStore();
     final vault = ClinicalDeviceKeyVault(store);
