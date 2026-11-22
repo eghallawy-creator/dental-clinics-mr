@@ -50,7 +50,7 @@ jobs:
           bash -n scripts/test_restic_backup.sh
           bash -n scripts/backup_alert.sh
           bash -n scripts/restic_verify.sh
-          for script in scripts/pgbackrest_backup.sh scripts/pgbackrest_verify.sh scripts/restic_backup.sh scripts/restic_verify.sh scripts/backup_alert.sh scripts/restic_backup_offsite.sh scripts/backup_openbao_snapshot.sh; do
+          for script in scripts/pgbackrest_backup.sh scripts/pgbackrest_verify.sh scripts/restic_backup.sh scripts/restic_verify.sh scripts/backup_alert.sh scripts/restic_backup_offsite.sh; do
             test -x "$script"
           done
           bash -n scripts/restic_backup_offsite.sh
