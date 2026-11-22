@@ -85,9 +85,8 @@ PY
 )"
 login_json="$(printf '%s' "$login_payload" | bao write -format=json "auth/$BAO_AUTH_MOUNT/login" -)"
 unset login_payload
-BAO_TOKEN="$(printf '%s' "$login_json" | python3 - <<'PY'
-import json
-import sys
+BAO_TOKEN="$(printf '%s' "$login_json" | python3 -c '
+import json, sys
 try:
     payload = json.load(sys.stdin)
     token = payload.get("auth", {}).get("client_token")
@@ -96,8 +95,7 @@ except (json.JSONDecodeError, AttributeError, TypeError):
 if not isinstance(token, str) or not token:
     raise SystemExit("OpenBao AppRole login did not return a client token.")
 print(token)
-PY
-)"
+')"
 [[ -n "$BAO_TOKEN" ]] || fail "OpenBao AppRole login returned an empty token."
 unset login_json BAO_SECRET_ID BAO_ROLE_ID
 restic version | grep -F "restic 0.20.0" >/dev/null ||
