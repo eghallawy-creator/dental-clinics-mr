@@ -72,6 +72,21 @@ class LabConfigTests(unittest.TestCase):
         self.assertIn('RESTIC_PASSWORD_FILE=', restore)
         self.assertIn('password file (mode 0600)', restore)
 
+    def test_medical_upload_routes_are_rate_limited_per_clinic_and_actor(self):
+        program = (ROOT.parent.parent / "backend" / "Dental.Api" / "Program.cs").read_text(encoding="utf-8")
+        direct = (ROOT.parent.parent / "backend" / "Dental.Api" / "MedicalFileEndpoints.cs").read_text(encoding="utf-8")
+        tus = (ROOT.parent.parent / "backend" / "Dental.Api" / "MedicalTusUploadEndpoints.cs").read_text(encoding="utf-8")
+        self.assertIn('o.AddPolicy("medical_upload"', program)
+        self.assertIn('o.AddPolicy("medical_direct_upload"', program)
+        self.assertIn('ctx.User.FindFirst("clinic_id")', program)
+        self.assertIn('ctx.User.FindFirst("sub")', program)
+        self.assertIn('PermitLimit=180', program)
+        self.assertIn('PermitLimit=10', program)
+        self.assertIn('.RequireRateLimiting("medical_direct_upload")', direct)
+        self.assertIn('.RequireRateLimiting("medical_upload")', tus)
+        self.assertLess(program.index("app.UseAuthentication();"), program.index("app.UseRateLimiter();"))
+        self.assertLess(program.index("app.UseRateLimiter();"), program.index("app.UseAuthorization();"))
+
     def test_api_workflow_keeps_openbao_root_token_out_of_api_environment(self):
         workflow = (ROOT.parent.parent / ".github" / "workflows" / "api-smoke.yml").read_text(encoding="utf-8")
         self.assertNotIn('cat infra/seaweedfs-lab/.env >> "$GITHUB_ENV"', workflow)
