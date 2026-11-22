@@ -1,10 +1,11 @@
-# PowerSync device authorization — backend foundation
+# PowerSync device authorization and synthetic read-only E2E
 
-**Status: backend authorization foundation only. No clinical PowerSync stream is enabled.**
+**Status: device authorization foundation plus a synthetic read-only PowerSync E2E lab. No clinical PowerSync stream is enabled.**
 
-This layer prepares a secure credential boundary between the existing dental API
-and a future self-hosted PowerSync service. It does not yet download or upload
-clinical data, and it does not authorize any real patient record to be synced.
+This layer prepares a credential boundary between the existing dental API and
+a self-hosted PowerSync service. The isolated E2E lab downloads only synthetic
+patient-summary rows to an encrypted test database. It does not sync clinical
+data and does not authorize any real patient record to be replicated.
 
 ## Implemented API contract
 
@@ -50,10 +51,13 @@ PowerSync `Authenticator` for the existing SDK dependency `powersync: ^2.6.2`:
   encrypted local database. If the network call fails, the local device ID remains
   so the server revocation can be retried.
 
-The authenticator is not wired into the clinic UI or a clinical database yet.
-It requires an already authenticated `DentalApi` call function and a future
-approved encrypted clinical schema/service configuration. The tests use a fake
-API and synthetic tokens; they do not establish a live PowerSync connection.
+The authenticator is not wired into the clinic UI or a clinical database.
+Unit tests use a fake API and synthetic tokens. A separate opt-in E2E test uses
+the real local Development API, the pinned PowerSync Service container, a
+public-only JWKS sidecar and an encrypted Flutter SQLite database. It verifies
+two clinics, owner/dentist/accountant role outcomes, offline reads after
+disconnect, database reopen with the same test key and plaintext marker scans.
+These tests use only synthetic rows and do not establish production readiness.
 
 ## Key configuration
 
@@ -105,25 +109,30 @@ rollback, and apply it only through an approved migration process.
    connection termination behavior must be verified against the deployed service.
    Offline authorization duration, app lock, local key retention, secure logout,
    and remote wipe-on-reconnect still need explicit design and testing.
-4. No PowerSync sync stream is connected to clinical tables. Future queries
-   must filter every row by the signed `clinic_id` claim (for example through
-   `auth.parameter('clinic_id')`) and, where appropriate, `auth.user_id()`.
+4. The only connected stream is the synthetic `fake_patients` lab table.
+   No production clinical table is replicated. Future clinical projections
+   must filter by the signed `clinic_id`, `scope`, and approved role claims.
    These filters are not a substitute for PostgreSQL RLS or API authorization.
 5. No mutation upload handler is implemented. Do not enable writable local
    clinical tables until a server-side allowlist, role checks, validation,
    idempotency, optimistic concurrency, audit events and conflict policy exist.
-6. The Flutter app does not yet register a device, fetch these credentials, or
-   connect its encrypted database to the PowerSync service.
+6. The production Flutter clinic UI does not yet register a device, fetch these
+   credentials, or connect its clinical database to PowerSync. Those actions
+   currently occur only inside the isolated synthetic E2E test harness.
 7. No real patient data, image attachments, or clinical records may be used
    for this prototype. Independent penetration, privacy, medical and legal
    review is required before any production deployment.
 
 ## Next integration gates
 
-- Flutter device ID persistence, registration, token refresh and logout/revoke.
-- Dedicated read-only sync projection and per-clinic Sync Streams.
-- Upload callback mapped to existing idempotent .NET commands, initially
-  synthetic-only, with retry and conflict tests.
-- Live service test: two clinics, two users, two physical devices, network
-  interruption, token expiry, device revocation and malicious tenant claims.
-- Encrypted release builds and restore/key-loss tests on Windows, Android and iOS.
+- Integrate the tested authenticator into the production Flutter session lifecycle
+  only after the encrypted clinical database and logout/key-erasure sequence are approved.
+- Build a dedicated read-only clinical projection database and reviewed per-clinic,
+  per-role Sync Streams; never point replication at the OLTP database.
+- Extend live tests to physical Android/iOS devices, multiple devices per clinic,
+  network interruption, token expiry, device revocation during an open connection,
+  clinic suspension and malicious tenant claims.
+- Design an upload protocol separately: server-side command allowlist, idempotency,
+  optimistic concurrency, audit and conflict resolution; keep download-only meanwhile.
+- Complete key rotation, secure backup/restore and key-loss recovery tests on
+  Windows, Android and iOS release builds.
