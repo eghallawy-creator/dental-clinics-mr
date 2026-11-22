@@ -29,6 +29,7 @@ class ClinicalSyncSession {
 
   bool get isOnlineSyncEnabled => connector != null;
   bool get isDatabaseOpen => database.isOpen;
+  Future<bool> get isOfflineReady => database.isOfflineReady();
 
   static Future<ClinicalSyncSession> startOnline({
     required String databasePath,
@@ -92,6 +93,9 @@ class ClinicalSyncSession {
     required String role,
   }) async {
     final databaseFileExists = await File(databasePath).exists();
+    if (!databaseFileExists) {
+      throw StateError('No previously synchronized clinical database exists on this device.');
+    }
     final keys = await keyVault.loadOrCreate(
       databaseFileExists: databaseFileExists,
     );
@@ -110,6 +114,10 @@ class ClinicalSyncSession {
       authorizeOpen: guard.authorizeOpen,
     );
     await database.open();
+    if (!await database.isOfflineReady()) {
+      await database.close();
+      throw StateError('The first clinical sync has not completed; offline access is not ready.');
+    }
 
     final session = ClinicalSyncSession._(
       api: api,
@@ -196,6 +204,14 @@ class ClinicalSyncSession {
     }
     await leaseManager.renewIfNeeded();
     await database.database.connect(connector: activeConnector);
+    try {
+      await database.database.waitForFirstSync().timeout(
+        const Duration(seconds: 60),
+      );
+      await database.markOfflineReady();
+    } catch (_) {
+      if (!await database.isOfflineReady()) rethrow;
+    }
     _startLeaseMonitor();
   }
 
