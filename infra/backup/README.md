@@ -183,3 +183,82 @@ contains operator scripts but does not yet install host systemd timers, alert we
 or an approved clinic RPO/RTO. Those depend on the production host, secret manager,
 retention/legal policy, and the operator/on-call destination. A clean-host restore and
 a real off-host target remain mandatory before production readiness.
+
+
+## Operator setup and example schedule
+
+The repository now includes a first-run initializer, explicit per-repository backup
+runner, Restic source allow-list runner, systemd timer templates, and an optional HTTPS
+failure notification hook:
+
+- `scripts/pgbackrest_init.sh`: build/start the backup-enabled PostgreSQL service,
+  create the stanza in every configured repository, and run `check`.
+- `scripts/pgbackrest_backup.sh full|diff|incr`: start/wait for PostgreSQL, check
+  each configured repository, then run the requested backup separately in repo1 and
+  repo2 when remote S3 is enabled.
+- `scripts/restic_backup.sh`: back up only absolute paths explicitly listed in
+  `/etc/dental-backup/restic-paths.txt`. It refuses the root directory, PostgreSQL
+  live data, Docker data, and protected kernel/runtime paths. It also requires the
+  Restic password file to be private (no group/world permissions).
+- `scripts/backup_alert.sh`: log a failure and optionally send a message to a private
+  HTTPS ntfy topic. The message contains only the failed unit, host and timestamp.
+
+The sample timers use UTC and are a starting point, **not an approved clinic RPO/RTO**:
+
+| Timer | Example cadence |
+|---|---|
+| pgBackRest full | Sunday 01:00 UTC |
+| pgBackRest differential | Daily 02:00 UTC |
+| pgBackRest incremental | 00:00, 06:00, 12:00, 18:00 UTC |
+| Restic external files | Daily 03:00 UTC |
+
+WAL archiving is continuous while PostgreSQL runs. If every configured repository is
+unavailable, PostgreSQL cannot safely recycle the unarchived WAL and disk usage can
+grow; monitor the WAL spool, `pg_wal`, free disk and remote health.
+
+### Host configuration (after review/merge and target-host approval)
+
+1. Place the repository at `/opt/dental-clinics-mr` or edit the unit paths to match
+   the deployment.
+2. Create `/etc/dental-backup` with mode 0700. Copy the example files from
+   `infra/backup/env/` there, remove all `REPLACE_...` values, and set mode 0600.
+   Set `COMPOSE_PROJECT_NAME` to the exact project name used by the running Dental
+   stack; the example `infra` is only the Compose default for this repository.
+3. Set `DENTAL_BACKUP_S3=1` only after provisioning a separate private S3-compatible
+   endpoint, bucket, TLS certificate, least-privilege access key, and an independent
+   repository cipher passphrase. Keep `PGBACKREST_S3_VERIFY_TLS=y`.
+4. Run `sudo /opt/dental-clinics-mr/scripts/pgbackrest_init.sh` once. Confirm the
+   stanza/check output for both repositories, then run a full backup:
+   `sudo /opt/dental-clinics-mr/scripts/pgbackrest_backup.sh full`.
+5. Create `/etc/dental-backup/restic-password` with a separate randomly generated
+   Restic password and mode 0600. Replace the example source list with real, approved
+   external file/export paths; do not point it at PostgreSQL's live data directory.
+6. Install the unit and timer files, then enable the timers only after a successful
+   initial backup and a documented restore test:
+
+       sudo install -m 0644 /opt/dental-clinics-mr/infra/backup/systemd/*.service /etc/systemd/system/
+       sudo install -m 0644 /opt/dental-clinics-mr/infra/backup/systemd/*.timer /etc/systemd/system/
+       sudo systemctl daemon-reload
+       sudo systemctl enable --now dental-pgbackrest-full.timer dental-pgbackrest-diff.timer dental-pgbackrest-incr.timer
+       sudo systemctl enable --now dental-restic-backup.timer
+
+7. Configure the optional private HTTPS alert topic in `alerts.env`, then inspect
+   failures with `systemctl status` and `journalctl -u 'dental-pgbackrest-backup@*'`.
+
+Do not enable the Restic timer until the source-path list points to actual, mounted,
+approved file exports. Do not enable production timers or send patient data to the
+synthetic SeaweedFS CI lab.
+
+## Remaining production acceptance gates
+
+- Provision a remote SeaweedFS/S3 host on a different failure domain; the CI service is
+  ephemeral and is not off-host disaster recovery.
+- Enable and verify production TLS, private networking, bucket policy, versioning and
+  immutable retention/Object Lock where supported by the selected SeaweedFS version.
+- Store independent DB, S3 and Restic recovery secrets in an approved secret manager
+  with a documented offline recovery/escrow procedure.
+- Approve clinic-specific retention, RPO, RTO, data residency and alert escalation.
+- Run a clean-host restore from the remote repository and verify the application,
+  clinic isolation, files, and audit trail.
+- Connect the Restic source list to the real clinical file/object-store export path;
+  the application file-store integration is a separate release gate.
