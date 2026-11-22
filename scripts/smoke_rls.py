@@ -586,6 +586,32 @@ COMMIT;
 """, expect_success=False)
 print("PASS: journal lines are append-only for the runtime role")
 
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id','{clinic_a}',true);
+SELECT set_config('app.actor_role','owner',true);
+SELECT set_config('app.clinic_signature','{signature_a}',true);
+UPDATE public."JournalEntries"
+SET "Status"='posted',"PostedAt"=now(),"PostedBy"='{staff_a}',
+    "Version"="Version"+1,"UpdatedAt"=now()
+WHERE "Id"='{entry_a}';
+COMMIT;
+""", expect_success=False)
+print("PASS: database trigger rejects an unbalanced journal posting")
+
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id','{clinic_a}',true);
+SELECT set_config('app.actor_role','owner',true);
+SELECT set_config('app.clinic_signature','{signature_a}',true);
+UPDATE public."FiscalPeriods"
+SET "Status"='closed',"ClosedAt"=now(),"ClosedBy"='{staff_a}',
+    "Version"="Version"+1,"UpdatedAt"=now()
+WHERE "Id"='{period_a}';
+COMMIT;
+""", expect_success=False)
+print("PASS: database trigger prevents closing a period with draft journal entries")
+
 # Medication requests must be tenant-scoped and tied to a same-clinic patient and prescriber.
 medication_a = str(uuid.uuid4())
 medication_b = str(uuid.uuid4())
