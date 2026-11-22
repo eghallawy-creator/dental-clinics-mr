@@ -26,10 +26,9 @@ fi
 
 paths=()
 while IFS= read -r line || [[ -n "$line" ]]; do
-  line="${line%%#*}"
   line="${line#"${line%%[![:space:]]*}"}"
+  [[ -z "$line" || "$line" == \\#* ]] && continue
   line="${line%"${line##*[![:space:]]}"}"
-  [[ -z "$line" ]] && continue
   [[ "$line" == /* && "$line" != "/" ]] || {
     printf 'Refusing non-absolute or root backup path: %s\n' "$line" >&2
     exit 2
@@ -53,7 +52,7 @@ done < "$RESTIC_SOURCE_PATHS_FILE"
 }
 
 export RESTIC_PASSWORD_FILE
-export AWS_EC2_METADATA_DISABLED=true
+# Keep the normal AWS credential chain available (environment, profile or instance role).
 : "${AWS_DEFAULT_REGION:=us-east-1}"
 export AWS_DEFAULT_REGION
 
