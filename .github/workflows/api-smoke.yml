@@ -60,6 +60,9 @@ jobs:
       MedicalStorage__Bucket: dental-synthetic-lab
       MedicalStorage__AccessKey: dental-ci-access
       MedicalStorage__SecretKey: dental-ci-secret-for-tests-only
+      MedicalFileScanner__Host: 127.0.0.1
+      MedicalFileScanner__Port: 3310
+      MedicalFileScanner__ConnectTimeoutSeconds: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -89,6 +92,15 @@ jobs:
         run: |
           psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
             -f infra/migrations/20261122_medical_files_rls.sql
+      - name: Start ClamAV for synthetic medical-file tests
+        run: |
+          docker run -d --name dental-clamav -p 127.0.0.1:3310:3310 clamav/clamav:1.4.3
+          for i in $(seq 1 90); do
+            if timeout 2 bash -c '</dev/tcp/127.0.0.1/3310' 2>/dev/null; then exit 0; fi
+            sleep 5
+          done
+          docker logs dental-clamav
+          exit 1
       - name: Start encrypted SeaweedFS S3 for synthetic API tests
         run: |
           docker run -d --name dental-seaweedfs \
@@ -150,6 +162,7 @@ jobs:
         run: |
           cat /tmp/dental-api.log || true
           docker logs dental-seaweedfs || true
+          docker logs dental-clamav || true
       - name: Stop SeaweedFS
         if: always()
         run: docker rm -f dental-seaweedfs || true
