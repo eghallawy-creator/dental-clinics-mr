@@ -316,7 +316,7 @@ BEGIN
         EXECUTE format('DROP POLICY IF EXISTS clinic_isolation ON public.%I', table_name);
         EXECUTE format('DROP POLICY IF EXISTS clinic_isolation_floor ON public.%I', table_name);
         EXECUTE format(
-            'CREATE POLICY clinic_isolation ON public.%I AS PERMISSIVE FOR ALL TO dental_app ' ||
+            'CREATE POLICY clinic_isolation ON public.%I AS PERMISSIVE FOR ALL TO dental_app, dental_migrator ' ||
             'USING ("ClinicId" = (SELECT public.dental_current_clinic_id())) ' ||
             'WITH CHECK ("ClinicId" = (SELECT public.dental_current_clinic_id()))',
             table_name);
@@ -334,7 +334,7 @@ ALTER TABLE public."Clinics" FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS clinic_directory_isolation ON public."Clinics";
 DROP POLICY IF EXISTS clinic_directory_floor ON public."Clinics";
 CREATE POLICY clinic_directory_isolation ON public."Clinics"
-    AS PERMISSIVE FOR ALL TO dental_app
+    AS PERMISSIVE FOR ALL TO dental_app, dental_migrator
     USING (
         "Id" = (SELECT public.dental_current_clinic_id())
         OR (SELECT public.dental_is_platform_admin())
@@ -353,7 +353,7 @@ ALTER TABLE public."PlatformAdmins" FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS platform_admin_isolation ON public."PlatformAdmins";
 DROP POLICY IF EXISTS platform_admin_floor ON public."PlatformAdmins";
 CREATE POLICY platform_admin_isolation ON public."PlatformAdmins"
-    AS PERMISSIVE FOR ALL TO dental_app
+    AS PERMISSIVE FOR ALL TO dental_app, dental_migrator
     USING ((SELECT public.dental_is_platform_admin()))
     WITH CHECK ((SELECT public.dental_is_platform_admin()));
 CREATE POLICY platform_admin_floor ON public."PlatformAdmins"
@@ -366,7 +366,7 @@ ALTER TABLE public."PlatformAuditEvents" FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS platform_admin_isolation ON public."PlatformAuditEvents";
 DROP POLICY IF EXISTS platform_admin_floor ON public."PlatformAuditEvents";
 CREATE POLICY platform_admin_isolation ON public."PlatformAuditEvents"
-    AS PERMISSIVE FOR ALL TO dental_app
+    AS PERMISSIVE FOR ALL TO dental_app, dental_migrator
     USING ((SELECT public.dental_is_platform_admin()))
     WITH CHECK ((SELECT public.dental_is_platform_admin()));
 CREATE POLICY platform_admin_floor ON public."PlatformAuditEvents"
