@@ -151,6 +151,12 @@ public sealed class AwsKmsEnvelopeEncryptionService(
             plaintextSha256.Length != 64 || !plaintextSha256.All(Uri.IsHexDigit))
             throw new ArgumentException("Valid clinic/file UUIDs and plaintext SHA-256 are required.");
 
+        if (string.IsNullOrWhiteSpace(encryptedDataKeyBase64) || encryptedDataKeyBase64.Length > 32768)
+            throw new ArgumentException("Invalid wrapped data key.", nameof(encryptedDataKeyBase64));
+        var encryptedInfo = new FileInfo(ciphertextPath);
+        if (!encryptedInfo.Exists || encryptedInfo.Length < Magic.Length + NonceBytes + TagBytes ||
+            encryptedInfo.Length > _options.MaxPlaintextBytes + Magic.Length + NonceBytes + TagBytes)
+            throw new InvalidDataException("Encrypted clinical object is missing, truncated, or exceeds the configured size limit.");
         var wrappedKey = Convert.FromBase64String(encryptedDataKeyBase64);
         var context = new Dictionary<string, string>
         {
@@ -162,7 +168,6 @@ public sealed class AwsKmsEnvelopeEncryptionService(
         var decryptedKey = await kms.DecryptAsync(new DecryptRequest
         {
             CiphertextBlob = new MemoryStream(wrappedKey, writable: false),
-            KeyId = _options.KeyId,
             EncryptionContext = context
         }, cancellationToken);
 
