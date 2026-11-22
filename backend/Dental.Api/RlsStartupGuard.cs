@@ -358,6 +358,7 @@ public static class RlsStartupGuard
                     FROM pg_class c
                     JOIN pg_attribute a ON a.attrelid = c.oid
                     WHERE c.relnamespace = 'public'::regnamespace
+                      AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
                       AND c.relname <> 'DentalRlsSecrets'
                       AND a.attnum > 0
                       AND NOT a.attisdropped
