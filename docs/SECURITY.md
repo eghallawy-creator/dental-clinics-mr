@@ -30,7 +30,7 @@ Every authenticated API route starts one transaction, sets tenant and role
 context with parameterized transaction-local settings, revalidates the account,
 and commits before the HTTP result is written. A DbCommandInterceptor rejects
 EF commands outside a transaction. SERIALIZABLE isolation is retained for
-staff provisioning, appointments and payments.
+staff and clinic provisioning, subscription assignment/cancellation, appointments and payments.
 
 ## Database roles
 
