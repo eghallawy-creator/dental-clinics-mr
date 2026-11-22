@@ -299,6 +299,12 @@ container itself remains healthy. The production S3 template also enables async
 archiving; provision the spool and log directories as durable, postgres-owned
 paths on the database host before enabling it.
 
+Do not add `archive-push-queue-max` casually. If that limit is reached, pgBackRest
+can acknowledge and drop queued WAL to protect PostgreSQL disk availability, which
+breaks PITR until a new base backup is taken. Prefer monitoring spool and disk growth;
+if a queue cap is required, size it against measured WAL generation and test the
+limit/failure alert path explicitly.
+
 ### Host configuration (after review/merge and target-host approval)
 
 1. Place the repository at `/opt/dental-clinics-mr` or edit the unit paths to match
