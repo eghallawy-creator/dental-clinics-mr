@@ -60,14 +60,17 @@ Both lanes require:
 - a unique positive BUILD_NUMBER;
 - explicit CONFIRM_PLAY_UPLOAD=true or CONFIRM_TESTFLIGHT_UPLOAD=true.
 
-Android protected secrets:
+Android protected configuration:
 - ANDROID_KEYSTORE_BASE64
 - ANDROID_STORE_PASSWORD
 - ANDROID_KEY_PASSWORD
 - ANDROID_KEY_ALIAS
-- PLAY_STORE_JSON_KEY
 - API_BASE_URL
 - CONFIRM_PLAY_UPLOAD
+
+Preferred Google Play authentication is Workload Identity Federation. Configure repository variables GCP_WORKLOAD_IDENTITY_PROVIDER and GCP_SERVICE_ACCOUNT; restrict the provider to this repository and refs/heads/main. The Android job alone receives id-token: write and uses the pinned google-github-actions/auth v3 action. Grant the federated identity access only to the dedicated Play upload service account and grant that account only Internal-testing upload permissions.
+
+PLAY_STORE_JSON_KEY remains an optional legacy fallback only. It is a long-lived credential and should be avoided where WIF is available. If used, store it only as a protected secret, restrict permissions and rotate/revoke it.
 
 iOS protected secrets:
 - APP_STORE_CONNECT_API_KEY_ID
