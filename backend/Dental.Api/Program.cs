@@ -426,6 +426,7 @@ api.MapBillingPayments();
 api.MapTreatmentBilling();
 api.MapAppointmentWaitlist();
 api.MapBillingLedger();
+api.MapFinancialExports();
 api.MapDeviceEndpoints();
 api.MapPowerSyncTokenEndpoints();
 api.MapPowerSyncSyncUpload();
