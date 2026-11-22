@@ -35,6 +35,16 @@ set +a
 export S3_ENDPOINT=http://127.0.0.1:8333
 export S3_BUCKET=dental-synthetic-lab
 python3 smoke_s3.py
+
+# Optional: point the local Development API at this loopback S3 lab.
+export MedicalStorage__Enabled=true
+export MedicalStorage__Endpoint=http://127.0.0.1:8333
+export MedicalStorage__Region=us-east-1
+export MedicalStorage__Bucket=dental-synthetic-lab
+export MedicalStorage__AccessKey="$DENTAL_S3_ACCESS_KEY"
+export MedicalStorage__SecretKey="$DENTAL_S3_SECRET_KEY"
+# Start the API only with generated synthetic records/files.
+
 docker compose --env-file .env down -v
 ```
 
