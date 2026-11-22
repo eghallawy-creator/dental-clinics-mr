@@ -1,67 +1,84 @@
 #!/usr/bin/env bash
-# Operator backup for explicitly approved file/object-store export paths.
-# Never backs up PostgreSQL's live data directory and never prunes remote snapshots.
+# Scheduled off-site Restic backup of explicitly approved file/object-store export paths.
+# Never backs up PostgreSQL's live data directory or Docker volumes.
 set -euo pipefail
 umask 077
 
-: "${RESTIC_REPOSITORY:?Set RESTIC_REPOSITORY}"
-: "${RESTIC_PASSWORD_FILE:?Set RESTIC_PASSWORD_FILE}"
-: "${RESTIC_SOURCE_PATHS_FILE:?Set RESTIC_SOURCE_PATHS_FILE}"
-command -v restic >/dev/null || { printf '%s\n' 'restic binary is not installed.' >&2; exit 3; }
-command -v realpath >/dev/null || { printf '%s\n' 'realpath is required.' >&2; exit 3; }
+fail() { printf 'ERROR: %s\n' "$1" >&2; exit 1; }
 
-[[ -f "$RESTIC_PASSWORD_FILE" && -r "$RESTIC_PASSWORD_FILE" ]] || {
-  printf '%s\n' 'RESTIC_PASSWORD_FILE must be a readable regular file.' >&2
-  exit 2
-}
+: "${RESTIC_REPOSITORY:?Set RESTIC_REPOSITORY to an off-site S3 repository}"
+: "${RESTIC_PASSWORD_FILE:?Set RESTIC_PASSWORD_FILE to a mounted secret file}"
+: "${RESTIC_SOURCE_PATHS_FILE:?Set RESTIC_SOURCE_PATHS_FILE to the approved source-path list}"
+command -v restic >/dev/null || fail "Restic binary is not installed."
+command -v realpath >/dev/null || fail "realpath is required."
+command -v python3 >/dev/null || fail "Python 3 is required for repository URL validation."
+
+case "$RESTIC_REPOSITORY" in
+  s3:https://*) ;;
+  *) fail "Scheduled Restic backups require an off-site s3:https:// repository." ;;
+esac
+python3 - "$RESTIC_REPOSITORY" <<'PY'
+import sys
+from urllib.parse import urlsplit
+repository = sys.argv[1]
+parsed = urlsplit(repository[3:])
+if (parsed.scheme != "https" or not parsed.hostname or parsed.username or
+        parsed.password or parsed.query or parsed.fragment or parsed.path in ("", "/")):
+    raise SystemExit("RESTIC_REPOSITORY must be HTTPS S3 with a bucket/path and no embedded credentials.")
+PY
+
+restic version | grep -F "restic 0.20.0" >/dev/null ||
+  fail "The scheduled service requires the reviewed Restic 0.20.0 binary."
+
+[[ -f "$RESTIC_PASSWORD_FILE" && ! -L "$RESTIC_PASSWORD_FILE" && -r "$RESTIC_PASSWORD_FILE" ]] ||
+  fail "RESTIC_PASSWORD_FILE must be a readable regular file, not a symlink."
 password_mode="$(stat -c '%a' "$RESTIC_PASSWORD_FILE")"
-if (( (8#$password_mode & 077) != 0 )); then
-  printf '%s\n' 'RESTIC_PASSWORD_FILE must not be group/world accessible (chmod 600).' >&2
-  exit 2
-fi
-[[ -f "$RESTIC_SOURCE_PATHS_FILE" && -r "$RESTIC_SOURCE_PATHS_FILE" ]] || {
-  printf '%s\n' 'RESTIC_SOURCE_PATHS_FILE must be a readable regular file.' >&2
-  exit 2
-}
+[[ "$password_mode" == "600" || "$password_mode" == "400" ]] ||
+  fail "RESTIC_PASSWORD_FILE must have mode 0600 or 0400."
+
+[[ -f "$RESTIC_SOURCE_PATHS_FILE" && ! -L "$RESTIC_SOURCE_PATHS_FILE" && -r "$RESTIC_SOURCE_PATHS_FILE" ]] ||
+  fail "RESTIC_SOURCE_PATHS_FILE must be a readable regular file, not a symlink."
+paths_mode="$(stat -c '%a' "$RESTIC_SOURCE_PATHS_FILE")"
+[[ "$paths_mode" == "600" || "$paths_mode" == "400" ]] ||
+  fail "RESTIC_SOURCE_PATHS_FILE must have mode 0600 or 0400."
+
+read_subset="${RESTIC_READ_DATA_SUBSET:-5%}"
+[[ "$read_subset" =~ ^([1-9]|[1-9][0-9]|100)%$ ]] ||
+  fail "RESTIC_READ_DATA_SUBSET must be a percentage from 1% to 100%."
 
 paths=()
 while IFS= read -r line || [[ -n "$line" ]]; do
   line="${line#"${line%%[![:space:]]*}"}"
-  [[ -z "$line" || "$line" == "#"* ]] && continue
+  [[ -z "$line" || "$line" == \#* ]] && continue
   line="${line%"${line##*[![:space:]]}"}"
-  [[ "$line" == /* && "$line" != "/" ]] || {
-    printf 'Refusing non-absolute or root backup path: %s\n' "$line" >&2
-    exit 2
-  }
-  resolved="$(realpath -e -- "$line")" || {
-    printf 'Backup source does not exist: %s\n' "$line" >&2
-    exit 2
-  }
+  [[ "$line" == /* && "$line" != "/" ]] ||
+    fail "The Restic source list contains a non-absolute or root path."
+  resolved="$(realpath -e -- "$line")" ||
+    fail "A configured Restic source path does not exist."
   case "$resolved" in
     /var/lib/postgresql|/var/lib/postgresql/*|/var/lib/docker|/var/lib/docker/*|/proc|/proc/*|/sys|/sys/*|/dev|/dev/*|/run|/run/*)
-      printf 'Refusing protected system/database path: %s\n' "$resolved" >&2
-      exit 2
+      fail "A configured Restic source resolves to a protected system/database path."
       ;;
   esac
   paths+=("$resolved")
 done < "$RESTIC_SOURCE_PATHS_FILE"
 
-(( ${#paths[@]} > 0 )) || {
-  printf '%s\n' 'No backup source paths were configured.' >&2
-  exit 2
-}
+(( ${#paths[@]} > 0 )) || fail "No approved backup source paths were configured."
+
+cache_dir="${RESTIC_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/restic}"
+[[ ! -L "$cache_dir" ]] || fail "RESTIC_CACHE_DIR must not be a symlink."
+mkdir -p "$cache_dir"
+chmod 700 "$cache_dir"
 
 export RESTIC_PASSWORD_FILE
-# Keep the normal AWS credential chain available (environment, profile or instance role).
 : "${AWS_DEFAULT_REGION:=us-east-1}"
 export AWS_DEFAULT_REGION
 
 restic --repo "$RESTIC_REPOSITORY" --password-file "$RESTIC_PASSWORD_FILE" \
-  backup --quiet --host "$(hostname -f 2>/dev/null || hostname)" \
+  backup --quiet --one-file-system --host "$(hostname -f 2>/dev/null || hostname)" \
   --tag dental-clinic-files "${paths[@]}"
 
-read_subset="${RESTIC_READ_DATA_SUBSET:-5%}"
 restic --repo "$RESTIC_REPOSITORY" --password-file "$RESTIC_PASSWORD_FILE" \
   check --read-data-subset="$read_subset"
 
-printf 'PASS: Restic backup and %s repository data check completed.\n' "$read_subset"
+printf 'PASS: off-site Restic backup and %s repository data check completed.\n' "$read_subset"

@@ -8,26 +8,40 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/dental-restic-ops-test.XXXXXXXX")"
 cleanup() { rm -rf -- "$work"; }
 trap cleanup EXIT
 
-mkdir -p "$work/bin" "$work/source"
+mkdir -p "$work/bin" "$work/source" "$work/cache"
 printf '%s\n' 'fake-password' > "$work/password"
 chmod 600 "$work/password"
 printf '%s\n' '# comment line' "  $work/source  " > "$work/paths.txt"
+chmod 600 "$work/paths.txt"
 cat > "$work/bin/restic" <<'MOCK'
 #!/usr/bin/env bash
+if [[ "${1:-}" == "version" ]]; then
+  printf '%s\n' 'restic 0.20.0 compiled with go1.24.0'
+  exit 0
+fi
 printf '%s\n' "$*" >> "$RESTIC_TEST_LOG"
 MOCK
 chmod 0755 "$work/bin/restic"
 
 export PATH="$work/bin:$PATH"
-export RESTIC_REPOSITORY="local:$work/repository"
+export RESTIC_REPOSITORY="s3:https://backup.example.invalid/dental-synthetic/restic"
 export RESTIC_PASSWORD_FILE="$work/password"
 export RESTIC_SOURCE_PATHS_FILE="$work/paths.txt"
+export RESTIC_CACHE_DIR="$work/cache"
 export RESTIC_TEST_LOG="$work/restic.log"
 
 bash "$script"
-grep -F "backup --quiet" "$RESTIC_TEST_LOG" >/dev/null
+grep -F "backup --quiet --one-file-system" "$RESTIC_TEST_LOG" >/dev/null
 grep -F -- "$work/source" "$RESTIC_TEST_LOG" >/dev/null
 grep -F "check --read-data-subset=5%" "$RESTIC_TEST_LOG" >/dev/null
+
+RESTIC_REPOSITORY="file://$work/repository"
+export RESTIC_REPOSITORY
+if bash "$script" >/dev/null 2>&1; then
+  printf '%s\n' 'FAIL: local file repository was accepted for scheduled off-site backups.' >&2
+  exit 1
+fi
+export RESTIC_REPOSITORY="s3:https://backup.example.invalid/dental-synthetic/restic"
 
 printf '%s\n' '/' > "$work/paths.txt"
 if bash "$script" >/dev/null 2>&1; then
@@ -43,9 +57,19 @@ fi
 
 chmod 644 "$work/password"
 printf '%s\n' "$work/source" > "$work/paths.txt"
+chmod 600 "$work/paths.txt"
 if bash "$script" >/dev/null 2>&1; then
   printf '%s\n' 'FAIL: group/world-readable Restic password file was accepted.' >&2
   exit 1
 fi
+chmod 600 "$work/password"
 
-printf '%s\n' 'PASS: Restic operator script source allow-list and secret-file guards.'
+ln -s "$work/password" "$work/password-link"
+RESTIC_PASSWORD_FILE="$work/password-link"
+export RESTIC_PASSWORD_FILE
+if bash "$script" >/dev/null 2>&1; then
+  printf '%s\n' 'FAIL: symlinked Restic password file was accepted.' >&2
+  exit 1
+fi
+
+printf '%s\n' 'PASS: Restic HTTPS repository, source allow-list and secret-file guards.'

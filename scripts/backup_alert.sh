@@ -18,7 +18,17 @@ if [[ -n "${DENTAL_BACKUP_ALERT_NTFY_URL:-}" ]]; then
     exit 2
   fi
   command -v curl >/dev/null || { printf '%s\n' 'curl is required for HTTPS alerts.' >&2; exit 3; }
-  curl --fail --silent --show-error --max-time 10 \
-    --config <(printf 'url = "%s"\n' "$DENTAL_BACKUP_ALERT_NTFY_URL") \
-    --request POST --data-binary "$message" >/dev/null
+  python3 - "$DENTAL_BACKUP_ALERT_NTFY_URL" <<'PY'
+import sys
+from urllib.parse import urlsplit
+url = sys.argv[1]
+if any(ord(ch) < 32 or ord(ch) == 127 for ch in url):
+    raise SystemExit("Alert URL contains control characters.")
+parsed = urlsplit(url)
+if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.fragment:
+    raise SystemExit("Alert endpoint must be HTTPS without embedded credentials or fragment.")
+PY
+  curl --fail --silent --show-error --connect-timeout 5 --max-time 10 \
+    --request POST --header 'Content-Type: text/plain; charset=utf-8' \
+    --data-binary "$message" "$DENTAL_BACKUP_ALERT_NTFY_URL" >/dev/null
 fi

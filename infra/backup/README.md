@@ -95,6 +95,9 @@ the same SeaweedFS cluster that stores active medical files.
 - `scripts/restic_backup_offsite.sh` requires an `s3:https://` repository,
   Restic 0.20.0, a mounted password file with mode 0600/0400, and a restricted
   S3 identity supplied by a secret manager.
+- The scheduled systemd runner `scripts/restic_backup.sh` applies the same HTTPS-S3
+  requirement, pins Restic 0.20.0, rejects symlinked or group/world-accessible secret
+  and source-list files, and refuses PostgreSQL/Docker/system paths.
 - The source must be a completed medical-object export, never a live PostgreSQL
   data directory or Docker volume. pgBackRest remains responsible for PostgreSQL.
 - The wrapper refuses to initialize repositories implicitly and never runs
@@ -179,10 +182,10 @@ or legal approval for health-data residency.
 pgBackRest has no built-in scheduler. Schedule full/differential/incremental backups
 for **each repository separately**, and monitor last-success time, WAL archive queue,
 free disk space, repository verification, and remote endpoint health. The repository
-contains operator scripts but does not yet install host systemd timers, alert webhooks,
-or an approved clinic RPO/RTO. Those depend on the production host, secret manager,
-retention/legal policy, and the operator/on-call destination. A clean-host restore and
-a real off-host target remain mandatory before production readiness.
+contains systemd timer templates, operator scripts and an optional HTTPS alert hook.
+The unit files are not installed or enabled on any production host, and no clinic RPO/RTO
+or on-call destination has been approved. A clean-host restore and a real off-host target
+remain mandatory before production readiness.
 
 
 ## Operator setup and example schedule
@@ -242,9 +245,7 @@ grow; monitor the WAL spool, `pg_wal`, free disk and remote health.
    repository/credentials. The systemd timer uses `restic_backup_offsite.sh`; do not
    point it at PostgreSQL's live data directory. For a multi-path setup instead, use
    `restic.env.example`, copy `restic-paths.example` to `restic-paths.txt`, and
-   change the service ExecStart to `scripts/restic_backup.sh` and add
-   `Environment=RESTIC_SOURCE_PATHS_FILE=/etc/dental-backup/restic-paths.txt` to the
-   service's `[Service]` section.
+   change the service ExecStart to `scripts/restic_backup.sh`.
 6. Install the unit and timer files, then enable the timers only after a successful
    initial backup and a documented restore test:
 
