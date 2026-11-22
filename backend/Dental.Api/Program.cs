@@ -450,6 +450,9 @@ api.MapAuditEvents();
 api.MapMedicalAlerts();
 api.MapPlatformAdminRoutes();
 api.MapFhirPreview();
+_ = app.Services.GetRequiredService<IMedicalObjectStore>();
+MedicalTusUploadEndpoints.ValidateStagingConfiguration(
+    app.Configuration, app.Services.GetRequiredService<IWebHostEnvironment>());
 await RlsStartupGuard.VerifyAsync(connection,app.Logger);
 app.Run();
 public sealed record Login(string Email,string Password);
