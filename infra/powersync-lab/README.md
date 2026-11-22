@@ -18,8 +18,8 @@ vendor the service monorepo.
   no private signing key enters the PowerSync container.
 - MongoDB runs as a single-node replica set for PowerSync storage.
 - The network is internal, the PowerSync host port is loopback-only
-  `127.0.0.1:8088`, and the service is opt-in under the
-  `powersync-lab` Compose profile.
+  `127.0.0.1:8088`, the service has a liveness healthcheck, and the stack is
+  opt-in under the `powersync-lab` Compose profile.
 - Flutter E2E tests use `ConnectRequest.downloadOnly` and an encrypted
   `sqlite3mc` database. The test asserts that owners and a dentist in clinic A
   receive clinic A's synthetic patient summary, clinic B receives only its own,
@@ -68,8 +68,10 @@ its generated `.env` and `jwks.json`.
 ## Security boundaries and remaining work
 
 - This is a **synthetic read-only** PowerSync E2E test target, not full clinical
-  synchronization. Its CI run is pending runner availability; the real clinic UI
-  is not yet connected to PowerSync.
+  synchronization. CI is configured to start the API and isolated service, then
+  run the encrypted Flutter E2E test. GitHub currently marks jobs failed before
+  any step starts, so this test has not yet completed on a hosted runner. The
+  real clinic UI is not yet connected to PowerSync.
 - No production patient table, attachment, medical image or PHI is replicated.
 - No upload/mutation handler, offline write queue, conflict resolution or
   clinical Sync Stream exists yet.
