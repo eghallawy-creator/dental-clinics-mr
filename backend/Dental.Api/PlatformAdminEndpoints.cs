@@ -29,9 +29,12 @@ public static class PlatformAdminEndpoints
         !string.IsNullOrWhiteSpace(reason) &&
         reason.Trim().Length is >= 5 and <= 300;
 
-    public static bool ValidPlanCode(string? code) =>
-        !string.IsNullOrWhiteSpace(code) &&
-        Regex.IsMatch(code.Trim(), "^[a-z][a-z0-9-]{1,31}$");
+    public static bool ValidPlanCode(string? code)
+    {
+        var normalized = code?.Trim();
+        return normalized is { Length: >= 2 and <= 32 } &&
+            Regex.IsMatch(normalized, "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$");
+    }
 
     public static bool ValidPlan(string? name, string? description, decimal priceMru, int maxUsers) =>
         !string.IsNullOrWhiteSpace(name) && name.Trim().Length <= 120 &&
@@ -275,6 +278,9 @@ public static class PlatformAdminEndpoints
             if (input.Status == SubscriptionStatuses.Trial &&
                 (input.TrialEndsAt is null || input.TrialEndsAt.Value <= startsAt))
                 return Results.BadRequest(new { error = "trial_end_must_follow_start" });
+            if (input.Status == SubscriptionStatuses.Trial &&
+                input.EndsAt is not null && input.EndsAt.Value < input.TrialEndsAt!.Value)
+                return Results.BadRequest(new { error = "subscription_end_must_follow_trial_end" });
 
             var clinic = await db.Clinics.SingleOrDefaultAsync(x => x.Id == id);
             if (clinic is null) return Results.NotFound();
