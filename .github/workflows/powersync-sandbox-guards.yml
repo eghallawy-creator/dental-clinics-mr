@@ -4,12 +4,16 @@ on:
     paths:
       - 'infra/powersync-lab/**'
       - 'scripts/check_powersync_lab.py'
+      - 'scripts/generate_powersync_lab_token.py'
+      - 'scripts/test_powersync_lab_auth.py'
       - 'apps/clinic_app/lib/powersync_lab.dart'
       - '.github/workflows/powersync-sandbox-guards.yml'
   pull_request:
     paths:
       - 'infra/powersync-lab/**'
       - 'scripts/check_powersync_lab.py'
+      - 'scripts/generate_powersync_lab_token.py'
+      - 'scripts/test_powersync_lab_auth.py'
       - 'apps/clinic_app/lib/powersync_lab.dart'
       - '.github/workflows/powersync-sandbox-guards.yml'
 jobs:
@@ -18,7 +22,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Validate isolated lab configuration
-        run: python3 scripts/check_powersync_lab.py
+        run: |
+          python3 scripts/check_powersync_lab.py
+          python3 -m unittest discover -s scripts -p 'test_powersync_lab_auth.py' -v
       - name: Check example container compose syntax
         run: |
           cp infra/powersync-lab/.env.example infra/powersync-lab/.env
