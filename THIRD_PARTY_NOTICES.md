@@ -129,3 +129,14 @@ Apexo, OpenEMR, and ERPNext were studied as references, but no substantial GPL-3
 - License: Apache-2.0 (upstream service license).
 - The container image is pinned to journeyapps/powersync-service:1.29.1; this remains a synthetic-only sandbox. No real clinical tables or device credentials are connected.
 - Uploaded source archive commit: b12e7776fd842c58cc774f3af97eb05ffbdb47c5.
+
+
+## Mobile build and UI-test tooling
+
+These projects are installed as CI tools; their source trees are not copied into the application:
+- Flutter SDK — https://github.com/flutter/flutter — BSD-3-Clause.
+- subosito/flutter-action — https://github.com/subosito/flutter-action — MIT; pinned to commit `4cab68ce0f1c7c924f688bff4792e044f1aeb30c`.
+- Fastlane 2.242.0 — https://github.com/fastlane/fastlane — MIT; used for QA build orchestration only.
+- Maestro — https://github.com/mobile-dev-inc/Maestro — Apache-2.0; used as a CI test runner. The project's YAML test flow is original configuration, not vendored Maestro source.
+
+See `docs/MOBILE_TOOLCHAIN_NOTICES.md` for the exact toolchain scope and references.
