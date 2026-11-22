@@ -211,6 +211,8 @@ The sample timers use UTC and are a starting point, **not an approved clinic RPO
 | pgBackRest differential | Daily 02:00 UTC |
 | pgBackRest incremental | 00:00, 06:00, 12:00, 18:00 UTC |
 | Restic external files | Daily 03:00 UTC |
+| pgBackRest full repository verification | Saturday 04:00 UTC |
+| Restic full data verification | Sunday 04:00 UTC |
 
 WAL archiving is continuous while PostgreSQL runs. If every configured repository is
 unavailable, PostgreSQL cannot safely recycle the unarchived WAL and disk usage can
@@ -242,9 +244,12 @@ grow; monitor the WAL spool, `pg_wal`, free disk and remote health.
        sudo systemctl daemon-reload
        sudo systemctl enable --now dental-pgbackrest-full.timer dental-pgbackrest-diff.timer dental-pgbackrest-incr.timer
        sudo systemctl enable --now dental-restic-backup.timer
+       sudo systemctl enable --now dental-pgbackrest-verify.timer dental-restic-verify.timer
 
 7. Configure the optional private HTTPS alert topic in `alerts.env`, then inspect
    failures with `systemctl status` and `journalctl -u 'dental-pgbackrest-backup@*'`.
+8. Run `scripts/pgbackrest_verify.sh` and `scripts/restic_verify.sh` manually before
+   relying on the weekly verification timers.
 
 Do not enable the Restic timer until the source-path list points to actual, mounted,
 approved file exports. Do not enable production timers or send patient data to the
@@ -263,3 +268,8 @@ synthetic SeaweedFS CI lab.
   clinic isolation, files, and audit trail.
 - Connect the Restic source list to the real clinical file/object-store export path;
   the application file-store integration is a separate release gate.
+
+
+Restic pruning/forget is intentionally not automated in these templates. A retention
+policy must be approved for clinical records, legal hold and off-site storage before
+any deletion/prune job is enabled.
