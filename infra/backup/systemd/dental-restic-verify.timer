@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly full Restic repository data verification
+
+[Timer]
+OnCalendar=Sun *-*-* 04:00:00 UTC
+Persistent=true
+RandomizedDelaySec=30m
+Unit=dental-restic-verify.service
+
+[Install]
+WantedBy=timers.target
