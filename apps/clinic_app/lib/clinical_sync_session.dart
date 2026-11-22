@@ -74,9 +74,8 @@ class ClinicalSyncSession {
       connector: connector,
     );
 
-    // PowerSync connect starts background replication. If the Service is
-    // unavailable, the encrypted local database remains usable under the lease.
-    await database.database.connect(connector: connector);
+    // The caller stores this session before starting background replication,
+    // so a fast 401/403 callback can lock the correct workspace.
     return session;
   }
 
