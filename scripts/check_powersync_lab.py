@@ -6,12 +6,12 @@ import re
 
 EXPECTED_QUERY = (
     "SELECT id, fake_label, created_at FROM fake_events "
-    "WHERE owner_id = auth.user_id()"
+    "WHERE clinic_id = auth.parameter('clinic_id') AND owner_id = auth.user_id()"
 )
 
 
 def validate_query(query: str) -> None:
-    """Fail closed if a future edit broadens the single synthetic stream."""
+    """Fail closed if a future edit broadens or removes either identity filter."""
     assert " ".join(query.strip().split()) == EXPECTED_QUERY, (
         "Unapproved or unscoped PowerSync query: " + query
     )
@@ -25,32 +25,41 @@ def check() -> None:
     sql = (lab / "init.sql").read_text(encoding="utf-8")
     flutter = (root / "apps/clinic_app/lib/powersync_lab.dart").read_text(encoding="utf-8")
 
-    queries = re.findall(r"(?m)^\s*-\s*(SELECT\s+[^\n]+)", rules, flags=re.I)
+    queries = re.findall(r"(?m)^\\s*-\\s*(SELECT\\s+[^\\n]+)", rules, flags=re.I)
     assert len(queries) == 1, "Expected exactly one explicit FAKE-only stream query"
     validate_query(queries[0])
-    assert not re.search(r"(?m)^\s+query\s*:", rules), "No secondary sync queries allowed"
-    assert "edition: 3" in rules and "auth.user_id()" in rules
+    assert not re.search(r"(?m)^\\s+query\\s*:", rules), "No secondary sync queries allowed"
+    assert "edition: 3" in rules
+    assert "auth.user_id()" in rules and "auth.parameter('clinic_id')" in rules
     assert "port: 80" in rules and "disable_telemetry_sharing: true" in rules
-    assert "supabase: true" in rules
-    assert 'audience: ["authenticated"]' in rules
-    assert "PS_LAB_JWT_SECRET" in rules and "DENTAL_JWT_SECRET" not in rules
+    assert "jwks_uri: http://jwks-synthetic/jwks.json" in rules
+    assert 'audience: ["dental-powersync"]' in rules
+    assert "supabase:" not in rules and "PS_LAB_JWT_SECRET" not in rules
 
     assert "powersync_fake" in compose and "dental_demo" not in compose
     assert "127.0.0.1:8088:80" in compose
     assert "journeyapps/powersync-service:1.29.1" in compose
     assert "journeyapps/powersync-service:latest" not in compose
+    assert "jwks-synthetic:" in compose and "nginx:alpine" in compose
+    assert "./jwks.json:/usr/share/nginx/html/jwks.json:ro" in compose
+    assert "service_healthy" in compose
     assert "internal: true" in compose
     assert "mongo-rs-init:" in compose and "--replSet" in compose
     assert "service_completed_successfully" in compose
     assert "profiles: [powersync-lab]" in compose
+    assert "PS_LAB_JWT_SECRET" not in compose
 
     assert "CREATE TABLE IF NOT EXISTS public.fake_events" in sql
-    assert "owner_id TEXT NOT NULL" in sql
-    assert "'fake-clinic-a'" in sql and "'fake-clinic-b'" in sql
-    assert "Table.localOnly('fake_events'" in flutter, (
-        "Existing Flutter fake-data lab must stay local-only"
+    assert "clinic_id UUID NOT NULL" in sql
+    assert "owner_id UUID NOT NULL" in sql
+    assert "fake_label TEXT NOT NULL CHECK (fake_label LIKE 'FAKE-%')" in sql
+    assert "INSERT INTO public.fake_events" not in sql, (
+        "E2E rows must use signed API staff/clinic GUIDs, not hard-coded identities"
     )
-    print("PASS: synthetic PowerSync service config is isolated and JWT-sub scoped")
+    assert "Table.localOnly('fake_events'" in flutter, (
+        "Existing standalone Flutter FAKE lab must stay local-only"
+    )
+    print("PASS: synthetic PowerSync stream is scoped by signed clinic and staff claims")
 
 
 if __name__ == "__main__":
