@@ -1,0 +1,28 @@
+# Fastlane lanes for reproducible QA builds only.
+# Release signing and store uploads are intentionally gated until credentials exist.
+
+APP_ROOT = File.expand_path("../apps/clinic_app", __dir__)
+
+platform :android do
+  desc "Build a debug APK for Android emulator/device installation tests"
+  lane :qa do
+    build_number = ENV.fetch("GITHUB_RUN_NUMBER", "1")
+
+    Dir.chdir(APP_ROOT) do
+      sh("flutter pub get")
+      sh("flutter build apk --debug --build-number=#{build_number}")
+    end
+  end
+end
+
+platform :ios do
+  desc "Build an unsigned iOS Simulator app for Maestro acceptance tests"
+  lane :simulator do
+    build_number = ENV.fetch("GITHUB_RUN_NUMBER", "1")
+
+    Dir.chdir(APP_ROOT) do
+      sh("flutter pub get")
+      sh("flutter build ios --simulator --debug --no-codesign --build-number=#{build_number}")
+    end
+  end
+end
