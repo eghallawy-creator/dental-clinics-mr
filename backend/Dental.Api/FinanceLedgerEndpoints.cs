@@ -262,19 +262,23 @@ public static class FinanceLedgerEndpoints
                 return Results.BadRequest(new { error = "invalid_reversal_request" });
 
             var tenant = Security.Clinic(user).ToString("D");
+            var original = await db.JournalEntries.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.TenantId == tenant && x.Id == id);
+            if (original is null) return Results.NotFound();
+            var reversalDescription = string.IsNullOrWhiteSpace(input.Description)
+                ? "Reversal of " + original.EntryNumber
+                : input.Description.Trim();
+
             var existing = await db.JournalEntries.AsNoTracking()
                 .SingleOrDefaultAsync(x => x.TenantId == tenant && x.OperationId == input.OperationId);
             if (existing is not null)
             {
                 if (existing.ReversalOfId != id || existing.FiscalPeriodId != input.FiscalPeriodId ||
-                    existing.AccountingDate != input.AccountingDate)
+                    existing.AccountingDate != input.AccountingDate || existing.Description != reversalDescription)
                     return Results.Conflict(new { error = "operation_payload_mismatch" });
                 return Results.Ok(new { existing.Id, existing.EntryNumber, existing.Status, existing.PostedAt, repeated = true });
             }
 
-            var original = await db.JournalEntries.AsNoTracking()
-                .SingleOrDefaultAsync(x => x.TenantId == tenant && x.Id == id);
-            if (original is null) return Results.NotFound();
             if (original.Status != "posted") return Results.Conflict(new { error = "only_posted_entries_can_be_reversed" });
             if (await db.JournalEntries.AnyAsync(x => x.TenantId == tenant && x.ReversalOfId == id))
                 return Results.Conflict(new { error = "journal_entry_already_reversed" });
@@ -298,9 +302,7 @@ public static class FinanceLedgerEndpoints
                 OperationId = input.OperationId,
                 EntryNumber = "JRN-" + Guid.NewGuid().ToString("N").ToUpperInvariant(),
                 AccountingDate = input.AccountingDate,
-                Description = string.IsNullOrWhiteSpace(input.Description)
-                    ? "Reversal of " + original.EntryNumber
-                    : input.Description.Trim(),
+                Description = reversalDescription,
                 SourceType = "reversal",
                 SourceId = original.Id,
                 ReversalOfId = original.Id,
@@ -320,7 +322,8 @@ public static class FinanceLedgerEndpoints
                     CreditMru = line.DebitMru
                 });
             }
-            await db.SaveChangesAsync();
+            try { await db.SaveChangesAsync(); }
+            catch (DbUpdateException) { return Results.Conflict(new { error = "journal_reversal_conflict" }); }
 
             reversal.Status = "posted";
             reversal.PostedAt = DateTimeOffset.UtcNow;
