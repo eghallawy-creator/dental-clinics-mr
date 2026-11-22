@@ -5,13 +5,14 @@ import re
 
 
 EXPECTED_QUERY = (
-    "SELECT id, fake_label, created_at FROM fake_events "
-    "WHERE clinic_id = auth.parameter('clinic_id') AND owner_id = auth.user_id()"
+    "SELECT id, fake_name, fake_phone, created_at FROM fake_patients "
+    "WHERE clinic_id = auth.parameter('clinic_id') AND "
+    "auth.parameter('role') IN ('owner', 'dentist', 'assistant', 'reception')"
 )
 
 
 def validate_query(query: str) -> None:
-    """Fail closed if a future edit broadens or removes either identity filter."""
+    """Fail closed if a future edit broadens or removes clinic/role restrictions."""
     assert " ".join(query.strip().split()) == EXPECTED_QUERY, (
         "Unapproved or unscoped PowerSync query: " + query
     )
@@ -30,10 +31,12 @@ def check() -> None:
     validate_query(queries[0])
     assert not re.search(r"(?m)^\s+query\s*:", rules), "No secondary sync queries allowed"
     assert "edition: 3" in rules
-    assert "auth.user_id()" in rules and "auth.parameter('clinic_id')" in rules
+    assert "auth.parameter('clinic_id')" in rules
+    assert "auth.parameter('role')" in rules
     assert "port: 80" in rules and "disable_telemetry_sharing: true" in rules
     assert "jwks_uri: http://jwks-synthetic/jwks.json" in rules
     assert 'audience: ["dental-powersync"]' in rules
+    assert "auth.user_id()" not in rules
     assert "supabase:" not in rules and "PS_LAB_JWT_SECRET" not in rules
 
     assert "powersync_fake" in compose and "dental_demo" not in compose
@@ -49,17 +52,14 @@ def check() -> None:
     assert "profiles: [powersync-lab]" in compose
     assert "PS_LAB_JWT_SECRET" not in compose
 
-    assert "CREATE TABLE IF NOT EXISTS public.fake_events" in sql
+    assert "CREATE TABLE IF NOT EXISTS public.fake_patients" in sql
     assert "clinic_id UUID NOT NULL" in sql
-    assert "owner_id UUID NOT NULL" in sql
-    assert "fake_label TEXT NOT NULL CHECK (fake_label LIKE 'FAKE-%')" in sql
-    assert "INSERT INTO public.fake_events" not in sql, (
-        "E2E rows must use signed API staff/clinic GUIDs, not hard-coded identities"
-    )
+    assert "fake_name TEXT NOT NULL CHECK (fake_name LIKE 'FAKE-%')" in sql
+    assert "INSERT INTO public.fake_patients" not in sql
     assert "Table.localOnly('fake_events'" in flutter, (
         "Existing standalone Flutter FAKE lab must stay local-only"
     )
-    print("PASS: synthetic PowerSync stream is scoped by signed clinic and staff claims")
+    print("PASS: synthetic PowerSync stream is scoped by signed clinic and role claims")
 
 
 if __name__ == "__main__":
