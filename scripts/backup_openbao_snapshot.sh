@@ -53,6 +53,19 @@ chmod 700 "$OPENBAO_SNAPSHOT_DIR" "$OPENBAO_RESTIC_CACHE_DIR"
 # Prevent the CLI from loading a cached administrator token from ~/.vault-token.
 unset BAO_TOKEN || true
 export BAO_TOKEN_PATH=/dev/null
+stage_dir=""
+cleanup() {
+  if [[ -n "${BAO_TOKEN:-}" ]]; then
+    if ! bao token revoke -self >/dev/null 2>&1; then
+      printf '%s\n' "WARNING: could not revoke the temporary OpenBao snapshot token; it will expire by TTL." >&2
+    fi
+    unset BAO_TOKEN
+  fi
+  if [[ -n "${stage_dir:-}" && -d "$stage_dir" ]]; then
+    rm -rf -- "$stage_dir"
+  fi
+}
+trap cleanup EXIT
 
 # Fail closed if the cluster is sealed, unavailable or not using integrated Raft.
 bao status >/dev/null 2>&1 || fail "OpenBao status failed or the cluster is sealed."
@@ -93,7 +106,6 @@ restic version | grep -F "restic 0.20.0" >/dev/null ||
 
 stage_dir="$(mktemp -d "$OPENBAO_SNAPSHOT_DIR/.snapshot.XXXXXX")"
 chmod 700 "$stage_dir"
-trap 'rm -rf "$stage_dir"' EXIT
 snapshot_file="$stage_dir/openbao-raft.snapshot"
 
 # This command follows the OpenBao leader redirect by default. Do not set BAO_DISABLE_REDIRECTS.
