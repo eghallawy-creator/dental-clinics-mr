@@ -1,3 +1,4 @@
+import 'cash_movement_report_page.dart';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -731,13 +732,17 @@ class _DentalAppState extends State<DentalApp> {
       );
     }
     final clinical = role == 'owner' || role == 'dentist' || role == 'assistant';
+    final finance = role == 'owner' || role == 'accountant';
     final names = [l('الرئيسية', 'Accueil'), l('المرضى', 'Patients'), l('المواعيد', 'Rendez-vous'), l('الفواتير', 'Factures'),
+      if (finance) l('التقارير', 'Rapports'),
       if (clinical) l('المختبر', 'Laboratoire')];
     final symbols = [Icons.dashboard_outlined, Icons.people_outline,
       Icons.calendar_month_outlined, Icons.receipt_outlined,
+      if (finance) Icons.assessment_outlined,
       if (clinical) Icons.science_outlined];
     final wide = MediaQuery.sizeOf(context).width >= 860;
     final pages = [dashboard(), patientsPage(), appointmentsPage(), invoicesPage(),
+      if (finance) CashMovementReportPage(api: api!),
       if (clinical) LabCasesPage(api: api!, patients: patients, role: role)];
     return Scaffold(
       appBar: AppBar(
