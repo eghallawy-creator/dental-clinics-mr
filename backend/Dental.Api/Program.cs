@@ -38,6 +38,8 @@ builder.Services.AddDbContext<DentalDb>(o=>{
     o.UseNpgsql(connection);
     o.AddInterceptors(new TenantCommandGuardInterceptor());
 });
+if (PowerSyncTokenService.IsConfigured(config))
+    builder.Services.AddSingleton(new PowerSyncTokenService(config));
 builder.Services.AddScoped<ClinicRlsTransactionFilter>();
 builder.Services.AddSingleton<IPasswordHasher<StaffUser>,PasswordHasher<StaffUser>>();
 builder.Services.AddSingleton<IPasswordHasher<PlatformAdmin>,PasswordHasher<PlatformAdmin>>();
@@ -59,12 +61,17 @@ builder.Services.AddAuthorization(o=>{
     o.AddPolicy("booking",p=>p.RequireRole(Roles.Owner,Roles.Dentist,Roles.Reception));
     o.AddPolicy("billing",p=>p.RequireRole(Roles.Owner,Roles.Accountant,Roles.Reception));
     o.AddPolicy("platform_admin",p=>p.RequireRole(Roles.PlatformAdmin));
+    o.AddPolicy("clinic_staff",p=>p.RequireRole(Roles.Owner,Roles.Dentist,Roles.Assistant,Roles.Reception,Roles.Accountant));
+    o.AddPolicy("clinic_owner",p=>p.RequireRole(Roles.Owner));
 });
 builder.Services.AddRateLimiter(o=>{
     o.RejectionStatusCode=429;
     o.AddPolicy("login",ctx=>RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString()??"unknown",
         _=>new FixedWindowRateLimiterOptions{PermitLimit=8,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));
+    o.AddPolicy("sync-token",ctx=>RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString()??"unknown",
+        _=>new FixedWindowRateLimiterOptions{PermitLimit=12,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));
 });
 builder.Services.AddProblemDetails();
 var app=builder.Build();
@@ -172,6 +179,8 @@ if(args.Contains("--bootstrap-platform-admin")){
 }
 app.MapGet("/health",()=>Results.Ok(new{status="ok",release="prototype"}));
 var api=app.MapGroup("/api/v1").AddEndpointFilter<ClinicRlsTransactionFilter>();
+// JWKS is public; all authenticated sync/device routes use the RLS transaction filter.
+app.MapGroup("/api/v1").MapPowerSyncJwksEndpoint();
 api.MapPost("/auth/login",async(Login input,DentalDb db,IPasswordHasher<StaffUser> hasher,IConfiguration cfg)=>{
     if(string.IsNullOrWhiteSpace(input.Email)||string.IsNullOrWhiteSpace(input.Password))return Results.Unauthorized();
     var email=input.Email.Trim().ToUpperInvariant();
@@ -436,6 +445,9 @@ api.MapAuditEvents();
 api.MapMedicalAlerts();
 api.MapPlatformAdminRoutes();
 api.MapFhirPreview();
+api.MapPowerSyncTokenEndpoint();
+api.MapPowerSyncSyncUpload();
+api.MapDeviceEndpoints();
 await RlsStartupGuard.VerifyAsync(connection,app.Logger);
 app.Run();
 public sealed record Login(string Email,string Password);
