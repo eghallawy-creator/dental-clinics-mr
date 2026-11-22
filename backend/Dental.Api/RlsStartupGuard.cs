@@ -22,7 +22,8 @@ public static class RlsStartupGuard
         "dental_lookup_staff_for_login",
         "dental_lookup_platform_admin_for_login",
         "dental_platform_clinic_staff_counts",
-        "dental_context_is_valid"
+        "dental_context_is_valid",
+        "dental_rls_secret_is_configured"
     ];
 
     public static async Task VerifyAsync(
@@ -146,10 +147,7 @@ public static class RlsStartupGuard
         await using (var secretCommand = new NpgsqlCommand("""
             SELECT NOT has_table_privilege(current_user, 'public."DentalRlsSecrets"', 'SELECT')
                AND has_table_privilege('dental_auth_definer', 'public."DentalRlsSecrets"', 'SELECT')
-               AND EXISTS (
-                   SELECT 1 FROM public."DentalRlsSecrets"
-                   WHERE "Id" = 1 AND octet_length("Secret") = 32
-               )
+               AND public.dental_rls_secret_is_configured()
             """, connection))
         {
             var safe = await secretCommand.ExecuteScalarAsync(cancellationToken);

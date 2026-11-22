@@ -108,12 +108,13 @@ public sealed class ClinicRlsTransactionFilter : IEndpointFilter
         }
         catch (Exception exception) when (BookingConcurrency.IsRetryable(exception))
         {
-            await transaction.RollbackAsync(CancellationToken.None);
+            // PostgreSQL may already have aborted/completed the transaction for SQLSTATE 40001.
+            // The await-using scope disposes it safely; a second explicit rollback can throw.
             return Results.Conflict(new { error = "concurrent_transaction_retry" });
         }
         catch
         {
-            await transaction.RollbackAsync(CancellationToken.None);
+            // Disposing the uncommitted transaction rolls it back if it is still active.
             throw;
         }
     }

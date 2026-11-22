@@ -172,13 +172,12 @@ var api=app.MapGroup("/api/v1").AddEndpointFilter<ClinicRlsTransactionFilter>();
 api.MapPost("/auth/login",async(Login input,DentalDb db,IPasswordHasher<StaffUser> hasher,IConfiguration cfg)=>{
     if(string.IsNullOrWhiteSpace(input.Email)||string.IsNullOrWhiteSpace(input.Password))return Results.Unauthorized();
     var email=input.Email.Trim().ToUpperInvariant();
-    var user=await LoginLookup.FindStaffAsync(db,email);
-    if(user==null||!user.Active||hasher.VerifyHashedPassword(user,user.PasswordHash,input.Password)==PasswordVerificationResult.Failed)
+    var login=await LoginLookup.FindStaffAsync(db,email);
+    if(login is null||!login.User.Active||hasher.VerifyHashedPassword(login.User,login.User.PasswordHash,input.Password)==PasswordVerificationResult.Failed)
         return Results.Unauthorized();
-    var clinicActive=await db.Clinics.AsNoTracking().AnyAsync(c=>
-        c.Id==user.ClinicId && c.Status==ClinicStatuses.Active);
-    if(!clinicActive)return Results.Json(new{error="clinic_suspended"},statusCode:StatusCodes.Status403Forbidden);
-    return Results.Ok(new{accessToken=Security.Token(user,cfg),expiresInSeconds=1800,clinicId=user.TenantId,role=user.Role});
+    if(!string.Equals(login.ClinicStatus,ClinicStatuses.Active,StringComparison.Ordinal))
+        return Results.Json(new{error="clinic_suspended"},statusCode:StatusCodes.Status403Forbidden);
+    return Results.Ok(new{accessToken=Security.Token(login.User,cfg),expiresInSeconds=1800,clinicId=login.User.TenantId,role=login.User.Role});
 }).RequireRateLimiting("login");
 api.MapGet("/me",async(ClaimsPrincipal user,DentalDb db)=>{
     var actor=Security.Actor(user);

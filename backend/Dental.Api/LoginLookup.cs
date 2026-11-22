@@ -11,23 +11,27 @@ namespace Dental.Api;
 /// They are owned by a NOLOGIN BYPASSRLS role; the API role has EXECUTE, not table-wide
 /// cross-tenant SELECT privileges.
 /// </summary>
+public sealed record StaffLoginResult(StaffUser User, string ClinicStatus);
+
 public static class LoginLookup
 {
-    public static Task<StaffUser?> FindStaffAsync(
+    public static Task<StaffLoginResult?> FindStaffAsync(
         DentalDb db, string normalizedEmail, CancellationToken cancellationToken = default) =>
         ReadOneAsync(db,
-            "SELECT \"Id\", \"ClinicId\", \"EmailNormalized\", \"PasswordHash\", \"Role\", \"Active\" " +
+            "SELECT \"Id\", \"ClinicId\", \"EmailNormalized\", \"PasswordHash\", \"Role\", \"Active\", \"ClinicStatus\" " +
             "FROM public.dental_lookup_staff_for_login(@p_email)",
             normalizedEmail,
-            reader => new StaffUser
-            {
-                Id = reader.GetGuid(0),
-                ClinicId = reader.GetGuid(1),
-                EmailNormalized = reader.GetString(2),
-                PasswordHash = reader.GetString(3),
-                Role = reader.GetString(4),
-                Active = reader.GetBoolean(5)
-            },
+            reader => new StaffLoginResult(
+                new StaffUser
+                {
+                    Id = reader.GetGuid(0),
+                    ClinicId = reader.GetGuid(1),
+                    EmailNormalized = reader.GetString(2),
+                    PasswordHash = reader.GetString(3),
+                    Role = reader.GetString(4),
+                    Active = reader.GetBoolean(5)
+                },
+                reader.GetString(6)),
             cancellationToken);
 
     public static Task<PlatformAdmin?> FindPlatformAdminAsync(

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Direct PostgreSQL RLS smoke tests. Uses synthetic rows and psql only."""
+import hashlib
+import hmac
 import os
 import subprocess
 import uuid
@@ -20,6 +22,13 @@ def run_psql(url, sql, expect_success=True):
 admin_url = os.environ["DENTAL_SUPERUSER_DATABASE_URL"]
 app_url = os.environ["DENTAL_APP_DATABASE_URL"]
 migrator_url = os.environ["DENTAL_MIGRATOR_DATABASE_URL"]
+rls_key = bytes.fromhex(os.environ["DENTAL_RLS_HMAC_KEY"])
+
+
+def rls_signature(clinic_id, actor_role):
+    payload = f"{clinic_id}|{actor_role}".encode("utf-8")
+    return hmac.new(rls_key, payload, hashlib.sha256).hexdigest()
+
 
 a = run_psql(admin_url, """
 SELECT \"ClinicId\"::text || '|' || \"Id\"::text
@@ -54,10 +63,12 @@ operation_a = str(uuid.uuid4())
 operation_b = str(uuid.uuid4())
 
 def insert_patient(clinic, patient_id, operation_id, name):
+    signature = rls_signature(clinic, "owner")
     run_psql(app_url, f"""
 BEGIN;
 SELECT set_config('app.clinic_id', '{clinic}', true);
 SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature}', true);
 INSERT INTO public."Patients"
     ("Id", "ClinicId", "OperationId", "Name", "Version", "UpdatedAt")
 VALUES
@@ -68,25 +79,39 @@ COMMIT;
 insert_patient(clinic_a, patient_a, operation_a, "RLS-SYNTHETIC-A")
 insert_patient(clinic_b, patient_b, operation_b, "RLS-SYNTHETIC-B")
 
+signature_a = rls_signature(clinic_a, "owner")
 visible = run_psql(app_url, f"""
 BEGIN;
 SELECT set_config('app.clinic_id', '{clinic_a}', true);
 SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
 SELECT (SELECT count(*) FROM public."Patients" WHERE "Id" = '{patient_a}')
        || '|' ||
        (SELECT count(*) FROM public."Patients" WHERE "Id" = '{patient_b}');
 COMMIT;
 SELECT count(*) FROM public."Patients";
 """).splitlines()
-assert visible[-2] == "1|0", visible
+assert "1|0" in visible, visible
 assert visible[-1] == "0", visible
 print("PASS: clinic A sees only A rows; SET LOCAL does not leak after COMMIT")
+
+invalid_context = run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{"0" * 64}', true);
+SELECT count(*) FROM public."Patients";
+COMMIT;
+""").splitlines()
+assert invalid_context[-2] == "0", invalid_context
+print("PASS: changing tenant GUCs without the valid HMAC cannot reveal rows")
 
 spoofed_id = str(uuid.uuid4())
 run_psql(app_url, f"""
 BEGIN;
 SELECT set_config('app.clinic_id', '{clinic_a}', true);
 SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
 INSERT INTO public."Patients"
     ("Id", "ClinicId", "OperationId", "Name", "Version", "UpdatedAt")
 VALUES
@@ -100,6 +125,7 @@ run_psql(app_url, f"""
 BEGIN;
 SELECT set_config('app.clinic_id', '{clinic_a}', true);
 SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
 INSERT INTO public."Visits"
     ("Id", "ClinicId", "PatientId", "DentistId", "ClinicalNote", "OccurredAt")
 VALUES
@@ -117,18 +143,23 @@ ALTER TABLE public."Patients" DISABLE ROW LEVEL SECURITY
 """, expect_success=False)
 print("PASS: API role cannot disable RLS")
 
-clinic_role = run_psql(app_url, """
+platform_tenant_id = "00000000-0000-0000-0000-000000000000"
+owner_platform_signature = rls_signature(platform_tenant_id, "owner")
+platform_signature = rls_signature(platform_tenant_id, "platform_admin")
+clinic_role = run_psql(app_url, f"""
 BEGIN;
-SELECT set_config('app.clinic_id', '00000000-0000-0000-0000-000000000000', true);
+SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
 SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{owner_platform_signature}', true);
 SELECT count(*) FROM public."PlatformAdmins";
 COMMIT;
 """).splitlines()
 assert clinic_role[-2] == "0", clinic_role
-platform_role = run_psql(app_url, """
+platform_role = run_psql(app_url, f"""
 BEGIN;
-SELECT set_config('app.clinic_id', '00000000-0000-0000-0000-000000000000', true);
+SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
 SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{platform_signature}', true);
 SELECT count(*) FROM public."PlatformAdmins";
 COMMIT;
 """).splitlines()
@@ -138,10 +169,15 @@ print("PASS: platform identity tables are isolated from clinic roles")
 assert run_psql(app_url, """
 SELECT count(*) FROM public.dental_lookup_staff_for_login('CLINIC-A@EXAMPLE.INVALID')
 """) == "1"
-counts = run_psql(app_url, """
-SELECT count(*) FROM public.dental_platform_clinic_staff_counts()
-""")
-assert int(counts) >= 2, counts
+counts = run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{platform_signature}', true);
+SELECT count(*) FROM public.dental_platform_clinic_staff_counts();
+COMMIT;
+""").splitlines()
+assert int(counts[-2]) >= 2, counts
 print("PASS: only approved SECURITY DEFINER functions expose login identity and grouped counts")
 
 print("All direct PostgreSQL RLS smoke tests passed.")
