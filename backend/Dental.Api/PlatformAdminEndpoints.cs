@@ -42,12 +42,49 @@ public static class PlatformAdminEndpoints
         priceMru >= 0 && priceMru <= 100000000 && priceMru == decimal.Round(priceMru, 2) &&
         maxUsers is >= 1 and <= 500;
 
+    public static bool TryNormalizeEmail(string? value, out string normalized)
+    {
+        normalized = "";
+        if (string.IsNullOrWhiteSpace(value) || value.Trim().Length > 254 ||
+            !MailAddress.TryCreate(value.Trim(), out var address))
+            return false;
+
+        var raw = value.Trim();
+        // Reject display-name forms so the stored login identifier is exactly an email address.
+        if (!string.Equals(address.Address, raw, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        normalized = address.Address.ToUpperInvariant();
+        return true;
+    }
+
     public static bool ValidClinicRequest(PlatformCreateClinicRequest input) =>
         !string.IsNullOrWhiteSpace(input.Name) && input.Name.Trim().Length <= 160 &&
         !string.IsNullOrWhiteSpace(input.OwnerName) && input.OwnerName.Trim().Length <= 160 &&
-        !string.IsNullOrWhiteSpace(input.OwnerEmail) && input.OwnerEmail.Length <= 254 &&
-        MailAddress.TryCreate(input.OwnerEmail.Trim(), out _) &&
+        TryNormalizeEmail(input.OwnerEmail, out _) &&
         !string.IsNullOrWhiteSpace(input.OwnerPassword) && input.OwnerPassword.Length is >= 12 and <= 256;
+
+    public static bool ValidSubscriptionWindow(
+        string? status,
+        DateTimeOffset startsAt,
+        DateTimeOffset? trialEndsAt,
+        DateTimeOffset? endsAt,
+        DateTimeOffset now)
+    {
+        if (status is not (SubscriptionStatuses.Trial or SubscriptionStatuses.Active) ||
+            startsAt > now ||
+            (endsAt.HasValue && endsAt.Value <= now) ||
+            (endsAt.HasValue && endsAt.Value <= startsAt))
+            return false;
+
+        if (status == SubscriptionStatuses.Trial)
+            return trialEndsAt.HasValue &&
+                   trialEndsAt.Value > now &&
+                   trialEndsAt.Value > startsAt &&
+                   (!endsAt.HasValue || endsAt.Value >= trialEndsAt.Value);
+
+        return trialEndsAt is null;
+    }
 
     public static IEndpointRouteBuilder MapPlatformAdminRoutes(this IEndpointRouteBuilder endpoints)
     {
@@ -270,17 +307,10 @@ public static class PlatformAdminEndpoints
         endpoints.MapPut("platform/clinics/{id:guid}/subscription", async (
             Guid id, PlatformAssignSubscriptionRequest input, ClaimsPrincipal principal, DentalDb db) =>
         {
-            if (input.Status is not (SubscriptionStatuses.Trial or SubscriptionStatuses.Active))
-                return Results.BadRequest(new { error = "subscription_status_must_be_trial_or_active" });
-            var startsAt = input.StartsAt ?? DateTimeOffset.UtcNow;
-            if (input.EndsAt is not null && input.EndsAt.Value <= startsAt)
-                return Results.BadRequest(new { error = "subscription_end_must_follow_start" });
-            if (input.Status == SubscriptionStatuses.Trial &&
-                (input.TrialEndsAt is null || input.TrialEndsAt.Value <= startsAt))
-                return Results.BadRequest(new { error = "trial_end_must_follow_start" });
-            if (input.Status == SubscriptionStatuses.Trial &&
-                input.EndsAt is not null && input.EndsAt.Value < input.TrialEndsAt!.Value)
-                return Results.BadRequest(new { error = "subscription_end_must_follow_trial_end" });
+            var now = DateTimeOffset.UtcNow;
+            var startsAt = input.StartsAt ?? now;
+            if (!ValidSubscriptionWindow(input.Status, startsAt, input.TrialEndsAt, input.EndsAt, now))
+                return Results.BadRequest(new { error = "invalid_subscription_window" });
 
             var clinic = await db.Clinics.SingleOrDefaultAsync(x => x.Id == id);
             if (clinic is null) return Results.NotFound();
@@ -289,7 +319,6 @@ public static class PlatformAdminEndpoints
             var plan = await db.SubscriptionPlans.SingleOrDefaultAsync(x => x.Id == input.PlanId && x.Active);
             if (plan is null) return Results.BadRequest(new { error = "active_plan_not_found" });
 
-            var now = DateTimeOffset.UtcNow;
             var previous = await db.ClinicSubscriptions.SingleOrDefaultAsync(x => x.ClinicId == id && x.IsCurrent);
             if (previous is not null)
             {
@@ -397,7 +426,8 @@ public static class PlatformAdminEndpoints
                 .AnyAsync(x => x.Id == actorId && x.Active, ct))
             return Results.Unauthorized();
 
-        var email = input.OwnerEmail.Trim().ToUpperInvariant();
+        if (!TryNormalizeEmail(input.OwnerEmail, out var email))
+            return Results.BadRequest(new { error = "invalid_clinic_or_owner_input" });
         if (await LoginLookup.StaffEmailExistsAsync(db, email, ct) ||
             await db.PlatformAdmins.AnyAsync(x => x.EmailNormalized == email, ct))
             return Results.Conflict(new { error = "email_already_used" });
@@ -437,7 +467,7 @@ public static class PlatformAdminEndpoints
         return Results.Created($"/api/v1/platform/clinics/{clinic.Id}", new
         {
             clinic.Id, clinic.Name, clinic.Status, clinic.MaxUsers,
-            ownerUserId = owner.Id, ownerEmail = input.OwnerEmail.Trim()
+            ownerUserId = owner.Id, ownerEmail = email
         });
     }
 
