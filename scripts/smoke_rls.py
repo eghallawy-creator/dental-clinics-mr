@@ -337,6 +337,24 @@ SELECT (SELECT count(*) FROM public."SubscriptionPlans") || '|' ||
 COMMIT;
 """).splitlines()
 assert platform_subscription_visibility[-2] == "1|1", platform_subscription_visibility
+
+# A valid HMAC and platform_admin role are insufficient unless the reserved
+# all-zero platform tenant ID is also used.
+wrong_platform_signature = rls_signature(clinic_a, "platform_admin")
+wrong_platform_context = run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{wrong_platform_signature}', true);
+SELECT CASE WHEN public.dental_is_platform_admin() THEN 'true' ELSE 'false' END || '|' ||
+       (SELECT count(*) FROM public."Clinics") || '|' ||
+       (SELECT count(*) FROM public."SubscriptionPlans") || '|' ||
+       (SELECT count(*) FROM public."ClinicSubscriptions");
+COMMIT;
+""").splitlines()
+assert wrong_platform_context[-2] == "false|1|0|0", wrong_platform_context
+print("PASS: platform-admin role cannot escape a clinic context without the reserved platform tenant ID")
+
 run_psql(app_url, f"""
 BEGIN;
 SELECT set_config('app.clinic_id', '{clinic_a}', true);
