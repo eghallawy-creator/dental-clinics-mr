@@ -349,6 +349,42 @@ expect(201, call("POST", "/api/v1/appointments", a, {
     **appt, "operationId": str(uuid.uuid4())
 })[0], "cancelled slot can be rebooked")
 
+# DentalERP-inspired patient arrival / departure transitions (synthetic only).
+arrival_input = {
+    **appt, "operationId": str(uuid.uuid4()),
+    "startsAt": "2026-12-12T09:00:00Z",
+    "endsAt": "2026-12-12T09:30:00Z",
+    "reason": "SYNTHETIC ARRIVAL WORKFLOW"
+}
+code, arrival = call("POST", "/api/v1/appointments", a, arrival_input)
+expect(201, code, "create synthetic arrival appointment")
+arrival_url = "/api/v1/appointments/" + arrival["id"]
+expect(404, call("POST", arrival_url + "/check-in", b)[0],
+       "other clinic cannot check in own clinic's patient")
+expect(409, call("POST", arrival_url + "/check-out", a)[0],
+       "checkout requires patient arrival")
+expect(200, call("POST", arrival_url + "/check-in", a)[0],
+       "patient checked in")
+code, repeated_arrival = call("POST", arrival_url + "/check-in", a)
+expect(200, code, "repeat check-in idempotent")
+assert repeated_arrival["repeated"] is True
+expect(409, call("POST", arrival_url + "/cancel", a)[0],
+       "checked-in appointment cannot be cancelled")
+expect(409, call("POST", "/api/v1/appointments", a, {
+    **arrival_input, "operationId": str(uuid.uuid4()),
+    "startsAt": "2026-12-12T09:15:00Z",
+    "endsAt": "2026-12-12T09:45:00Z"
+})[0], "checked-in patient still blocks overlapping booking")
+expect(200, call("POST", arrival_url + "/check-out", a)[0],
+       "clinician completes appointment")
+code, repeated_checkout = call("POST", arrival_url + "/check-out", a)
+expect(200, code, "repeat checkout idempotent")
+assert repeated_checkout["repeated"] is True
+expect(409, call("POST", arrival_url + "/cancel", a)[0],
+       "completed appointment cannot be cancelled")
+expect(404, call("POST", arrival_url + "/check-out", b)[0],
+       "other clinic cannot complete appointment")
+
 invoice_draft = {
     "operationId": str(uuid.uuid4()),
     "patientId": patient_a, "totalMru": 200, "description": "Synthetic treatment"
@@ -369,6 +405,14 @@ expect(409, call("POST", "/api/v1/payments", a, dict(payment, amountMru=175))[0]
 expect(409, call("POST", "/api/v1/payments", a, {
     "invoiceId": invoice, "operationId": str(uuid.uuid4()), "amountMru": 200, "method": "cash",
 })[0], "reject payment exceeding outstanding amount")
+code, invoice_detail = call("GET", "/api/v1/invoices/" + invoice, a)
+expect(200, code, "billing details available to own clinic")
+assert invoice_detail["totalMru"] == 200
+assert invoice_detail["paidMru"] == 50
+assert invoice_detail["balanceMru"] == 150
+assert len(invoice_detail["payments"]) == 1
+expect(404, call("GET", "/api/v1/invoices/" + invoice, b)[0],
+       "other clinic cannot view invoice payments")
 expect(409, call("PUT", "/api/v1/patients/" + patient_a, a, {
     "version": 999, "name": "Stale", "phone": "",
 })[0], "reject stale patient revision")
