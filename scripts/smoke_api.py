@@ -328,6 +328,42 @@ assert uploaded["results"][0]["operationId"] == offline_put["operationId"]
 assert uploaded["results"][0]["status"] == "applied"
 expect(200, call("POST", "/api/v1/sync/upload", a, sync_batch)[0],
        "PowerSync upload replay is idempotent")
+
+# Device HMAC binds the exact batch contents and proves possession of the
+# enrolled per-device key. Tampering or signing with another key is rejected.
+tampered_patient_id = str(uuid.uuid4())
+tampered_operation = dict(offline_put)
+tampered_operation["opId"] = 80
+tampered_operation["operationId"] = str(uuid.uuid4())
+tampered_operation["id"] = tampered_patient_id
+tampered_operation["data"] = dict(
+    offline_put["data"], operation_id=str(uuid.uuid4())
+)
+tampered_batch = signed_sync_batch(
+    me_a, str(uuid.uuid4()), device_id, device_secret, [tampered_operation]
+)
+tampered_batch["operations"][0]["data"]["name"] = "FAKE TAMPERED AFTER SIGNING"
+expect(401, call("POST", "/api/v1/sync/upload", a, tampered_batch)[0],
+       "device proof rejects operation payload tampering")
+expect(404, call("GET", "/api/v1/patients/" + tampered_patient_id, a)[0],
+       "tampered upload creates no patient")
+
+wrong_key_patient_id = str(uuid.uuid4())
+wrong_key_operation = dict(offline_put)
+wrong_key_operation["opId"] = 81
+wrong_key_operation["operationId"] = str(uuid.uuid4())
+wrong_key_operation["id"] = wrong_key_patient_id
+wrong_key_operation["data"] = dict(
+    offline_put["data"], operation_id=str(uuid.uuid4())
+)
+wrong_device_secret = base64.urlsafe_b64encode(os.urandom(32)).decode("ascii").rstrip("=")
+wrong_key_batch = signed_sync_batch(
+    me_a, str(uuid.uuid4()), device_id, wrong_device_secret, [wrong_key_operation]
+)
+expect(401, call("POST", "/api/v1/sync/upload", a, wrong_key_batch)[0],
+       "device proof rejects an unregistered signing key")
+expect(404, call("GET", "/api/v1/patients/" + wrong_key_patient_id, a)[0],
+       "wrong device proof creates no patient")
 # Replaying the same stable UUID from a different local queue cursor must not
 # apply the domain mutation twice.
 replayed_batch = signed_sync_batch(
