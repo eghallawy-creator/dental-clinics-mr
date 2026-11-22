@@ -84,6 +84,16 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
         try {
           await session.pauseSync();
         } catch (_) {}
+        try {
+          await session.leaseManager.verifyStoredLease();
+        } catch (_) {
+          await logout();
+          return;
+        }
+        if (!await session.isOfflineReady) {
+          message('المزامنة الأولية لم تكتمل بعد؛ يلزم الاتصال بالخادم قبل تفعيل العمل دون اتصال.');
+          return;
+        }
         if (await _refreshLocal()) {
           message('عاد التطبيق دون اتصال؛ يستمر العمل المحلي ضمن مدة التصريح.');
         } else {
@@ -192,6 +202,10 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
   Future<bool> _refreshLocal() async {
     final session = clinicalSession;
     if (session == null || !session.isDatabaseOpen) return false;
+    if (!await session.isOfflineReady) {
+      message('لم تكتمل المزامنة الأولية؛ لا يمكن فتح البيانات محلياً بعد.');
+      return false;
+    }
     try {
       await session.leaseManager.verifyStoredLease();
       final database = session.database.database;
@@ -472,7 +486,8 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
     } catch (exception) {
       final networkOrExpiredSession = _canFallbackOffline(exception);
       final session = clinicalSession;
-      if (networkOrExpiredSession && session != null && session.isDatabaseOpen) {
+      if (networkOrExpiredSession && session != null &&
+          session.isDatabaseOpen && await session.isOfflineReady) {
         try {
           final lease = await session.leaseManager.verifyStoredLease();
           if (!lease.canWritePatients) {
@@ -564,7 +579,8 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
       }
 
       final session = clinicalSession;
-      if (session != null && session.isDatabaseOpen) {
+      if (session != null && session.isDatabaseOpen &&
+          await session.isOfflineReady) {
         final lease = await session.leaseManager.verifyStoredLease();
         if (!lease.canWritePatients) {
           message('التصريح المحلي لا يسمح بتعديل بيانات المرضى.');
@@ -607,7 +623,8 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
         await refresh();
       } catch (exception) {
         if (_canFallbackOffline(exception) &&
-            session != null && session.isDatabaseOpen) {
+            session != null && session.isDatabaseOpen &&
+            await session.isOfflineReady) {
           final lease = await session.leaseManager.verifyStoredLease();
           final cached = await session.database.database.getAll(
             'SELECT id FROM patients WHERE id = ? LIMIT 1',
@@ -649,7 +666,8 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
         } catch (onlineError) {
           if (!_canFallbackOffline(onlineError)) rethrow;
           final session = clinicalSession;
-          if (session == null || !session.isDatabaseOpen) rethrow;
+          if (session == null || !session.isDatabaseOpen ||
+              !await session.isOfflineReady) rethrow;
           await session.leaseManager.verifyStoredLease();
           final rows = await session.database.database.getAll(
             'SELECT tooth_fdi AS toothFdi, clinical_note AS clinicalNote '
