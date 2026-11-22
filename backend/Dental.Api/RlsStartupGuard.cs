@@ -9,6 +9,8 @@ namespace Dental.Api;
 /// </summary>
 public static class RlsStartupGuard
 {
+    // Keep this registry limited to relations created by the current schema and migrations.
+    // Add trusted-device/sync-receipt tables only when their schema and both RLS policies land.
     private static readonly string[] RequiredTables =
     [
         "Clinics", "PlatformAdmins", "PlatformAuditEvents",
