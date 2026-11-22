@@ -87,6 +87,7 @@ class DentalPowerSyncConnector extends ps.PowerSyncBackendConnector {
       try {
         final response = await api.call('POST', '/api/v1/sync/upload', {
           'clientId': clientId,
+          'deviceId': deviceId,
           'operations': operations,
         }) as Map<String, dynamic>;
 
