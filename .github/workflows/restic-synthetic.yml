@@ -10,6 +10,8 @@ on:
       - 'scripts/restic_*.sh'
       - 'scripts/test_restic_*.sh'
       - 'scripts/backup_alert.sh'
+      - 'scripts/backup_openbao_snapshot.sh'
+      - 'scripts/validate_offsite_s3_host.py'
   push:
     branches: [main]
     paths:
@@ -33,7 +35,7 @@ jobs:
   restic-synthetic:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
 
       - name: Check opt-in safety guard and bash syntax
         run: |
@@ -43,10 +45,12 @@ jobs:
           bash -n scripts/test_restic_backup.sh
           bash -n scripts/backup_alert.sh
           bash -n scripts/restic_verify.sh
-          for script in scripts/pgbackrest_backup.sh scripts/pgbackrest_verify.sh scripts/restic_backup.sh scripts/restic_verify.sh scripts/backup_alert.sh scripts/restic_backup_offsite.sh; do
+          for script in scripts/pgbackrest_backup.sh scripts/pgbackrest_verify.sh scripts/restic_backup.sh scripts/restic_verify.sh scripts/backup_alert.sh scripts/restic_backup_offsite.sh scripts/backup_openbao_snapshot.sh; do
             test -x "$script"
           done
           bash -n scripts/restic_backup_offsite.sh
+          bash -n scripts/backup_openbao_snapshot.sh
+          python3 -m py_compile scripts/validate_offsite_s3_host.py
           bash -n scripts/test_restic_backup_offsite.sh
           bash -n scripts/restic_init_offsite.sh
           if bash scripts/restic_init_offsite.sh 2>/dev/null; then
@@ -105,7 +109,7 @@ jobs:
             --env AWS_ACCESS_KEY_ID="synthetic-restic-access-key" \
             --env AWS_SECRET_ACCESS_KEY="synthetic-restic-secret-key-only" \
             --env S3_BUCKET="dental-restic-synthetic" \
-            chrislusf/seaweedfs:4.00 mini -dir=/data -ip.bind=0.0.0.0 \
+            chrislusf/seaweedfs:4.54 mini -dir=/data -ip.bind=0.0.0.0 \
               -s3.port=8333 -admin.ui=false -webdav=false -master.telemetry=false
           ready=false
           for attempt in $(seq 1 45); do
@@ -135,7 +139,7 @@ jobs:
 
       - name: Upload machine-readable local Restic evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: restic-restore-evidence
           path: ${{ runner.temp }}/restic-drill-result.json
