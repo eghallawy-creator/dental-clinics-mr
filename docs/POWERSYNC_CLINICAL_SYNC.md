@@ -31,8 +31,9 @@ as the API's clinic_id.
 The API's existing 30-minute access token is intended for the Dental API and
 is not reused. This branch adds:
 
-- POST /api/v1/sync/token, available only to an authenticated active clinic
-  staff identity.
+- POST /api/v1/sync/token, available only over HTTPS to an authenticated
+  active clinic staff identity with an active, enrolled device. Unbound sync
+  tokens are rejected.
 - A separate signing secret, DENTAL_POWERSYNC_JWT_SECRET.
 - A five-minute HS256 token with aud=dental-powersync, matching kid,
   explicit iat and exp, and scope clinic_sync:read.
@@ -115,6 +116,9 @@ Trusted-device and offline-lease foundations are now present:
   clinic/user/device/role claims and a narrow offline write scope. Owner,
   dentist and reception roles may create/update patients offline; assistant
   and accountant leases are read-only.
+- Device registration, offline-lease issuance, PowerSync token issuance and
+  clinical upload requests reject non-HTTPS transport outside Development
+  loopback.
 - The Flutter OfflineLeaseVerifier validates signature, device, user, clinic,
   role, scope and expiry without a network connection. ClinicalOfflineDatabase
   now requires an authorization callback before opening the encrypted file.
