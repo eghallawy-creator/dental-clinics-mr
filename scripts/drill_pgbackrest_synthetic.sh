@@ -149,6 +149,7 @@ docker run --rm --user root --entrypoint bash \
   "$image" -lc 'chown postgres:postgres /var/lib/postgresql/data'
 
 # Restore to a separate, empty PostgreSQL data volume. The source database is never stopped or overwritten.
+restore_started_epoch="$(date +%s)"
 docker run --rm --user postgres --entrypoint pgbackrest \
   --env "PGBACKREST_REPO1_CIPHER_PASS=$PGBACKREST_REPO1_CIPHER_PASS" \
   --mount "type=volume,source=$repo_volume,target=/var/lib/pgbackrest,readonly" \
@@ -181,6 +182,7 @@ if [[ "$recovered" != "1" ]]; then
   printf '%s\n' 'The isolated PostgreSQL restore did not finish recovery and promote.' >&2
   exit 1
 fi
+restore_rto_seconds="$(( $(date +%s) - restore_started_epoch ))"
 
 assert_marker_count() {
   local marker="$1"
@@ -201,13 +203,13 @@ assert_marker_count "at-pitr-target" "1"
 assert_marker_count "after-pitr-target" "0"
 
 if [[ -n "${DENTAL_BACKUP_DRILL_REPORT:-}" ]]; then
-  python3 - "${DENTAL_BACKUP_DRILL_REPORT}" "$project" "$target_time" "$archived_before" "$archived_after" <<'PY'
+  python3 - "${DENTAL_BACKUP_DRILL_REPORT}" "$project" "$target_time" "$archived_before" "$archived_after" "$restore_rto_seconds" <<'PY'
 import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-report_path, project, target_time, archived_before, archived_after = sys.argv[1:]
+report_path, project, target_time, archived_before, archived_after, restore_rto_seconds = sys.argv[1:]
 report = {
     "schema_version": 1,
     "status": "passed",
@@ -219,6 +221,7 @@ report = {
     "wal_archived_after": int(archived_after),
     "pitr_target_utc": target_time,
     "restore_target": "separate-disposable-postgresql-volume",
+    "restore_rto_seconds": int(restore_rto_seconds),
     "marker_assertions": {
         "before-full-backup": True,
         "after-full-backup": True,
