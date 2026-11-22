@@ -402,7 +402,11 @@ public static class PlatformAdminEndpoints
         };
         owner.PasswordHash = staffHasher.HashPassword(owner, input.OwnerPassword);
 
+        // Persist the clinic row first so the SQL foreign key is satisfied even
+        // though Staff's ClinicId relationship is enforced by the database migration.
         db.Clinics.Add(clinic);
+        await db.SaveChangesAsync(ct);
+
         db.Staff.Add(owner);
         db.PlatformAuditEvents.Add(new PlatformAuditEvent
         {
