@@ -64,7 +64,7 @@ fi
 postgres_container="$("${compose[@]}" ps -q postgres)"
 mounted_spool="$(docker inspect "$postgres_container" --format '{{range .Mounts}}{{if eq .Destination "/var/spool/pgbackrest"}}{{.Name}}{{end}}{{end}}')"
 [[ "$mounted_spool" == "$spool_volume" ]] || {
-  printf 'Expected durable WAL spool volume %s, found %s\\n' "$spool_volume" "$mounted_spool" >&2
+  printf 'Expected durable WAL spool volume %s, found %s\n' "$spool_volume" "$mounted_spool" >&2
   exit 1
 }
 "${compose[@]}" exec -T -u postgres postgres touch /var/spool/pgbackrest/.dental-spool-persistence-check
@@ -79,11 +79,11 @@ for _ in $(seq 1 60); do
 done
 if [[ "$ready" != "1" ]]; then
   "${compose[@]}" logs postgres >&2 || true
-  printf '%s\\n' 'PostgreSQL did not recover after the spool persistence recreation test.' >&2
+  printf '%s\n' 'PostgreSQL did not recover after the spool persistence recreation test.' >&2
   exit 1
 fi
 "${compose[@]}" exec -T -u postgres postgres test -f /var/spool/pgbackrest/.dental-spool-persistence-check || {
-  printf '%s\\n' 'WAL spool contents did not survive PostgreSQL container recreation.' >&2
+  printf '%s\n' 'WAL spool contents did not survive PostgreSQL container recreation.' >&2
   exit 1
 }
 "${compose[@]}" exec -T -u postgres postgres rm -f /var/spool/pgbackrest/.dental-spool-persistence-check
