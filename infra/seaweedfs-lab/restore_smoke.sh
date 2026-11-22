@@ -26,6 +26,17 @@ export RESTIC_REPOSITORY=/repo
 (umask 077 && printf '%s' "$RESTIC_PASSWORD" > "$RESTIC_PASSWORD_FILE")
 chmod 600 "$RESTIC_PASSWORD_FILE"
 
+cleanup() {
+  local status=$?
+  if [[ "$status" -eq 0 || ! -f "$RESTORE_DIR/config" ]]; then
+    rm -rf "$RESTORE_DIR" "$FIXTURE_DIR" "$RESTIC_PASSWORD_FILE"
+  else
+    echo "Restore drill failed (exit $status); synthetic repository: $RESTORE_DIR; fixture: $FIXTURE_DIR; password file (mode 0600): $RESTIC_PASSWORD_FILE." >&2
+  fi
+  return "$status"
+}
+trap cleanup EXIT
+
 if [[ ! -f "$ENV_FILE" ]]; then
   echo "Missing synthetic lab .env; run init.py first." >&2
   exit 2
@@ -49,17 +60,6 @@ if [[ "$volume_project" != "dental-seaweedfs-lab" || "$volume_key" != "seaweed_d
   echo "Refusing to replace a volume not labelled as dental-seaweedfs-lab/seaweed_data." >&2
   exit 2
 fi
-
-cleanup() {
-  local status=$?
-  if [[ "$status" -eq 0 ]]; then
-    rm -rf "$RESTORE_DIR" "$FIXTURE_DIR" "$RESTIC_PASSWORD_FILE"
-  else
-    echo "Restore drill failed (exit $status); synthetic repository: $RESTORE_DIR; fixture: $FIXTURE_DIR; password file (mode 0600): $RESTIC_PASSWORD_FILE." >&2
-  fi
-  return "$status"
-}
-trap cleanup EXIT
 
 python3 "$ROOT/infra/seaweedfs-lab/restore_fixture.py" upload
 
