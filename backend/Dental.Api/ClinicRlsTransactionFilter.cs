@@ -92,6 +92,7 @@ public sealed class ClinicRlsTransactionFilter : IEndpointFilter
         var cancellationToken = http.RequestAborted;
 
         await using var transaction = await db.Database.BeginTransactionAsync(isolation, cancellationToken);
+        var commitAttempted = false;
         try
         {
             // true means transaction-local. The value disappears on commit/rollback,
@@ -139,6 +140,7 @@ public sealed class ClinicRlsTransactionFilter : IEndpointFilter
                 return result; // Dispose rolls the transaction back.
             }
 
+            commitAttempted = true;
             await transaction.CommitAsync(cancellationToken);
             return result;
         }
@@ -150,11 +152,21 @@ public sealed class ClinicRlsTransactionFilter : IEndpointFilter
                 http.RequestServices.GetRequiredService<ILogger<ClinicRlsTransactionFilter>>());
             return Results.Conflict(new { error = "concurrent_transaction_retry" });
         }
-        catch
+        catch (Exception exception)
         {
-            // Disposing the uncommitted transaction rolls it back if it is still active.
-            await TransactionCompensation.RunAsync(http,
-                http.RequestServices.GetRequiredService<ILogger<ClinicRlsTransactionFilter>>());
+            if (!commitAttempted)
+            {
+                // Before CommitAsync, the metadata transaction is definitely uncommitted.
+                await TransactionCompensation.RunAsync(http,
+                    http.RequestServices.GetRequiredService<ILogger<ClinicRlsTransactionFilter>>());
+            }
+            else
+            {
+                // A lost commit acknowledgement is ambiguous. Deleting the object could
+                // leave a committed MedicalFiles row pointing at missing bytes.
+                http.RequestServices.GetRequiredService<ILogger<ClinicRlsTransactionFilter>>()
+                    .LogError(exception, "Database commit outcome is uncertain; medical object retained for orphan reconciliation.");
+            }
             throw;
         }
     }
