@@ -4,7 +4,8 @@
 
 The Flutter client remains the single shared Android/iOS application. This QA pipeline generates the missing native platform scaffold at build time, creates an Android debug APK, creates an iOS Simulator app, installs each build on an emulator/simulator, and runs the same Maestro UI smoke flow on both platforms.
 
-- Proposed Android application ID / iOS bundle ID: `com.dentalclinics.mr`.\n- App display name: `عيادات الأسنان MR` on both platforms.
+- Proposed Android application ID / iOS bundle ID: `com.dentalclinics.mr`.
+- App display name: `عيادات الأسنان MR` on both platforms.
 - Flutter project: `apps/clinic_app`.
 - Fastlane version used by CI: `2.242.0` (MIT).
 - Maestro UI test flow: `.maestro/flows/clinic-app-smoke.yaml` (Apache-2.0 CLI; flow is project-owned YAML).
