@@ -198,6 +198,22 @@ COMMIT;
 assert int(platform_role[-2]) >= 1, platform_role
 print("PASS: platform identity tables are isolated from clinic roles")
 
+forged_platform_signature = rls_signature(clinic_a, "platform_admin")
+forged_platform_visibility = run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{forged_platform_signature}', true);
+SELECT (SELECT count(*) FROM public."PlatformAdmins") || '|' ||
+       (SELECT count(*) FROM public."PlatformAuditEvents") || '|' ||
+       (SELECT count(*) FROM public."SubscriptionPlans") || '|' ||
+       (SELECT count(*) FROM public."ClinicSubscriptions") || '|' ||
+       (SELECT count(*) FROM public."Clinics");
+COMMIT;
+""").splitlines()
+assert forged_platform_visibility[-2] == "0|0|0|0|1", forged_platform_visibility
+print("PASS: a signed platform_admin role cannot escalate from a clinic tenant ID")
+
 assert run_psql(app_url, """
 SELECT count(*) FROM public.dental_lookup_staff_for_login('CLINIC-A@EXAMPLE.INVALID')
 """) == "1"
