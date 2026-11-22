@@ -14,6 +14,9 @@ database after the core clinic RLS migration, platform subscription RLS migratio
   read another clinic's rows.
 - `pgrls verify --mode write` asks Z3 to prove that a clinic cannot insert,
   update or delete another clinic's rows.
+- `pgrls verify --mode escalation --probe` checks whether a low-trust role can
+  reach an RLS-exempt table owner through role membership, then attempts the
+  same role path against the live disposable PostgreSQL database.
 - `pgrls verify --mode reachability` checks that an anonymous caller cannot
   reach protected rows indirectly through a definer view.
 - `pgrls.toml` declares `ClinicId` as the project tenant discriminator and
