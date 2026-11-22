@@ -53,6 +53,13 @@ public static class RlsStartupGuard
                        WHERE candidate.rolname <> current_user
                          AND pg_has_role(current_user, candidate.oid, 'MEMBER')
                    )
+                   OR EXISTS (
+                       SELECT 1
+                       FROM pg_roles member_role
+                       WHERE member_role.rolname <> current_user
+                         AND NOT member_role.rolsuper
+                         AND pg_has_role(member_role.oid, current_user, 'MEMBER')
+                   )
                    OR pg_has_role(
                        current_user,
                        (SELECT datdba FROM pg_database WHERE datname = current_database()),
@@ -340,6 +347,13 @@ public static class RlsStartupGuard
                    FROM pg_roles candidate
                    WHERE candidate.rolname NOT IN ('dental_migrator', 'dental_auth_definer')
                      AND pg_has_role('dental_migrator', candidate.oid, 'MEMBER')
+               )
+               AND NOT EXISTS (
+                   SELECT 1
+                   FROM pg_roles member_role
+                   WHERE member_role.rolname <> 'dental_migrator'
+                     AND NOT member_role.rolsuper
+                     AND pg_has_role(member_role.oid, 'dental_migrator', 'MEMBER')
                )
             FROM pg_roles r
             WHERE r.rolname = 'dental_migrator'
