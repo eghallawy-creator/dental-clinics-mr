@@ -83,7 +83,7 @@ WHERE total_policies <> 2
    OR public_restrictive <> 1
 """)
 assert protected_policy_shape == "0", protected_policy_shape
-print("PASS: all protected tables have a dental_app permissive policy and PUBLIC restrictive floor")
+print("PASS: protected tables grant permissive RLS only to dental_app/dental_migrator and retain the PUBLIC restrictive floor")
 
 assert run_psql(app_url, 'SELECT count(*) FROM public."Patients"') == "0"
 assert run_psql(app_url, 'SELECT count(*) FROM public."Clinics"') == "0"
