@@ -59,6 +59,8 @@ The current workflow produces a **debug APK** for emulator and controlled device
 
 The current workflow builds and installs an **unsigned iOS Simulator app**. It does not produce an IPA and cannot be installed on a physical iPhone. Physical iPhone installation/TestFlight requires an Apple Developer team, a confirmed unique bundle ID, signing certificate, provisioning profile, and App Store Connect credentials stored as protected GitHub secrets. None are present in this repository, so no signing or upload is attempted.
 
+The CI-generated iOS project is patched by `scripts/configure_ios_keychain_entitlements.py` to add the Keychain Sharing entitlements required by `flutter_secure_storage`. The script fails closed if the generated Runner project does not contain the expected three build configurations.
+
 Before production distribution, add the platform-native directories to source control after review, configure app icons, privacy usage descriptions and deployment targets, and complete device testing on supported physical Android and iPhone models.
 
 ## Safety
