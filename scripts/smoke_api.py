@@ -262,10 +262,26 @@ expect(200, call("POST",
     "/api/v1/billing/patients/" + patient_a + "/treatment-invoices",
     a, treatment_invoice_input)[0],
     "treatment invoice retry is idempotent")
+other_plan_input = {
+    "operationId": str(uuid.uuid4()), "toothFdi": 37,
+    "procedureName": "FAKE SECOND RESTORATION", "feeMru": 100
+}
+code, other_plan = call("POST", plan_path, a, other_plan_input)
+expect(201, code, "add second synthetic treatment plan item")
+other_plan_id = other_plan["id"]
+expect(200, call("PUT", "/api/v1/treatment-plan/" + other_plan_id + "/status", a, {
+    "status": "accepted", "version": 1
+})[0], "accept second treatment")
+expect(200, call("PUT", "/api/v1/treatment-plan/" + other_plan_id + "/status", a, {
+    "status": "in_progress", "version": 2
+})[0], "start second treatment")
+expect(200, call("PUT", "/api/v1/treatment-plan/" + other_plan_id + "/status", a, {
+    "status": "completed", "version": 3
+})[0], "complete second treatment")
 expect(409, call("POST",
     "/api/v1/billing/patients/" + patient_a + "/treatment-invoices",
-    a, dict(treatment_invoice_input, treatmentPlanItemIds=[]))[0],
-    "treatment invoice rejects changed/empty retry payload")
+    a, dict(treatment_invoice_input, treatmentPlanItemIds=[other_plan_id]))[0],
+    "treatment invoice rejects same operation UUID with a different item set")
 code, treatment_detail = call("GET", "/api/v1/invoices/" + treatment_invoice_id, a)
 expect(200, code, "billing reads treatment invoice details")
 assert treatment_detail["totalMru"] == 450
