@@ -57,6 +57,9 @@ services:
     # clamd is reachable only on the private storage network; no host port is published.
     volumes:
       - clamav_db:/var/lib/clamav
+    ports:
+      # Loopback-only clamd access for a local Development API process.
+      - "127.0.0.1:3310:3310"
     networks: [storage_internal]
     restart: unless-stopped
 
