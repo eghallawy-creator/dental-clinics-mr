@@ -14,6 +14,7 @@ class DentalPowerSyncConnector extends ps.PowerSyncBackendConnector {
     required this.api,
     required this.powerSyncEndpoint,
     required this.deviceId,
+    this.onDeviceRejected,
   }) {
     final uri = Uri.tryParse(powerSyncEndpoint);
     if (uri == null || !uri.hasAuthority || uri.host.isEmpty ||
@@ -33,6 +34,7 @@ class DentalPowerSyncConnector extends ps.PowerSyncBackendConnector {
   final DentalApi api;
   final String powerSyncEndpoint;
   final String deviceId;
+  final Future<void> Function()? onDeviceRejected;
 
   @override
   Future<ps.PowerSyncCredentials?> fetchCredentials() async {
@@ -45,11 +47,17 @@ class DentalPowerSyncConnector extends ps.PowerSyncBackendConnector {
       throw StateError('The authenticated API identity has no user ID.');
     }
 
-    final response = await api.call(
-      'POST',
-      '/api/v1/sync/token',
-      {'deviceId': deviceId},
-    ) as Map<String, dynamic>;
+    final Map<String, dynamic> response;
+    try {
+      response = await api.call(
+        'POST',
+        '/api/v1/sync/token',
+        {'deviceId': deviceId},
+      ) as Map<String, dynamic>;
+    } on DentalApiException catch (exception) {
+      if (exception.statusCode == 403) await onDeviceRejected?.call();
+      rethrow;
+    }
     if (response['deviceId'] != deviceId) {
       throw StateError('The API returned a sync token for a different device.');
     }
@@ -98,6 +106,10 @@ class DentalPowerSyncConnector extends ps.PowerSyncBackendConnector {
         // Never clear the PowerSync CRUD queue before the server has committed it.
         await transaction.complete();
       } on DentalApiException catch (exception) {
+        if (exception.statusCode == 403) {
+          await onDeviceRejected?.call();
+          rethrow;
+        }
         final body = exception.body is Map
             ? Map<String, dynamic>.from(exception.body as Map)
             : <String, dynamic>{};
