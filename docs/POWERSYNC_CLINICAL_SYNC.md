@@ -91,15 +91,35 @@ cover wrong/tampered recovery codes and encrypted database backup-file reopen.
 The recovery-code presentation flow, key rotation, platform hardening and
 production backup/restore orchestration are not yet integrated.
 
-Before storing actual patient data locally, the key-vault foundation must be
-connected to the authenticated app lifecycle and validated on each target OS.
-Hardware-backed protection where available, key rotation, safe migration,
-secure deletion and production encrypted backups are still required. Offline
-access also needs a signed, device-bound lease with a bounded expiry. A five-minute sync JWT alone is not an offline authorization
-lease. The API stops issuing new tokens after staff deactivation or clinic
-suspension, but an already-open replication connection may need an explicit
-disconnect/re-authentication path; offline access must remain bounded by the
-separate lease while the device is disconnected.
+Trusted-device and offline-lease foundations are now present:
+
+- Each installation has a separate random 256-bit device proof key in OS secure
+  storage. It is distinct from the SQLite key and is not included in the
+  database recovery bundle.
+- POST /api/v1/devices/register sends the proof key over HTTPS; the API stores
+  only an AES-256-GCM encrypted envelope using the separate
+  DENTAL_DEVICE_SECRET_ENCRYPTION_KEY. The database row binds the envelope to
+  its clinic and device ID through authenticated associated data.
+- POST /api/v1/devices/offline-lease requires an HMAC proof from that device.
+  Its timestamp is monotonic and consumed once to prevent request replay.
+- The API issues a device-specific HS256 lease with a 12-hour maximum lifetime,
+  clinic/user/device/role claims and a narrow offline write scope. Owner,
+  dentist and reception roles may create/update patients offline; assistant
+  and accountant leases are read-only.
+- The Flutter OfflineLeaseVerifier validates signature, device, user, clinic,
+  role, scope and expiry without a network connection. ClinicalOfflineDatabase
+  now requires an authorization callback before opening the encrypted file.
+- Clinic owners can list and revoke trusted devices. Revocation blocks future
+  lease renewals and device-bound PowerSync tokens. A lease already issued to a
+  disconnected device remains valid until its expiry (at most 12 hours); remote
+  revocation cannot take effect while that device is offline.
+
+The app login/logout lifecycle still needs to call registration/renewal, supply
+ClinicalOfflineAccessGuard when opening the database, clear the lease on
+logout/revocation, and disconnect PowerSync when the server denies a device.
+Hardware-backed key protection where available, key rotation, safe migration,
+secure deletion and production encrypted backups remain required before actual
+patient data is stored locally.
 
 ## Release gates
 
@@ -110,7 +130,9 @@ separate lease while the device is disconnected.
 - [x] Add patient-only transactional uploads, replay receipts and stale-version conflict preservation.
 - [ ] Connect the clinical database and connector to the Flutter app lifecycle.
 - [ ] Extend API upload support to all other writable clinical domains.
-- [ ] Implement signed offline leases, trusted-device registration and revocation.
+- [x] Add trusted-device registration, encrypted device-secret storage, 12-hour HMAC offline leases, one-time proof timestamps and owner revocation API.
+- [x] Add local lease verification and require an authorization callback before opening the encrypted clinical database.
+- [ ] Connect device registration/renewal, logout clearing and revoked-device disconnect to the Flutter app lifecycle.
 - [ ] Add recovery-code UX, key rotation and secure database migration/deletion.
 - [ ] Test interrupted sync, partial upload, duplicate delivery and two-device edits.
 - [ ] Validate encrypted release builds on Android, iOS and Windows.
