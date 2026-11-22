@@ -82,6 +82,17 @@ Android/iOS emulator and device installation tests are tracked separately in dra
 
 Recent runs were recorded as failed within seconds with runner_id=0, an empty runner_name, and no executed steps. That is a runner-allocation/control-plane failure: it is not evidence that .NET, Flutter, PostgreSQL or Odontogram tests ran and failed. Do not report these runs as application test results.
 
+### Captured evidence — 2026-11-22
+
+- PR #54 run 45030621197: Flutter, Backend, Odontogram, PostgreSQL and the final ci-gate all ended in approximately 2–3 seconds; each job had runner_id=0 and steps=[].
+- PR #47 mobile QA run 45032102091 and the associated PR-check run 45032102158 failed before any test step; downstream platform jobs were skipped because their prerequisite job did not run.
+- PR #60 SeaweedFS SSE-KMS/restore run 45032963697 also failed before runner assignment.
+- Downloading the failed job log returned Azure Blob BlobNotFound. The private job-page annotation is not exposed through the current integration, so the repository owner must inspect the annotation in the GitHub UI.
+- GitHub Status API reported All Systems Operational at 2026-11-22 12:05 UTC. This rules out a known broad GitHub Actions incident at that timestamp, but does not rule out an account-, repository- or runner-pool-specific problem.
+- GitHub's current billing documentation lists included Actions compute of $12/month for Free and $18/month for Pro. If included usage is exhausted and there is no valid payment method, additional usage can be blocked. This is a diagnostic possibility, not a confirmed cause for this repository.
+
+Do not keep rerunning all workflows until the owner has checked the private job annotation, included compute usage, payment method, spending/budget controls and organization runner policy. Preserve the run IDs above for GitHub Support if the account settings do not explain the rejection.
+
 Repository owner actions:
 
 1. Open **Repository Settings → Actions → General**.
