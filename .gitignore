@@ -32,3 +32,6 @@ coverage/
 **/*.keystore
 **/fastlane/report.xml
 **/fastlane/Preview.html
+
+# Google Workload Identity Federation temporary credentials
+gha-creds-*.json
