@@ -1,12 +1,14 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace Dental.Api;
 
 public static class MedicalFileEndpoints
 {
     public const int MaxFileBytes = 64 * 1024 * 1024;
+    private static readonly SemaphoreSlim UploadSlots = new(2, 2);
 
     public static bool TryDetectContentType(ReadOnlySpan<byte> bytes, out string contentType)
     {
@@ -55,6 +57,14 @@ public static class MedicalFileEndpoints
         {
             if (!store.IsConfigured)
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+            if (!await UploadSlots.WaitAsync(TimeSpan.FromSeconds(2), context.RequestAborted))
+                return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+            try
+            {
+            var bodySizeFeature = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
+            if (bodySizeFeature is { IsReadOnly: false })
+                bodySizeFeature.MaxRequestBodySize = MaxFileBytes;
 
             var clinic = Security.Clinic(user);
             if (!await db.Patients.AnyAsync(
@@ -174,6 +184,10 @@ public static class MedicalFileEndpoints
             {
                 return Results.Conflict(new { error = "medical_file_metadata_conflict" });
             }
+            catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+            {
+                throw;
+            }
             catch (Exception exception)
             {
                 logger.LogError(exception, "Medical object upload failed for metadata ID {MedicalFileId}", file.Id);
@@ -183,6 +197,11 @@ public static class MedicalFileEndpoints
             return Results.Created(
                 "/api/v1/patients/" + patientId + "/medical-files/" + file.Id,
                 new { file.Id, file.OriginalFileName, file.ContentType, file.ByteLength, file.Sha256Hex, repeated = false });
+            }
+            finally
+            {
+                UploadSlots.Release();
+            }
         }).RequireAuthorization("medical_write");
 
         api.MapGet("/patients/{patientId:guid}/medical-files/{fileId:guid}", async (
