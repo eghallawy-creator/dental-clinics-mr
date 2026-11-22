@@ -1,5 +1,6 @@
 # PowerSync Sync Streams, edition 3.
 # Every stream is scoped by signed JWT parameters issued by Dental.Api.
+# Only the fields needed by the corresponding API role projection are selected.
 # Do not add patient images, platform tables, password hashes or cross-clinic data.
 config:
   edition: 3
@@ -10,8 +11,6 @@ streams:
     query: |
       SELECT
         "Id" AS id,
-        "ClinicId" AS clinic_id,
-        "OperationId" AS operation_id,
         "Name" AS name,
         "Phone" AS phone,
         "Version" AS version,
@@ -25,9 +24,7 @@ streams:
     query: |
       SELECT
         "Id" AS id,
-        "ClinicId" AS clinic_id,
         "PatientId" AS patient_id,
-        "DentistId" AS dentist_id,
         "ToothFdi" AS tooth_fdi,
         "ClinicalNote" AS clinical_note,
         "OccurredAt" AS occurred_at
@@ -40,17 +37,14 @@ streams:
     query: |
       SELECT
         "Id" AS id,
-        "ClinicId" AS clinic_id,
         "PatientId" AS patient_id,
-        "OperationId" AS operation_id,
         "DentistId" AS dentist_id,
         "ChairId" AS chair_id,
         "StartsAt" AS starts_at,
         "EndsAt" AS ends_at,
         "Reason" AS reason,
         "Status" AS status,
-        "Version" AS version,
-        "CancelledAt" AS cancelled_at
+        "Version" AS version
       FROM "Appointments"
       WHERE "ClinicId" = auth.parameter('clinic_id')
         AND auth.parameter('role') IN ('owner', 'dentist', 'reception')
@@ -60,24 +54,22 @@ streams:
     query: |
       SELECT
         "Id" AS id,
-        "ClinicId" AS clinic_id,
-        "Name" AS name,
-        "Active" AS active
+        "Name" AS name
       FROM "DentalChairs"
       WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND "Active" = true
         AND auth.parameter('role') IN ('owner', 'dentist', 'reception')
 
-  clinic_staff_directory:
+  clinic_dentist_resources:
     auto_subscribe: true
     query: |
       SELECT
         "Id" AS id,
-        "ClinicId" AS clinic_id,
-        "Name" AS name,
-        "Role" AS role,
-        "Active" AS active
+        "Name" AS name
       FROM "Staff"
       WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND "Role" = 'dentist'
+        AND "Active" = true
         AND auth.parameter('role') IN ('owner', 'dentist', 'reception')
 
   clinic_billing_patient_options:
@@ -85,7 +77,6 @@ streams:
     query: |
       SELECT
         "Id" AS id,
-        "ClinicId" AS clinic_id,
         "Name" AS name
       FROM "Patients"
       WHERE "ClinicId" = auth.parameter('clinic_id')
@@ -96,9 +87,7 @@ streams:
     query: |
       SELECT
         "Id" AS id,
-        "ClinicId" AS clinic_id,
         "PatientId" AS patient_id,
-        "OperationId" AS operation_id,
         "TotalMru" AS total_mru,
         "Description" AS description
       FROM "Invoices"
@@ -110,9 +99,7 @@ streams:
     query: |
       SELECT
         "Id" AS id,
-        "ClinicId" AS clinic_id,
         "InvoiceId" AS invoice_id,
-        "OperationId" AS operation_id,
         "AmountMru" AS amount_mru,
         "Method" AS method
       FROM "Payments"
@@ -124,10 +111,7 @@ streams:
     query: |
       SELECT
         "Id" AS id,
-        "ClinicId" AS clinic_id,
         "PatientId" AS patient_id,
-        "AuthorId" AS author_id,
-        "OperationId" AS operation_id,
         "Category" AS category,
         "Name" AS name,
         "Details" AS details,
@@ -145,10 +129,7 @@ streams:
     query: |
       SELECT
         "Id" AS id,
-        "ClinicId" AS clinic_id,
         "PatientId" AS patient_id,
-        "AuthorId" AS author_id,
-        "OperationId" AS operation_id,
         "ToothFdi" AS tooth_fdi,
         "Surface" AS surface,
         "Condition" AS condition,
@@ -163,17 +144,13 @@ streams:
     query: |
       SELECT
         "Id" AS id,
-        "ClinicId" AS clinic_id,
         "PatientId" AS patient_id,
-        "AuthorId" AS author_id,
-        "OperationId" AS operation_id,
         "ToothFdi" AS tooth_fdi,
         "ProcedureName" AS procedure_name,
         "FeeMru" AS fee_mru,
         "Status" AS status,
         "Version" AS version,
-        "CreatedAt" AS created_at,
-        "UpdatedAt" AS updated_at
+        "CreatedAt" AS created_at
       FROM "TreatmentPlanItems"
       WHERE "ClinicId" = auth.parameter('clinic_id')
         AND auth.parameter('role') IN ('owner', 'dentist', 'assistant')
@@ -183,10 +160,7 @@ streams:
     query: |
       SELECT
         "Id" AS id,
-        "ClinicId" AS clinic_id,
         "PatientId" AS patient_id,
-        "AuthorId" AS author_id,
-        "OperationId" AS operation_id,
         "LabName" AS lab_name,
         "CaseType" AS case_type,
         "ToothFdi" AS tooth_fdi,
