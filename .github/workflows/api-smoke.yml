@@ -48,6 +48,8 @@ jobs:
           DENTAL_BOOTSTRAP_EMAIL=clinic-a@example.invalid dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-demo
           DENTAL_BOOTSTRAP_EMAIL=clinic-b@example.invalid dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-demo
           dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-platform-admin
+      - name: Install PostgreSQL stream-test dependencies
+        run: python3 -m pip install "psycopg[binary]" PyYAML
       - name: Start API and execute isolation smoke checks
         run: |
           dotnet run --project backend/Dental.Api --configuration Release --no-build > /tmp/dental-api.log 2>&1 &
@@ -61,6 +63,7 @@ jobs:
             exit 1
           fi
           python3 scripts/smoke_api.py
+          python3 scripts/test_powersync_postgres.py
       - name: API log on failure
         if: failure()
         run: cat /tmp/dental-api.log || true
