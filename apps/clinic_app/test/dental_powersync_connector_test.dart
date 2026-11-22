@@ -2,11 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:dental_clinic_mr/api.dart';
 import 'package:dental_clinic_mr/clinical_device_key_vault.dart';
 import 'package:dental_clinic_mr/clinical_offline_database.dart';
 import 'package:dental_clinic_mr/dental_powersync_connector.dart';
-import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class MemoryClinicalSecretStore implements ClinicalDeviceSecretStore {
@@ -118,10 +118,10 @@ void main() {
           api: api,
           powerSyncEndpoint: 'http://127.0.0.1:${server.port}',
           deviceId: 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f2',
-        clinicId: '10000000-0000-4000-8000-000000000001',
-        userId: '20000000-0000-4000-8000-000000000002',
-        loadDeviceSecret: () async =>
-            'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+          clinicId: '10000000-0000-4000-8000-000000000001',
+          userId: '20000000-0000-4000-8000-000000000002',
+          loadDeviceSecret: () async =>
+              'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
           onDeviceRejected: () async { rejected = true; },
         );
         await expectLater(
@@ -412,52 +412,6 @@ void main() {
     }
   });
 
-
-  test('concurrent update response remains queued for a safe retry', () async {
-    final folder = await Directory.systemTemp.createTemp('dental-sync-concurrent-retry-');
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final subscription = server.listen((request) async {
-      await utf8.decoder.bind(request).join();
-      request.response.statusCode = HttpStatus.conflict;
-      request.response.headers.contentType = ContentType.json;
-      request.response.write(jsonEncode({'error': 'sync_concurrent_update'}));
-      await request.response.close();
-    });
-
-    try {
-      final database = ClinicalOfflineDatabase(
-        path: ClinicalOfflineDatabase.testFilePath(folder),
-        keyVault: ClinicalDeviceKeyVault(MemoryClinicalSecretStore()),
-        authorizeOpen: () async {},
-      );
-      await database.open();
-      await insertFakePatient(database);
-
-      final connector = DentalPowerSyncConnector(
-        api: DentalApi('http://127.0.0.1:${server.port}')
-          ..accessToken = 'FAKE_API_ACCESS_TOKEN',
-        powerSyncEndpoint: 'http://127.0.0.1:${server.port}',
-        deviceId: 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f2',
-        clinicId: '10000000-0000-4000-8000-000000000001',
-        userId: '20000000-0000-4000-8000-000000000002',
-        loadDeviceSecret: () async =>
-            'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-      );
-
-      await expectLater(
-        connector.uploadData(database.database),
-        throwsA(isA<DentalApiException>()),
-      );
-      expect(await database.pendingUploadCount(), 1);
-      expect(await database.unresolvedConflicts(), isEmpty);
-      await database.close();
-    } finally {
-      await subscription.cancel();
-      await server.close(force: true);
-      await folder.delete(recursive: true);
-    }
-  });
-
 }
 )));
   expect(body['batchHash'], matches(RegExp(r'^[A-F0-9]{64}
@@ -550,10 +504,10 @@ void main() {
           api: api,
           powerSyncEndpoint: 'http://127.0.0.1:${server.port}',
           deviceId: 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f2',
-        clinicId: '10000000-0000-4000-8000-000000000001',
-        userId: '20000000-0000-4000-8000-000000000002',
-        loadDeviceSecret: () async =>
-            'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+          clinicId: '10000000-0000-4000-8000-000000000001',
+          userId: '20000000-0000-4000-8000-000000000002',
+          loadDeviceSecret: () async =>
+              'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
           onDeviceRejected: () async { rejected = true; },
         );
         await expectLater(
@@ -833,52 +787,6 @@ void main() {
       expect(metadata, isEmpty);
     } finally {
       await database?.close();
-      await subscription.cancel();
-      await server.close(force: true);
-      await folder.delete(recursive: true);
-    }
-  });
-
-
-  test('concurrent update response remains queued for a safe retry', () async {
-    final folder = await Directory.systemTemp.createTemp('dental-sync-concurrent-retry-');
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final subscription = server.listen((request) async {
-      await utf8.decoder.bind(request).join();
-      request.response.statusCode = HttpStatus.conflict;
-      request.response.headers.contentType = ContentType.json;
-      request.response.write(jsonEncode({'error': 'sync_concurrent_update'}));
-      await request.response.close();
-    });
-
-    try {
-      final database = ClinicalOfflineDatabase(
-        path: ClinicalOfflineDatabase.testFilePath(folder),
-        keyVault: ClinicalDeviceKeyVault(MemoryClinicalSecretStore()),
-        authorizeOpen: () async {},
-      );
-      await database.open();
-      await insertFakePatient(database);
-
-      final connector = DentalPowerSyncConnector(
-        api: DentalApi('http://127.0.0.1:${server.port}')
-          ..accessToken = 'FAKE_API_ACCESS_TOKEN',
-        powerSyncEndpoint: 'http://127.0.0.1:${server.port}',
-        deviceId: 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f2',
-        clinicId: '10000000-0000-4000-8000-000000000001',
-        userId: '20000000-0000-4000-8000-000000000002',
-        loadDeviceSecret: () async =>
-            'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-      );
-
-      await expectLater(
-        connector.uploadData(database.database),
-        throwsA(isA<DentalApiException>()),
-      );
-      expect(await database.pendingUploadCount(), 1);
-      expect(await database.unresolvedConflicts(), isEmpty);
-      await database.close();
-    } finally {
       await subscription.cancel();
       await server.close(force: true);
       await folder.delete(recursive: true);
@@ -977,10 +885,10 @@ void main() {
           api: api,
           powerSyncEndpoint: 'http://127.0.0.1:${server.port}',
           deviceId: 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f2',
-        clinicId: '10000000-0000-4000-8000-000000000001',
-        userId: '20000000-0000-4000-8000-000000000002',
-        loadDeviceSecret: () async =>
-            'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+          clinicId: '10000000-0000-4000-8000-000000000001',
+          userId: '20000000-0000-4000-8000-000000000002',
+          loadDeviceSecret: () async =>
+              'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
           onDeviceRejected: () async { rejected = true; },
         );
         await expectLater(
@@ -1266,52 +1174,6 @@ void main() {
     }
   });
 
-
-  test('concurrent update response remains queued for a safe retry', () async {
-    final folder = await Directory.systemTemp.createTemp('dental-sync-concurrent-retry-');
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final subscription = server.listen((request) async {
-      await utf8.decoder.bind(request).join();
-      request.response.statusCode = HttpStatus.conflict;
-      request.response.headers.contentType = ContentType.json;
-      request.response.write(jsonEncode({'error': 'sync_concurrent_update'}));
-      await request.response.close();
-    });
-
-    try {
-      final database = ClinicalOfflineDatabase(
-        path: ClinicalOfflineDatabase.testFilePath(folder),
-        keyVault: ClinicalDeviceKeyVault(MemoryClinicalSecretStore()),
-        authorizeOpen: () async {},
-      );
-      await database.open();
-      await insertFakePatient(database);
-
-      final connector = DentalPowerSyncConnector(
-        api: DentalApi('http://127.0.0.1:${server.port}')
-          ..accessToken = 'FAKE_API_ACCESS_TOKEN',
-        powerSyncEndpoint: 'http://127.0.0.1:${server.port}',
-        deviceId: 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f2',
-        clinicId: '10000000-0000-4000-8000-000000000001',
-        userId: '20000000-0000-4000-8000-000000000002',
-        loadDeviceSecret: () async =>
-            'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-      );
-
-      await expectLater(
-        connector.uploadData(database.database),
-        throwsA(isA<DentalApiException>()),
-      );
-      expect(await database.pendingUploadCount(), 1);
-      expect(await database.unresolvedConflicts(), isEmpty);
-      await database.close();
-    } finally {
-      await subscription.cancel();
-      await server.close(force: true);
-      await folder.delete(recursive: true);
-    }
-  });
-
 }
 )));
 
@@ -1324,7 +1186,7 @@ void main() {
     (body['issuedAt'] as int).toString(),
     body['nonce'] as String,
     body['batchHash'] as String,
-  ].join('\\n');
+  ].join('\n');
   final mac = await Hmac.sha256().calculateMac(
     utf8.encode(message),
     secretKey: SecretKey(List<int>.filled(32, 0)),
@@ -1426,10 +1288,10 @@ void main() {
           api: api,
           powerSyncEndpoint: 'http://127.0.0.1:${server.port}',
           deviceId: 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f2',
-        clinicId: '10000000-0000-4000-8000-000000000001',
-        userId: '20000000-0000-4000-8000-000000000002',
-        loadDeviceSecret: () async =>
-            'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+          clinicId: '10000000-0000-4000-8000-000000000001',
+          userId: '20000000-0000-4000-8000-000000000002',
+          loadDeviceSecret: () async =>
+              'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
           onDeviceRejected: () async { rejected = true; },
         );
         await expectLater(
@@ -1718,8 +1580,9 @@ void main() {
 
   test('concurrent update response remains queued for a safe retry', () async {
     final folder = await Directory.systemTemp.createTemp('dental-sync-concurrent-retry-');
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final subscription = server.listen((request) async {
+    final endpointServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final endpoint = 'http://127.0.0.1:' + endpointServer.port.toString();
+    final subscription = endpointServer.listen((request) async {
       await utf8.decoder.bind(request).join();
       request.response.statusCode = HttpStatus.conflict;
       request.response.headers.contentType = ContentType.json;
@@ -1727,8 +1590,9 @@ void main() {
       await request.response.close();
     });
 
+    ClinicalOfflineDatabase? database;
     try {
-      final database = ClinicalOfflineDatabase(
+      database = ClinicalOfflineDatabase(
         path: ClinicalOfflineDatabase.testFilePath(folder),
         keyVault: ClinicalDeviceKeyVault(MemoryClinicalSecretStore()),
         authorizeOpen: () async {},
@@ -1737,9 +1601,8 @@ void main() {
       await insertFakePatient(database);
 
       final connector = DentalPowerSyncConnector(
-        api: DentalApi('http://127.0.0.1:${server.port}')
-          ..accessToken = 'FAKE_API_ACCESS_TOKEN',
-        powerSyncEndpoint: 'http://127.0.0.1:${server.port}',
+        api: DentalApi(endpoint)..accessToken = 'FAKE_API_ACCESS_TOKEN',
+        powerSyncEndpoint: endpoint,
         deviceId: 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f2',
         clinicId: '10000000-0000-4000-8000-000000000001',
         userId: '20000000-0000-4000-8000-000000000002',
@@ -1753,10 +1616,10 @@ void main() {
       );
       expect(await database.pendingUploadCount(), 1);
       expect(await database.unresolvedConflicts(), isEmpty);
-      await database.close();
     } finally {
+      await database?.close();
       await subscription.cancel();
-      await server.close(force: true);
+      await endpointServer.close(force: true);
       await folder.delete(recursive: true);
     }
   });
