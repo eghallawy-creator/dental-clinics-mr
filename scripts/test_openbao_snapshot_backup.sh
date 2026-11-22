@@ -18,6 +18,7 @@ cat > "$work/bin/bao" <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >> "$BAO_TEST_LOG"
+[[ "\${BAO_TOKEN_PATH:-}" == "/dev/null" ]] || exit 11
 case "$1" in
   status) exit 0 ;;
   version) printf '%s\n' 'OpenBao v2.7.3' ;;
