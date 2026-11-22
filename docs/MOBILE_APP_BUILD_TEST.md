@@ -103,7 +103,9 @@ On macOS with Xcode and a connected, trusted physical iPhone, configure the Runn
 IOS_DEVICE_ID=<PHYSICAL_DEVICE_UDID> ./scripts/test-ios-physical.sh
 ```
 
-Both helpers use synthetic data only. The Android helper runs Maestro plus the secure-storage integration test; the iOS helper runs the secure-storage integration test on the connected physical device. Neither helper signs or uploads a store release.
+Both helpers use synthetic data only. The Android helper runs `adb reverse tcp:5000 tcp:5000` so a debug app using `http://127.0.0.1:5000` can reach the developer API on the host, then runs Maestro plus the secure-storage integration test; it removes the temporary reverse mapping on exit. The iOS helper runs the secure-storage integration test on the connected physical device. Neither helper signs or uploads a store release.
+
+The login screen validates the API origin before sending credentials: public endpoints must use HTTPS; plain HTTP is allowed only for `localhost`, `127.0.0.1` or `::1` during development. Do not use a plain-HTTP LAN IP or enter real credentials into an untrusted endpoint.
 
 
 ## Windows desktop QA (x64)
