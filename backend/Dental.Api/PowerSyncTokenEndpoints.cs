@@ -65,6 +65,8 @@ public static class PowerSyncTokenEndpoints
                 Security.Audit(db, principal, "sync.token.issued", "device", input.DeviceId);
                 await db.SaveChangesAsync(context.RequestAborted);
 
+                context.Response.Headers.CacheControl = "no-store, no-cache, max-age=0";
+                context.Response.Headers.Pragma = "no-cache";
                 return Results.Ok(new
                 {
                     accessToken = token,
