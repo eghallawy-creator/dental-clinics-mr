@@ -55,6 +55,7 @@ public interface IClinicObjectStore
     Task<string> PutAsync(Guid clinicId, Guid fileId, Stream content, long contentLength,
         string contentType, string sha256Hex, CancellationToken cancellationToken);
     Task<ClinicObjectRead?> GetAsync(Guid clinicId, Guid fileId, CancellationToken cancellationToken);
+    Task PromoteAsync(Guid clinicId, Guid fileId, CancellationToken cancellationToken);
     Task DeleteAsync(Guid clinicId, Guid fileId, CancellationToken cancellationToken);
 }
 
@@ -85,7 +86,7 @@ public sealed class SeaweedS3ObjectStore(
         long contentLength, string contentType, string sha256Hex,
         CancellationToken cancellationToken)
     {
-        var key = BuildKey(clinicId, fileId);
+        var key = BuildKey(clinicId, fileId, quarantined: true);
         if (content is null || !content.CanRead) throw new ArgumentException("Readable content stream required.", nameof(content));
         if (contentLength < 0 || contentLength > _options.MaxObjectBytes)
             throw new ArgumentOutOfRangeException(nameof(contentLength));
@@ -115,7 +116,7 @@ public sealed class SeaweedS3ObjectStore(
         try
         {
             var response = await client.GetObjectAsync(_options.Bucket,
-                BuildKey(clinicId, fileId), cancellationToken);
+                BuildKey(clinicId, fileId, quarantined: true), cancellationToken);
             return new ClinicObjectRead(response);
         }
         catch (AmazonS3Exception ex) when (
