@@ -36,10 +36,10 @@ with the root or migration login. Use distinct roles:
    `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_platform_subscription_rls.sql`.
 9. Apply tenant-isolated trusted-device and append-only sync-receipt tables:
    `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_powersync_device_security.sql`.
-10. Bootstrap synthetic clinic owners and the platform operator:
+10. Apply the append-only audit hardening migration as `dental_migrator`:\n   `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_audit_append_only.sql`.\n11. Apply the tenant-scoped prescription table and RLS migration as `dental_migrator`:\n   `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_phase6_medication_requests.sql`.\n12. Bootstrap synthetic clinic owners and the platform operator:
    `dotnet run --project backend/Dental.Api -- --bootstrap-demo`, then
    `dotnet run --project backend/Dental.Api -- --bootstrap-platform-admin`.
-11. Start the API using only `ConnectionStrings__Default` (dental_app).
+13. Start the API using only `ConnectionStrings__Default` (dental_app).
 
 The Development bootstrap command is not a production migration runner. It is
 available only with `ASPNETCORE_ENVIRONMENT=Development` and
