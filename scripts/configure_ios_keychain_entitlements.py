@@ -60,7 +60,7 @@ if patched != 3:
     raise SystemExit(
         f"Expected to configure Debug, Release and Profile Runner targets for {APP_ID}; patched {patched}."
     )
-deployment_pattern = re.compile(r"IPHONEOS_DEPLOYMENT_TARGET = ([0-9]+(?:\\.[0-9]+)*);")
+deployment_pattern = re.compile(r"IPHONEOS_DEPLOYMENT_TARGET = ([0-9]+(?:\.[0-9]+)*);")
 deployment_values = deployment_pattern.findall(updated)
 if not deployment_values:
     raise SystemExit("Generated Xcode project has no IPHONEOS_DEPLOYMENT_TARGET setting.")
@@ -77,7 +77,7 @@ updated = deployment_pattern.sub(
 if not PODFILE.is_file():
     raise SystemExit(f"Generated CocoaPods Podfile not found: {PODFILE}")
 podfile = PODFILE.read_text(encoding="utf-8")
-pod_platform = re.search(r"platform :ios, ['\\\"]([0-9]+(?:\\.[0-9]+)*)['\\\"]", podfile)
+pod_platform = re.search(r"""platform :ios, ['"]([0-9]+(?:\.[0-9]+)*)['"]""", podfile)
 if not pod_platform:
     raise SystemExit("Could not find the iOS platform declaration in Podfile.")
 if version_tuple(pod_platform.group(1)) < (13, 0):
