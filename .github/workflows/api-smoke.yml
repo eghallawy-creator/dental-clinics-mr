@@ -95,11 +95,9 @@ jobs:
           psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
             -f infra/migrations/20261122_audit_append_only.sql | tee artifacts/security/audit-append-only.log
       - name: Verify role bootstrap and security migrations are idempotent
-        env:
-          PGPASSWORD: ${{ env.DENTAL_DB_MIGRATOR_PASSWORD }}
         run: |
-          sh infra/postgres/init/01-roles.sh
-          sh infra/postgres/provision-rls-secret.sh
+          PGPASSWORD="$DENTAL_DB_ADMIN_PASSWORD" sh infra/postgres/init/01-roles.sh
+          PGPASSWORD="$DENTAL_DB_ADMIN_PASSWORD" sh infra/postgres/provision-rls-secret.sh
           for migration in \
             infra/migrations/20261122_platform_subscription_management.sql \
             infra/migrations/20261121_postgres_rls_tenant_isolation.sql \
@@ -107,7 +105,7 @@ jobs:
             infra/migrations/20261122_powersync_device_security.sql \
             infra/migrations/20261122_audit_append_only.sql; do
             echo "Reapplying $migration"
-            psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
+            PGPASSWORD="$DENTAL_DB_MIGRATOR_PASSWORD" psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
               -f "$migration" | tee -a artifacts/security/migration-idempotence.log
           done
       - name: Bootstrap synthetic tenants and platform administrator
