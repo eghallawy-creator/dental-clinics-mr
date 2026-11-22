@@ -45,6 +45,21 @@ The Service config resolves the API's public JWKS URI at /api/v1/sync/jwks.
 The API returns only the RSA modulus and exponent; the private PEM remains in
 an API-only secret mount and is never copied into the PowerSync container.
 
+## HTTPS termination and trusted reverse proxies
+
+Device registration, offline-lease issuance, PowerSync token issuance and
+clinical upload all require an HTTPS request outside Development loopback.
+If TLS terminates at Nginx, a load balancer or another reverse proxy, configure
+the immediate proxy IP addresses in `DENTAL_TRUSTED_PROXY_IPS` as a
+comma-separated list of literal IPs. The proxy must overwrite/forward
+`X-Forwarded-Proto: https`; the API processes forwarded headers only from
+those explicitly trusted IPs and limits the forwarded chain to one hop.
+Do not set unrestricted forwarded-header mode or clear the trusted-proxy
+lists: accepting spoofed `X-Forwarded-Proto` from arbitrary clients would
+allow an attacker to make an HTTP request appear secure to these endpoints.
+Keep the API listener private so only the configured proxy can reach it.
+For direct TLS termination at Kestrel, leave `DENTAL_TRUSTED_PROXY_IPS` empty.
+
 ## Read replication boundaries
 
 infra/powersync-clinical/sync-config.yaml.example contains role-filtered
