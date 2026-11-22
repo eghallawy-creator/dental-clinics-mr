@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Dental.Api;
 
@@ -91,9 +92,11 @@ public static class PowerSyncEndpoints
             if (input.DeviceId == Guid.Empty || !SyncDeviceRules.ValidDeviceName(input.DeviceName))
                 return Results.BadRequest(new { error = "invalid_sync_device" });
 
-            // Device UUIDs are globally unique. The unfiltered lookup prevents a
-            // cross-clinic duplicate from surfacing as a database exception.
-            var existing = await db.SyncDevices.IgnoreQueryFilters()
+            // Keep every lookup tenant-filtered. The global primary key prevents
+            // a device UUID from being claimed by another clinic; its unique
+            // violation is converted to a generic conflict below without reading
+            // the other clinic's device row.
+            var existing = await db.SyncDevices
                 .SingleOrDefaultAsync(x => x.Id == input.DeviceId);
             if (existing is not null)
             {
@@ -119,7 +122,16 @@ public static class PowerSyncEndpoints
             };
             db.SyncDevices.Add(device);
             Security.Audit(db, user, "sync_device.registered", "sync_device", device.Id);
-            await db.SaveChangesAsync();
+            try
+            {
+                await db.SaveChangesAsync();
+            }
+            catch (DbUpdateException exception) when (
+                exception.InnerException is PostgresException postgres &&
+                postgres.SqlState == PostgresErrorCodes.UniqueViolation)
+            {
+                return Results.Conflict(new { error = "sync_device_unavailable" });
+            }
             return Results.Created("/api/v1/sync/devices/" + device.Id,
                 new { deviceId = device.Id, registered = true, repeated = false });
         }).RequireAuthorization("sync");
