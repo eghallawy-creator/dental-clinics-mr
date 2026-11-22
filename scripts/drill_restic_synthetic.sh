@@ -52,21 +52,22 @@ source_sha256="$(sha256sum "$work/source/fixture.txt" | awk '{print $1}')"
 restored_sha256="$(sha256sum "${recovered[0]}" | awk '{print $1}')"
 snapshot_json="$(restic_local snapshots --json)"
 snapshot_id="$(python3 -c 'import json,sys; items=json.load(sys.stdin); assert len(items) == 1; print(items[0]["id"])' <<< "$snapshot_json")"
+restic_version="$(restic version | awk '{print $2}')"
 
 if [[ -n "${DENTAL_RESTIC_DRILL_REPORT:-}" ]]; then
-  python3 - "${DENTAL_RESTIC_DRILL_REPORT}" "$snapshot_id" "$source_sha256" "$restored_sha256" <<'PY'
+  python3 - "${DENTAL_RESTIC_DRILL_REPORT}" "$snapshot_id" "$source_sha256" "$restored_sha256" "$restic_version" <<'PY'
 import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-report_path, snapshot_id, source_sha256, restored_sha256 = sys.argv[1:]
+report_path, snapshot_id, source_sha256, restored_sha256, restic_version = sys.argv[1:]
 report = {
     "schema_version": 1,
     "status": "passed",
     "drill": "restic-encrypted-synthetic-file-restore",
     "generated_at_utc": datetime.now(timezone.utc).isoformat(),
-    "restic_version": "0.20.0",
+    "restic_version": restic_version,
     "snapshot_id": snapshot_id,
     "source_sha256": source_sha256,
     "restored_sha256": restored_sha256,
