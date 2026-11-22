@@ -308,6 +308,54 @@ expect(200, call("GET", "/api/v1/appointments", a)[0], "list appointments")
 scheduled = call("GET", "/api/v1/appointments", a)[1][0]
 assert scheduled["status"] == "scheduled"
 
+# Persistent waitlist workflow: synthetic patient, matching, notification and booking.
+waitlist_input = {
+    "operationId": str(uuid.uuid4()),
+    "patientId": patient_a,
+    "dentistId": None,
+    "preferredDays": ["TUESDAY"],
+    "preferredTime": "morning",
+    "procedureName": "SYNTHETIC CHECKUP",
+    "notes": "SYNTHETIC ONLY",
+}
+code, waitlist_entry = call("POST", "/api/v1/waitlist", a, waitlist_input)
+expect(201, code, "create waitlist entry")
+waitlist_id = waitlist_entry["id"]
+expect(200, call("POST", "/api/v1/waitlist", a, waitlist_input)[0],
+       "waitlist create retry is idempotent")
+expect(409, call("POST", "/api/v1/waitlist", a,
+    dict(waitlist_input, procedureName="CHANGED PAYLOAD"))[0],
+    "waitlist operation UUID cannot change payload")
+expect(404, call("POST", "/api/v1/waitlist", b, {
+    **waitlist_input, "operationId": str(uuid.uuid4())
+})[0], "other clinic cannot add its waitlist row for clinic A patient")
+code, waitlist_rows = call("GET", "/api/v1/waitlist", a)
+expect(200, code, "clinic A reads its waitlist")
+assert any(row["id"] == waitlist_id for row in waitlist_rows)
+waitlist_b_rows = call("GET", "/api/v1/waitlist", b)[1]
+assert all(row["id"] != waitlist_id for row in waitlist_b_rows)
+matches_url = "/api/v1/waitlist/matches?startsAt=2026-12-01T09:00:00Z"
+code, matches = call("GET", matches_url, a)
+expect(200, code, "waitlist matching returns candidates for a vacant slot")
+assert any(row["id"] == waitlist_id for row in matches)
+wrong_slot = call("GET",
+    "/api/v1/waitlist/matches?startsAt=2026-12-02T14:00:00Z", a)[1]
+assert all(row["id"] != waitlist_id for row in wrong_slot)
+code, notified = call("POST", "/api/v1/waitlist/" + waitlist_id + "/notify", a)
+expect(200, code, "reception marks waitlist entry notified")
+assert notified["status"] == "notified"
+expect(200, call("POST", "/api/v1/waitlist/" + waitlist_id + "/notify", a)[0],
+       "waitlist notification status is idempotent")
+book_input = {"appointmentId": scheduled["id"], "version": notified["version"]}
+code, booked_waitlist = call("POST",
+    "/api/v1/waitlist/" + waitlist_id + "/book", a, book_input)
+expect(200, code, "link waitlist entry to matching scheduled appointment")
+assert booked_waitlist["status"] == "booked"
+expect(200, call("POST", "/api/v1/waitlist/" + waitlist_id + "/book", a, book_input)[0],
+       "waitlist booking link retry is idempotent")
+expect(409, call("POST", "/api/v1/waitlist/" + waitlist_id + "/cancel", a)[0],
+       "booked waitlist entry cannot be cancelled independently")
+
 expect(409, call("POST", "/api/v1/appointments", a, {
     **appt, "operationId": str(uuid.uuid4()),
     "startsAt": "2026-12-01T09:15:00Z",
@@ -352,6 +400,10 @@ expect(200, call("POST", "/api/v1/appointments/" + scheduled["id"] + "/cancel", 
        "owner cancels synthetic appointment")
 expect(200, call("POST", "/api/v1/appointments/" + scheduled["id"] + "/cancel", a)[0],
        "appointment cancellation is idempotent")
+reopened = [row for row in call("GET", "/api/v1/waitlist", a)[1]
+            if row["id"] == waitlist_id]
+assert len(reopened) == 1 and reopened[0]["status"] == "active", (
+    "cancelling a booked appointment must reopen its waitlist entry")
 expect(201, call("POST", "/api/v1/appointments", a, {
     **appt, "operationId": str(uuid.uuid4())
 })[0], "cancelled slot can be rebooked")
