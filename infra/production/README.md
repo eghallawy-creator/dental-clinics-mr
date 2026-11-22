@@ -11,3 +11,21 @@
 - Read `docs/PRODUCTION_LAUNCH_GATES.md` for the verified baseline, legal requirements, backup/restore targets, security checks and sign-off checklist.
 
 Caddy HTTPS prerequisites: approved public domain, correct DNS A/AAAA records and inbound TCP 80/443. Validate the configuration and certificate renewal in staging before production.
+
+## Implemented phase-8 staging aids (no production deployment)
+
+- `compose.synthetic.yaml`: explicitly Development-mode, fake-data Docker sandbox (API bound to 127.0.0.1:18080; database has no host-published port). Requires local throwaway values `DENTAL_SANDBOX_DB_PASSWORD` and `DENTAL_SANDBOX_JWT_SECRET` (32+ bytes); never use on a public host or with real records.
+- `OPERATIONS_RUNBOOK.md`: Linux/Docker, network isolation, secret/KMS controls, backup/restore, observability, performance, failure and upgrade rehearsals.
+- `PILOT_UAT.md`: 24 synthetic clinical, financial, mobile, security, localization and disaster-recovery acceptance cases.
+- `alerts.example.yml`: undeployed Prometheus alert reference. Required exporter metrics, alert routing and Promtool validation are still pending.
+- `release-evidence.example.json`: deliberately incomplete evidence record. `scripts/verify_release_evidence.py` validates proof file boundaries, reviewer/timestamps and SHA-256 hashes while always refusing authorization of patient data. `scripts/test_verify_release_evidence.py` has synthetic unit tests. The CI workflow exercises both the validator and the deliberate block.
+
+On a designated **local, non-public, fake-data-only** machine, first export random throwaway sandbox credentials outside Git and run:
+
+```sh
+docker compose -f infra/production/compose.synthetic.yaml --profile sandbox config
+docker compose -f infra/production/compose.synthetic.yaml --profile sandbox up --build
+curl --fail http://127.0.0.1:18080/health
+```
+
+The sandbox has no HTTPS and no trusted-proxy gate and therefore is **not** a deployment candidate. No GitHub Action, Compose stack, Prometheus alert, KMS, external backup or production domain is claimed as running. Document and secure external resources separately before proceeding.

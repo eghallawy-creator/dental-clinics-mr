@@ -1,0 +1,46 @@
+# SYNTHETIC LOCAL SANDBOX ONLY — NOT production. No real medical data.
+# Use: docker compose -f infra/production/compose.synthetic.yaml --profile sandbox up --build
+# All API ingress is bound to loopback; PostgreSQL has no published host port.
+name: dental-mr-synthetic
+services:
+  postgres:
+    profiles: [sandbox]
+    image: postgres:17
+    restart: 'no'
+    environment:
+      POSTGRES_DB: dental_sandbox
+      POSTGRES_USER: dental_sandbox
+      POSTGRES_PASSWORD: ${DENTAL_SANDBOX_DB_PASSWORD:?Set a throwaway local DB password}
+    volumes:
+      - pgdata_synthetic:/var/lib/postgresql/data
+    networks: [private]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U dental_sandbox -d dental_sandbox']
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  api:
+    profiles: [sandbox]
+    build:
+      context: ../../backend/Dental.Api
+      dockerfile: Dockerfile
+    restart: 'no'
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://0.0.0.0:8080
+      DENTAL_DEMO_SCHEMA: 'true'
+      ConnectionStrings__Default: Host=postgres;Port=5432;Database=dental_sandbox;Username=dental_sandbox;Password=${DENTAL_SANDBOX_DB_PASSWORD:?Set a throwaway local DB password}
+      DENTAL_JWT_SECRET: ${DENTAL_SANDBOX_JWT_SECRET:?Set a random synthetic local 32+-byte key}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:18080:8080'
+    networks: [private]
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+networks:
+  private: {}
+volumes:
+  pgdata_synthetic: {}
