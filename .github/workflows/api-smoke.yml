@@ -109,6 +109,12 @@ jobs:
           done
           docker logs dental-seaweedfs
           exit 1
+      - name: Verify SeaweedFS SSE-S3 bucket before API tests
+        run: |
+          python3 -m pip install --user boto3
+          export S3_ENDPOINT=http://127.0.0.1:8333
+          export S3_BUCKET=dental-synthetic-lab
+          python3 infra/seaweedfs-lab/smoke_s3.py
       - name: Bootstrap synthetic tenants and platform administrator
         run: |
           DENTAL_BOOTSTRAP_EMAIL=clinic-a@example.invalid dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-demo
