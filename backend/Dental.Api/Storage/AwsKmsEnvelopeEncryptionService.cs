@@ -111,6 +111,8 @@ public sealed class AwsKmsEnvelopeEncryptionService(
                 FileAccess.Write, FileShare.None, 128 * 1024,
                 FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
+                if (!OperatingSystem.IsWindows())
+                    File.SetUnixFileMode(ciphertextPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
                 await output.WriteAsync(Magic, cancellationToken);
                 await output.WriteAsync(nonce, cancellationToken);
                 await output.WriteAsync(tag, cancellationToken);
@@ -199,6 +201,8 @@ public sealed class AwsKmsEnvelopeEncryptionService(
                     Convert.FromHexString(actual), Convert.FromHexString(plaintextSha256)))
                     throw new CryptographicException("Decrypted clinical file SHA-256 mismatch.");
                 await File.WriteAllBytesAsync(plaintextPath, plaintext, cancellationToken);
+                if (!OperatingSystem.IsWindows())
+                    File.SetUnixFileMode(plaintextPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             }
             finally
             {
