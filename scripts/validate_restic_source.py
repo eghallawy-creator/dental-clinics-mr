@@ -10,6 +10,7 @@ import stat
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Optional
 
 
 MANIFEST_NAME = ".dental-export-manifest.json"
@@ -68,7 +69,7 @@ def validate_root(source: str) -> Path:
     return root
 
 
-def validate_medical_export(root: Path, expected_bucket: str | None) -> None:
+def validate_medical_export(root: Path, expected_bucket: Optional[str]) -> None:
     manifest_path = root / MANIFEST_NAME
     complete_path = root / COMPLETE_NAME
     objects_dir = root / "medical-files"
