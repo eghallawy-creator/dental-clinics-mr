@@ -52,6 +52,7 @@ def check() -> None:
         assert claim in token_service, "Missing API JWT claim: " + claim
     assert "ExportParameters(includePrivateParameters: false)" in token_service
     assert "TokenLifetimeSeconds = 300" in token_service
+    assert "!SyncDeviceRules.CanSyncRole(role)" in token_service
     assert endpoints.count("FindActiveSyncStaff(db, clinicId, staffId)") == 2
     assert "staff.Active" in endpoints
     assert "clinic.Status == ClinicStatuses.Active" in endpoints
