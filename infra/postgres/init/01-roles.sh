@@ -14,7 +14,7 @@ psql -X -v ON_ERROR_STOP=1 \
   -v app_password="$DENTAL_DB_APP_PASSWORD" \
   -v database_name="$POSTGRES_DB" \
   --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
-DO $
+DO $$
 BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM pg_roles
@@ -23,7 +23,7 @@ BEGIN
         RAISE EXCEPTION 'Run 01-roles.sh as a PostgreSQL bootstrap superuser';
     END IF;
 END
-$;
+$$;
 
 SELECT format(
     'CREATE ROLE dental_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT PASSWORD %L',
