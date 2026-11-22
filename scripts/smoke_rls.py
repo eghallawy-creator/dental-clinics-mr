@@ -56,12 +56,18 @@ SELECT current_user || '|' ||
        pg_has_role(current_user, 'dental_auth_definer', 'MEMBER')::text || '|' ||
        pg_has_role(current_user, 'pg_read_all_data', 'MEMBER')::text || '|' ||
        pg_has_role(current_user, 'pg_write_all_data', 'MEMBER')::text || '|' ||
+       pg_has_role(current_user, 'pg_read_all_settings', 'MEMBER')::text || '|' ||
+       pg_has_role(current_user, 'pg_read_all_stats', 'MEMBER')::text || '|' ||
+       pg_has_role(current_user, 'pg_stat_scan_tables', 'MEMBER')::text || '|' ||
        pg_has_role(current_user, 'pg_execute_server_program', 'MEMBER')::text || '|' ||
        pg_has_role(current_user, 'pg_read_server_files', 'MEMBER')::text || '|' ||
        pg_has_role(current_user, 'pg_write_server_files', 'MEMBER')::text || '|' ||
        pg_has_role(current_user, 'pg_signal_backend', 'MEMBER')::text || '|' ||
        pg_has_role(current_user, 'pg_monitor', 'MEMBER')::text || '|' ||
+       pg_has_role(current_user, 'pg_checkpoint', 'MEMBER')::text || '|' ||
        pg_has_role(current_user, 'pg_maintain', 'MEMBER')::text || '|' ||
+       pg_has_role(current_user, 'pg_use_reserved_connections', 'MEMBER')::text || '|' ||
+       pg_has_role(current_user, 'pg_create_subscription', 'MEMBER')::text || '|' ||
        pg_has_role(current_user,
            (SELECT datdba FROM pg_database WHERE datname = current_database()),
            'MEMBER')::text
