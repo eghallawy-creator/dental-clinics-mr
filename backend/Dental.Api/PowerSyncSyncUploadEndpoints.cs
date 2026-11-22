@@ -71,9 +71,13 @@ public static class PowerSyncSyncUploadEndpoints
     {
         routes.MapPost("/api/v1/sync/upload", async (
             SyncUploadRequest input,
+            HttpContext context,
             ClaimsPrincipal user,
             DentalDb db) =>
         {
+            if (!DeviceEndpoints.IsSecureTransport(context))
+                return Results.BadRequest(new { error = "sync_upload_requires_https" });
+
             if (!Guid.TryParse(input.ClientId, out var clientId) ||
                 clientId == Guid.Empty ||
                 input.DeviceId == Guid.Empty ||
