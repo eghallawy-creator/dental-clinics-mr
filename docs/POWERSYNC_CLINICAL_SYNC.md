@@ -77,7 +77,7 @@ timestamp, nonce and the canonical hash of the complete operation batch. The
 API rejects stale proofs, payload tampering and unknown device keys before
 opening the mutation transaction. The first authenticated upload endpoint is
 limited to patient create/update and append-only visit creation. PostgreSQL
-stores tenant/device-scoped receipts keyed by a stable operation UUID.
+stores clinic-scoped receipts keyed by a stable operation UUID; device and client cursor IDs remain audit metadata.
 The UUID is created once and persisted in an encrypted local-only metadata table
 against the PowerSync queue cursor; client ID and sequence ID remain diagnostic
 fields, not the sole idempotency key. Retrying a committed upload cannot apply it
