@@ -104,6 +104,45 @@ void main() {
     expect(calls.last, startsWith('DELETE /api/v1/sync/devices/'));
   });
 
+  test('retries enrollment after a token request fails', () async {
+    final store = MemorySecureStore();
+    final ids = DentalSyncDeviceIdStore(store);
+    var denyToken = true;
+    var registrations = 0;
+    var tokenCalls = 0;
+
+    Future<dynamic> apiCall(String method, String path, [Map<String, dynamic>? input]) async {
+      if (method == 'POST' && path == '/api/v1/sync/devices') {
+        registrations++;
+        return {'registered': true};
+      }
+      if (method == 'POST' && path == '/api/v1/sync/token') {
+        tokenCalls++;
+        if (denyToken) throw StateError('Device revoked');
+        return {
+          'token': fakeJwt(DateTime.now().add(const Duration(minutes: 5))),
+          'endpoint': 'https://sync.example.invalid',
+          'expiresInSeconds': 300,
+        };
+      }
+      throw StateError('Unexpected API call: $method $path');
+    }
+
+    final auth = DentalPowerSyncAuthenticator(
+      staffId: staffA,
+      deviceName: 'FAKE test phone',
+      deviceIds: ids,
+      apiCall: apiCall,
+    );
+
+    await expectLater(auth.prepare(), throwsStateError);
+    denyToken = false;
+    await auth.prepare();
+
+    expect(registrations, 2);
+    expect(tokenCalls, 2);
+  });
+
   test('rejects expired token and non-HTTPS non-loopback endpoint', () async {
     final store = MemorySecureStore();
     final ids = DentalSyncDeviceIdStore(store);
