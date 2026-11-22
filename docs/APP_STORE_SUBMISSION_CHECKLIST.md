@@ -20,7 +20,8 @@ This document is a preparation checklist, not evidence that the application has 
 - [ ] Create the app record using the confirmed package ID; configure app name, default language and distribution countries.
 - [ ] For the first Fastlane integration, complete the initial app setup and first AAB upload manually in Play Console; Fastlane supply expects an app that has already received an initial build.
 - [ ] Enable Play App Signing and securely back up the upload keystore and recovery material.
-- [ ] Create a least-privilege service account for Fastlane upload; store its JSON as PLAY_STORE_JSON_KEY in a protected environment.
+- [ ] Create a dedicated Play upload service account and configure GitHub Workload Identity Federation restricted to this repository and the approved release ref. Prefer WIF so no long-lived JSON key is stored in GitHub.
+- [ ] If WIF cannot be used, store the service-account JSON only as the optional protected PLAY_STORE_JSON_KEY fallback; limit permissions and rotate/revoke it.
 - [ ] Store ANDROID_KEYSTORE_BASE64, ANDROID_STORE_PASSWORD, ANDROID_KEY_PASSWORD and ANDROID_KEY_ALIAS as protected secrets. Never commit the JKS or key.properties.
 - [ ] Verify targetSdk 36 or higher and 64-bit release output before submission. Google Play's API 36 requirement for new apps and updates began 31 August 2026.
 - [ ] Validate the signed AAB and signing certificate fingerprint against the documented upload key.
