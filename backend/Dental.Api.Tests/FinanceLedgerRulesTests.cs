@@ -52,6 +52,47 @@ public sealed class FinanceLedgerRulesTests
     }
 
     [Fact]
+    public void PersistedJournalMustBeBalancedAndOneSidedPerLine()
+    {
+        var lines = new[]
+        {
+            new JournalLine { LineNumber = 1, DebitMru = 80m, CreditMru = 0m },
+            new JournalLine { LineNumber = 2, DebitMru = 0m, CreditMru = 80m }
+        };
+        Assert.True(FinanceLedgerRules.Balanced(lines));
+        lines[1].CreditMru = 79m;
+        Assert.False(FinanceLedgerRules.Balanced(lines));
+    }
+
+    [Fact]
+    public void IdempotentJournalReplayMustMatchExactPayload()
+    {
+        var period = Guid.NewGuid();
+        var accountDebit = Guid.NewGuid();
+        var accountCredit = Guid.NewGuid();
+        var input = new CreateJournalEntry(Guid.NewGuid(), period,
+            new DateOnly(2026,11,22), "Manual entry", "manual", null,
+            new[]
+            {
+                new JournalLineInput(accountDebit, 25m, 0m, "Cash"),
+                new JournalLineInput(accountCredit, 0m, 25m, "Revenue")
+            });
+        var stored = new JournalEntry
+        {
+            FiscalPeriodId = period, AccountingDate = input.AccountingDate,
+            Description = input.Description, SourceType = "manual"
+        };
+        var lines = new[]
+        {
+            new JournalLine { LineNumber = 1, AccountId = accountDebit, DebitMru = 25m, Description = "Cash" },
+            new JournalLine { LineNumber = 2, AccountId = accountCredit, CreditMru = 25m, Description = "Revenue" }
+        };
+        Assert.True(FinanceLedgerRules.Matches(stored, input, lines));
+        Assert.False(FinanceLedgerRules.Matches(stored,
+            input with { Description = "Different entry" }, lines));
+    }
+
+    [Fact]
     public void AccountRequiresPcmClassAndNormalBalance()
     {
         Assert.True(FinanceLedgerRules.ValidAccount(
