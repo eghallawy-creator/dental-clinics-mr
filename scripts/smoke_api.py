@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Black-box API smoke test with synthetic data only (no external packages)."""
+import base64
 import json
 import os
 import uuid
@@ -91,6 +92,7 @@ assert len(call("GET", "/api/v1/patients", b)[1]) == 1
 synthetic_png = (
     "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAOElEQVR4nGN49OoLVRDDCDFIrn8BHH3aHwlHuMRHokHEaEYWH4kGDb5YG3wGUYKGsUEAHA0bzE4TNDUAAAAASUVORK5CYII="
 )
+synthetic_png_bytes = base64.b64decode(synthetic_png)
 images_a = "/api/v1/demo/patients/" + patient_a + "/images"
 image_input = {
     "operationId": str(uuid.uuid4()), "mimeType": "image/png",
@@ -161,15 +163,15 @@ medical_headers = {
     "X-Operation-Id": medical_operation,
     "X-File-Name": "folder\\synthetic-xray.png",
 }
-code, upload_body, _ = call_bytes("POST", medical_path_a, a, synthetic_png, "image/png", medical_headers)
+code, upload_body, _ = call_bytes("POST", medical_path_a, a, synthetic_png_bytes, "image/png", medical_headers)
 expect(201, code, "clinic A uploads a synthetic PNG to private SeaweedFS storage")
 medical_record = json.loads(upload_body)
 medical_file_id = medical_record["id"]
 assert medical_record["sha256Hex"] and len(medical_record["sha256Hex"]) == 64
-code, retry_body, _ = call_bytes("POST", medical_path_a, a, synthetic_png, "image/png", medical_headers)
+code, retry_body, _ = call_bytes("POST", medical_path_a, a, synthetic_png_bytes, "image/png", medical_headers)
 expect(200, code, "medical file upload is idempotent")
 assert json.loads(retry_body)["id"] == medical_file_id
-code, _, _ = call_bytes("POST", medical_path_a, a, synthetic_png, "image/png", {
+code, _, _ = call_bytes("POST", medical_path_a, a, synthetic_png_bytes, "image/png", {
     "X-Operation-Id": medical_operation, "X-File-Name": "changed-name.png"
 })
 expect(409, code, "medical file retry cannot change the original filename")
@@ -189,7 +191,7 @@ assert "objectKey" not in medical_list[0] and "storageKey" not in medical_list[0
 code, medical_bytes, medical_response_headers = call_bytes(
     "GET", medical_path_a + "/" + medical_file_id, a)
 expect(200, code, "clinic A downloads its medical file through the API")
-assert medical_bytes == synthetic_png
+assert medical_bytes == synthetic_png_bytes
 assert medical_response_headers.get("X-Content-Type-Options") == "nosniff"
 expect(401, call_bytes("GET", medical_path_a + "/" + medical_file_id)[0],
        "anonymous medical file download denied")
@@ -197,11 +199,11 @@ expect(404, call("GET", medical_path_a, b)[0],
        "clinic B cannot list clinic A medical files")
 expect(404, call_bytes("GET", medical_path_a + "/" + medical_file_id, b)[0],
        "clinic B cannot download clinic A medical files")
-expect(404, call_bytes("POST", medical_path_a, b, synthetic_png, "image/png", {
+expect(404, call_bytes("POST", medical_path_a, b, synthetic_png_bytes, "image/png", {
     "X-Operation-Id": str(uuid.uuid4()), "X-File-Name": "foreign.png"
 })[0], "clinic B cannot upload to clinic A patient")
 medical_path_b = "/api/v1/patients/" + patient_b + "/medical-files"
-code, own_b_body, _ = call_bytes("POST", medical_path_b, b, synthetic_png, "image/png", {
+code, own_b_body, _ = call_bytes("POST", medical_path_b, b, synthetic_png_bytes, "image/png", {
     "X-Operation-Id": str(uuid.uuid4()), "X-File-Name": "clinic-b-synthetic.png"
 })
 expect(201, code, "clinic B can upload only to its own patient")
