@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Extensions.Options;
 
@@ -32,8 +33,18 @@ public sealed class ClamAvMedicalFileScanner(
         if (content.IsEmpty)
             throw new InvalidDataException("Cannot scan an empty medical file.");
 
-        // The API's bounded byte-array endpoint delegates to the streaming path.
-        // Zero this private copy after the scanner has consumed it.
+        // Direct uploads already own a bounded sensitive byte[] buffer. Scan that
+        // array through a read-only MemoryStream instead of allocating a second
+        // full-size copy; the API zeroes its original buffer after persistence.
+        if (MemoryMarshal.TryGetArray(content, out ArraySegment<byte> segment) &&
+            segment.Array is { } backingArray)
+        {
+            await using var input = new MemoryStream(
+                backingArray, segment.Offset, segment.Count, writable: false);
+            return await IsCleanAsync(input, cancellationToken);
+        }
+
+        // Fallback for non-array-backed ReadOnlyMemory implementations.
         var copy = content.ToArray();
         try
         {
