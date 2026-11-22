@@ -25,6 +25,19 @@ public static class FinanceLedgerEndpoints
             return Results.Ok(accounts);
         }).RequireAuthorization("finance");
 
+        routes.MapGet("/finance/accounts/{id:guid}", async (
+            Guid id, ClaimsPrincipal user, DentalDb db) =>
+        {
+            var tenant = Security.Clinic(user).ToString("D");
+            var account = await db.LedgerAccounts.AsNoTracking()
+                .Where(x => x.TenantId == tenant && x.Id == id)
+                .Select(x => new { x.Id, x.Code, x.Name, x.Description, x.AccountClass,
+                    x.NormalBalance, x.PcmVersion, x.ParentAccountId, x.IsPostable,
+                    x.Active, x.CreatedAt, x.UpdatedAt })
+                .SingleOrDefaultAsync();
+            return account is null ? Results.NotFound() : Results.Ok(account);
+        }).RequireAuthorization("finance");
+
         routes.MapPost("/finance/accounts", async (
             CreateLedgerAccount input, ClaimsPrincipal user, DentalDb db) =>
         {
@@ -93,6 +106,18 @@ public static class FinanceLedgerEndpoints
                 .OrderByDescending(x => x.StartsOn)
                 .Select(x => new { x.Id, x.Code, x.StartsOn, x.EndsOn, x.Status, x.ClosedAt, x.Version })
                 .Take(100).ToListAsync());
+        }).RequireAuthorization("finance");
+
+        routes.MapGet("/finance/periods/{id:guid}", async (
+            Guid id, ClaimsPrincipal user, DentalDb db) =>
+        {
+            var tenant = Security.Clinic(user).ToString("D");
+            var period = await db.FiscalPeriods.AsNoTracking()
+                .Where(x => x.TenantId == tenant && x.Id == id)
+                .Select(x => new { x.Id, x.Code, x.StartsOn, x.EndsOn, x.Status,
+                    x.ClosedAt, x.ClosedBy, x.Version, x.CreatedAt, x.UpdatedAt })
+                .SingleOrDefaultAsync();
+            return period is null ? Results.NotFound() : Results.Ok(period);
         }).RequireAuthorization("finance");
 
         routes.MapPost("/finance/periods", async (
