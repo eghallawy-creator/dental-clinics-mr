@@ -421,7 +421,7 @@ class _DentalAppState extends State<DentalApp> {
       padding: const EdgeInsets.all(20),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 440),
-        child: Card(child: Padding(padding: const EdgeInsets.all(28), child: Column(
+        child: Card(child: Padding(padding: const EdgeInsets.all(28), child: Semantics(container: true, explicitChildNodes: true, child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const CircleAvatar(radius: 34, child: Icon(Icons.medical_services_outlined, size: 34)),
@@ -461,7 +461,7 @@ class _DentalAppState extends State<DentalApp> {
               label: const Text('تجربة التخزين دون إنترنت — بيانات FAKE'),
             )),
           ],
-        ))),
+        )))),
       ),
     )),
   );
