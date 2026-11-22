@@ -31,13 +31,13 @@ class ProductionReferenceSafetyTests(unittest.TestCase):
         cls.release = RELEASE_RUNBOOK.read_text(encoding="utf-8")
 
     def test_caddy_proxies_only_to_private_api_service(self):
-        proxy_lines = re.findall(r"(?m)^[ \\t]*reverse_proxy[ \\t]+([^ \\t\\r\\n]+)[ \\t]*$", self.caddy)
+        proxy_lines = re.findall(r"(?m)^[ \t]*reverse_proxy[ \t]+([^ \t\r\n]+)[ \t]*$", self.caddy)
         self.assertEqual(proxy_lines, ["api:8080"])
         self.assertNotRegex(self.caddy, r"(?m)^[ \\t]*(?:bind|listen)[ \\t]+0\\.0\\.0\\.0")
         self.assertNotIn("tls_insecure_skip_verify", self.caddy)
 
     def test_caddy_reference_does_not_enable_access_logs(self):
-        self.assertNotRegex(self.caddy, r"(?m)^[ \\t]*log(?:[ \\t]|\\{)")
+        self.assertNotRegex(self.caddy, r"(?m)^[ \t]*log(?:[ \t]|\{)")
         self.assertIn("Do not enable access logging", self.caddy)
 
     def test_caddy_security_headers_are_present(self):
