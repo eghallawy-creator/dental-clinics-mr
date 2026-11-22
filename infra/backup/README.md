@@ -108,3 +108,22 @@ implemented. Do not back up an active PostgreSQL data directory with Restic.
 No backup or restore endpoint is exposed through the public clinic API. Production
 restore remains an infrastructure-operator action, performed against an isolated target
 until the restore is verified and explicitly approved.
+
+## Production S3 configuration template
+
+A non-secret S3-compatible pgBackRest template is provided at
+`infra/backup/pgbackrest.s3.conf.example`. It is intentionally not wired into
+the local Compose overlay: production must supply a pre-created bucket, endpoint,
+region, dedicated least-privilege credentials, encryption passphrase, and
+versioning/immutability policy through the deployment secret manager.
+
+Set these environment variables in the pgBackRest service process:
+`PGBACKREST_REPO1_CIPHER_PASS`, `PGBACKREST_REPO1_S3_KEY`, and
+`PGBACKREST_REPO1_S3_KEY_SECRET`. Do not put their values in GitHub, Compose
+files, command-line arguments, or logs. Verify the exact endpoint, region,
+bucket permissions, TLS certificate chain, Object Lock behavior, and a full
+remote restore before designating the bucket as the production repository.
+
+This template is not a configured production backup destination. The production
+S3 endpoint, bucket, credentials, retention/legal policy, and restore host must
+be supplied and tested by the deployment owner.
