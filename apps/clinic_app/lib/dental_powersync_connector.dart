@@ -300,7 +300,8 @@ class DentalPowerSyncConnector extends ps.PowerSyncBackendConnector {
         final body = exception.body is Map
             ? Map<String, dynamic>.from(exception.body as Map)
             : <String, dynamic>{};
-        if (exception.statusCode == 403 && body['error'] == 'device_not_active') {
+        if (exception.statusCode == 403 &&
+            {'device_not_active', 'device_proof_invalid'}.contains(body['error'])) {
           await onDeviceRejected?.call();
           rethrow;
         }
@@ -312,7 +313,7 @@ class DentalPowerSyncConnector extends ps.PowerSyncBackendConnector {
           // conflict if another writer committed first.
           rethrow;
         }
-        if (exception.statusCode == 409 || exception.statusCode == 422) {
+        if ({400, 409, 413, 422}.contains(exception.statusCode)) {
           await _persistRejectedTransaction(
             database, transaction, body, operationIds,
           );
