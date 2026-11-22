@@ -413,7 +413,7 @@ assert stale["conflicts"][0]["server"]["version"] == 2
 expect(409, call("POST", "/api/v1/sync/upload", a, stale_batch)[0],
        "stale PowerSync operation remains deterministically rejected")
 
-# Reusing a client operation sequence number with changed content must not be
+# Reusing a stable operation UUID with changed content must not be
 # acknowledged as a retry or mutate a second patient.
 changed_replay = dict(offline_put)
 changed_replay["data"] = dict(offline_put["data"], name="FAKE ALTERED REPLAY")
