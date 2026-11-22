@@ -152,26 +152,52 @@ public sealed class PowerSyncTokenServiceTests
     [Fact]
     public void RejectsSmallRsaKeyAndNonHttpsServiceEndpoint()
     {
-        var small = CreateService(keySize: 1024);
+        var smallFolder = Path.Combine(Path.GetTempPath(), "dental-powersync-small-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(smallFolder);
         try
         {
-            Assert.Throws<InvalidOperationException>(() => small.Service);
+            var path = Path.Combine(smallFolder, "private.pem");
+            using var rsa = RSA.Create(1024);
+            File.WriteAllText(path, rsa.ExportRSAPrivateKeyPem());
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            var config = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["DENTAL_SYNC_RSA_PRIVATE_KEY_PATH"] = path,
+                    ["DENTAL_SYNC_KEY_ID"] = "small-key",
+                    ["DENTAL_POWERSYNC_ENDPOINT"] = "https://sync.example.invalid"
+                })
+                .Build();
+            Assert.Throws<InvalidOperationException>(() => new PowerSyncTokenService(config));
         }
         finally
         {
-            small.PublicKey.Dispose();
-            Directory.Delete(small.Directory, recursive: true);
+            Directory.Delete(smallFolder, recursive: true);
         }
 
-        var invalidEndpoint = CreateService(endpoint: "http://sync.example.invalid");
+        var invalidFolder = Path.Combine(Path.GetTempPath(), "dental-powersync-http-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(invalidFolder);
         try
         {
-            Assert.Throws<InvalidOperationException>(() => invalidEndpoint.Service);
+            var path = Path.Combine(invalidFolder, "private.pem");
+            using var rsa = RSA.Create(2048);
+            File.WriteAllText(path, rsa.ExportRSAPrivateKeyPem());
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            var config = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["DENTAL_SYNC_RSA_PRIVATE_KEY_PATH"] = path,
+                    ["DENTAL_SYNC_KEY_ID"] = "http-key",
+                    ["DENTAL_POWERSYNC_ENDPOINT"] = "http://sync.example.invalid"
+                })
+                .Build();
+            Assert.Throws<InvalidOperationException>(() => new PowerSyncTokenService(config));
         }
         finally
         {
-            invalidEndpoint.PublicKey.Dispose();
-            Directory.Delete(invalidEndpoint.Directory, recursive: true);
+            Directory.Delete(invalidFolder, recursive: true);
         }
     }
 
