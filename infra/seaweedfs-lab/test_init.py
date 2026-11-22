@@ -40,7 +40,7 @@ class LabConfigTests(unittest.TestCase):
         self.assertIn("- -admin.ui=false", compose)
         self.assertIn("- -master.telemetry=false", compose)
         self.assertIn("- -s3.encryptVolumeData=true", compose)
-        self.assertIn("- -s3.iam=false", compose)
+        self.assertIn("- -s3.iam.readOnly=true", compose)
         self.assertIn("WEED_S3_SSE_KEK_PASSPHRASE", compose)
         self.assertIn("- -s3.encryptVolumeData=true", compose)
         self.assertIn("WEED_S3_SSE_KEK_PASSPHRASE", compose)
