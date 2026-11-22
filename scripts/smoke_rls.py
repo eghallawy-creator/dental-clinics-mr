@@ -473,6 +473,119 @@ COMMIT;
 """, expect_success=False)
 print("PASS: clinic A cannot post a payment against clinic B invoice")
 
+# PCM ledger fixtures prove that periods, accounts, journals and lines remain
+# clinic-scoped, and that journal line content is append-only to the API role.
+period_a, period_b = str(uuid.uuid4()), str(uuid.uuid4())
+account_a, account_b = str(uuid.uuid4()), str(uuid.uuid4())
+entry_a = str(uuid.uuid4())
+
+def insert_period(clinic, period_id, code):
+    run_psql(admin_url, f"""
+INSERT INTO public."FiscalPeriods"
+    ("Id","ClinicId","Code","StartsOn","EndsOn","Status","Version","CreatedAt","UpdatedAt")
+VALUES
+    ('{period_id}','{clinic}','{code}','2026-01-01','2026-12-31','open',1,now(),now());
+""")
+
+def insert_ledger_account(clinic, account_id, code):
+    run_psql(admin_url, f"""
+INSERT INTO public."LedgerAccounts"
+    ("Id","ClinicId","Code","Name","AccountClass","NormalBalance","PcmVersion",
+     "IsPostable","Active","CreatedAt","UpdatedAt")
+VALUES
+    ('{account_id}','{clinic}','{code}','RLS synthetic account',5,'debit','PCM96',true,true,now(),now());
+""")
+
+insert_period(clinic_a, period_a, "RLS-2026-A")
+insert_period(clinic_b, period_b, "RLS-2026-B")
+insert_ledger_account(clinic_a, account_a, "RLS-CASH-A")
+insert_ledger_account(clinic_b, account_b, "RLS-CASH-B")
+
+run_psql(admin_url, f"""
+INSERT INTO public."JournalEntries"
+    ("Id","ClinicId","FiscalPeriodId","OperationId","EntryNumber","AccountingDate",
+     "Description","SourceType","CreatedBy")
+VALUES
+    ('{entry_a}','{clinic_a}','{period_a}','{uuid.uuid4()}','RLS-JRN-A',
+     '2026-11-22','RLS synthetic draft','manual','{staff_a}');
+""")
+
+# Under clinic A context, clinic B master rows are invisible.
+ledger_visibility = run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id','{clinic_a}',true);
+SELECT set_config('app.actor_role','owner',true);
+SELECT set_config('app.clinic_signature','{signature_a}',true);
+SELECT (SELECT count(*) FROM public."FiscalPeriods" WHERE "Id"='{period_a}')
+       || '|' ||
+       (SELECT count(*) FROM public."FiscalPeriods" WHERE "Id"='{period_b}')
+       || '|' ||
+       (SELECT count(*) FROM public."LedgerAccounts" WHERE "Id"='{account_a}')
+       || '|' ||
+       (SELECT count(*) FROM public."LedgerAccounts" WHERE "Id"='{account_b}');
+COMMIT;
+""")
+assert ledger_visibility == "1|0|1|0", ledger_visibility
+print("PASS: clinic A cannot read clinic B fiscal periods or ledger accounts")
+
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id','{clinic_a}',true);
+SELECT set_config('app.actor_role','owner',true);
+SELECT set_config('app.clinic_signature','{signature_a}',true);
+INSERT INTO public."JournalEntries"
+    ("Id","ClinicId","FiscalPeriodId","OperationId","EntryNumber","AccountingDate",
+     "Description","SourceType","CreatedBy")
+VALUES
+    ('{uuid.uuid4()}','{clinic_a}','{period_b}','{uuid.uuid4()}','RLS-CROSS-PERIOD',
+     '2026-11-22','Cross clinic period FK test','manual','{staff_a}');
+COMMIT;
+""", expect_success=False)
+print("PASS: clinic A cannot create a journal entry against clinic B period")
+
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id','{clinic_a}',true);
+SELECT set_config('app.actor_role','owner',true);
+SELECT set_config('app.clinic_signature','{signature_a}',true);
+INSERT INTO public."JournalLines"
+    ("Id","ClinicId","JournalEntryId","AccountId","LineNumber","Description","DebitMru","CreditMru")
+VALUES
+    ('{uuid.uuid4()}','{clinic_a}','{entry_a}','{account_b}',1,'Cross clinic account FK test',10,0);
+COMMIT;
+""", expect_success=False)
+print("PASS: clinic A cannot attach a journal line to clinic B ledger account")
+
+line_a = str(uuid.uuid4())
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id','{clinic_a}',true);
+SELECT set_config('app.actor_role','owner',true);
+SELECT set_config('app.clinic_signature','{signature_a}',true);
+INSERT INTO public."JournalLines"
+    ("Id","ClinicId","JournalEntryId","AccountId","LineNumber","Description","DebitMru","CreditMru")
+VALUES
+    ('{line_a}','{clinic_a}','{entry_a}','{account_a}',1,'Append-only test line',10,0);
+COMMIT;
+""")
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id','{clinic_a}',true);
+SELECT set_config('app.actor_role','owner',true);
+SELECT set_config('app.clinic_signature','{signature_a}',true);
+UPDATE public."JournalLines" SET "DebitMru"=20 WHERE "Id"='{line_a}';
+COMMIT;
+""", expect_success=False)
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id','{clinic_a}',true);
+SELECT set_config('app.actor_role','owner',true);
+SELECT set_config('app.clinic_signature','{signature_a}',true);
+DELETE FROM public."JournalLines" WHERE "Id"='{line_a}';
+COMMIT;
+""", expect_success=False)
+print("PASS: journal lines are append-only for the runtime role")
+
 # Medication requests must be tenant-scoped and tied to a same-clinic patient and prescriber.
 medication_a = str(uuid.uuid4())
 medication_b = str(uuid.uuid4())
