@@ -88,10 +88,12 @@ RETURNS boolean
 LANGUAGE sql
 STABLE
 SET search_path = pg_catalog, public
-AS $$
+AS $
     SELECT public.dental_context_is_valid()
        AND pg_catalog.current_setting('app.actor_role', true) = 'platform_admin'
-$$;
+       AND pg_catalog.current_setting('app.clinic_id', true) =
+           '00000000-0000-0000-0000-000000000000'
+$;
 
 -- These three SECURITY DEFINER functions are the only deliberate cross-tenant
 -- entry points. They return login material plus the matching clinic status for one exact
