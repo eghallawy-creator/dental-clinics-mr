@@ -101,6 +101,7 @@ platform :android do
 
     begin
       sh("python3", "scripts/configure_android_release_signing.py")
+      FileUtils.rm_f(File.join(APP_ROOT, "build/app/outputs/bundle/release/app-release.aab"))
       Dir.chdir(APP_ROOT) do
         sh("flutter", "pub", "get", "--enforce-lockfile")
         sh(
@@ -199,6 +200,8 @@ platform :ios do
       code_sign_identity: "Apple Distribution",
       profile_name: profile_name
     )
+
+    Dir.glob(File.join(APP_ROOT, "build/ios/ipa/*.ipa")).each { |path| FileUtils.rm_f(path) }
 
     Dir.chdir(APP_ROOT) do
       sh("flutter", "pub", "get", "--enforce-lockfile")
