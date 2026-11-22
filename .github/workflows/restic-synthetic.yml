@@ -11,6 +11,7 @@ on:
       - 'scripts/test_restic_*.sh'
       - 'scripts/backup_alert.sh'
       - 'scripts/backup_openbao_snapshot.sh'
+      - 'scripts/test_openbao_snapshot_backup.sh'
       - 'scripts/validate_offsite_s3_host.py'
   push:
     branches: [main]
@@ -23,6 +24,7 @@ on:
       - 'scripts/test_restic_*.sh'
       - 'scripts/backup_alert.sh'
       - 'scripts/backup_openbao_snapshot.sh'
+      - 'scripts/test_openbao_snapshot_backup.sh'
       - 'scripts/validate_offsite_s3_host.py'
   workflow_dispatch:
 
@@ -52,6 +54,7 @@ jobs:
           done
           bash -n scripts/restic_backup_offsite.sh
           bash -n scripts/backup_openbao_snapshot.sh
+          bash -n scripts/test_openbao_snapshot_backup.sh
           python3 -m py_compile scripts/validate_offsite_s3_host.py
           bash -n scripts/test_restic_backup_offsite.sh
           bash -n scripts/restic_init_offsite.sh
@@ -60,6 +63,7 @@ jobs:
             exit 1
           fi
           bash scripts/test_restic_backup_offsite.sh
+          bash scripts/test_openbao_snapshot_backup.sh
           bash scripts/test_restic_backup.sh
           if bash scripts/drill_restic_synthetic.sh 2>/dev/null; then
             echo "ERROR: synthetic backup script bypassed its opt-in safety guard"
