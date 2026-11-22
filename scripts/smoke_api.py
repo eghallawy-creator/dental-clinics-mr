@@ -343,7 +343,7 @@ tampered_batch = signed_sync_batch(
     me_a, str(uuid.uuid4()), device_id, device_secret, [tampered_operation]
 )
 tampered_batch["operations"][0]["data"]["name"] = "FAKE TAMPERED AFTER SIGNING"
-expect(401, call("POST", "/api/v1/sync/upload", a, tampered_batch)[0],
+expect(403, call("POST", "/api/v1/sync/upload", a, tampered_batch)[0],
        "device proof rejects operation payload tampering")
 expect(404, call("GET", "/api/v1/patients/" + tampered_patient_id, a)[0],
        "tampered upload creates no patient")
@@ -360,7 +360,7 @@ wrong_device_secret = base64.urlsafe_b64encode(os.urandom(32)).decode("ascii").r
 wrong_key_batch = signed_sync_batch(
     me_a, str(uuid.uuid4()), device_id, wrong_device_secret, [wrong_key_operation]
 )
-expect(401, call("POST", "/api/v1/sync/upload", a, wrong_key_batch)[0],
+expect(403, call("POST", "/api/v1/sync/upload", a, wrong_key_batch)[0],
        "device proof rejects an unregistered signing key")
 expect(404, call("GET", "/api/v1/patients/" + wrong_key_patient_id, a)[0],
        "wrong device proof creates no patient")
