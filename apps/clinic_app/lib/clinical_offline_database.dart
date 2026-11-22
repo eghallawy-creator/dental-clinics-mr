@@ -69,12 +69,9 @@ class ClinicalOfflineDatabase {
       ps.Column.text('name'),
       ps.Column.integer('active'),
     ]),
-    ps.Table('dentist_resources', [
+    ps.Table('staff', [
       ps.Column.text('name'),
       ps.Column.integer('active'),
-    ]),
-    ps.Table('billing_patient_options', [
-      ps.Column.text('name'),
     ]),
     ps.Table('invoices', [
       ps.Column.text('patient_id'),
