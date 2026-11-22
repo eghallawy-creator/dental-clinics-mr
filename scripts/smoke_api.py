@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Black-box API smoke test with synthetic data only (no external packages)."""
+import base64
+import hashlib
+import hmac
 import json
+import secrets
+import time
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -47,6 +52,70 @@ expect(401, call("POST", "/api/v1/auth/login", data={
 a = login("clinic-a@example.invalid")
 b = login("clinic-b@example.invalid")
 assert call("GET", "/api/v1/me", a)[1]["clinicId"] != call("GET", "/api/v1/me", b)[1]["clinicId"]
+# Device registry/lease checks use fresh random synthetic keys, never real devices.
+def b64url(value):
+    return base64.urlsafe_b64encode(value).decode().rstrip("=")
+
+owner_me = call("GET", "/api/v1/me", a)[1]
+device_id = str(uuid.uuid4())
+device_secret = secrets.token_bytes(32)
+registration = {"deviceId": device_id, "deviceName": "SYNTHETIC DEVICE",
+                "deviceSecret": b64url(device_secret)}
+expect(400, call("POST", "/api/v1/devices/register", a, {
+    **registration, "deviceSecret": "invalid",
+})[0], "invalid device proof key rejected")
+expect(201, call("POST", "/api/v1/devices/register", a, registration)[0], "register device in clinic A")
+expect(200, call("POST", "/api/v1/devices/register", a, registration)[0], "same device registration retry")
+expect(409, call("POST", "/api/v1/devices/register", a, {
+    **registration, "deviceSecret": b64url(secrets.token_bytes(32)),
+})[0], "device proof key cannot be replaced by retry")
+expect(404, call("POST", "/api/v1/devices/" + device_id + "/revoke", b)[0], "clinic B cannot revoke clinic A device")
+
+def lease_proof(issued_at, secret=device_secret):
+    nonce = b64url(secrets.token_bytes(24))
+    message = ("dental-offline-lease-request-v1\n" + owner_me["clinicId"] + "\n" +
+               owner_me["id"] + "\n" + device_id + "\n" + str(issued_at) + "\n" + nonce)
+    return {"deviceId": device_id, "issuedAt": issued_at, "nonce": nonce,
+            "proof": b64url(hmac.new(secret, message.encode(), hashlib.sha256).digest())}
+
+proof_time = int(time.time())
+proof = lease_proof(proof_time)
+status, lease = call("POST", "/api/v1/devices/offline-lease", a, proof)
+expect(200, status, "active registered device receives offline lease")
+parts = lease["leaseToken"].split(".")
+header = json.loads(base64.urlsafe_b64decode(parts[0] + "=" * (-len(parts[0]) % 4)))
+claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+assert header["alg"] == "RS256" and header["kid"] != device_id
+assert claims["device_id"] == device_id and claims["clinic_id"] == owner_me["clinicId"]
+assert claims["exp"] - claims["iat"] == 12 * 60 * 60
+expect(409, call("POST", "/api/v1/devices/offline-lease", a, proof)[0], "offline renewal proof replay rejected")
+expect(403, call("POST", "/api/v1/devices/offline-lease", a,
+                 lease_proof(proof_time + 1, secrets.token_bytes(32)))[0], "invalid device renewal HMAC rejected")
+
+# Registration count is serializable: concurrent attempts cannot exceed five.
+def register_extra(_):
+    return call("POST", "/api/v1/devices/register", a, {
+        "deviceId": str(uuid.uuid4()), "deviceName": "SYNTHETIC EXTRA DEVICE",
+        "deviceSecret": b64url(secrets.token_bytes(32)),
+    })[0]
+with ThreadPoolExecutor(max_workers=5) as pool:
+    registration_codes = list(pool.map(register_extra, range(5)))
+assert set(registration_codes) <= {201, 409}, registration_codes
+for _ in range(5):
+    if register_extra(None) == 409:
+        break
+status, devices = call("GET", "/api/v1/devices", a)
+expect(200, status, "owner reads metadata-only device registry")
+assert len([d for d in devices if d["active"]]) == 5
+assert all(set(d) == {"deviceId", "userId", "deviceName", "active", "createdAt", "lastSeenAt", "revokedAt"} for d in devices)
+expect(409, register_extra(None), "sixth active device rejected")
+expect(200, call("POST", "/api/v1/devices/" + device_id + "/revoke", a)[0], "owner revokes device")
+expect(200, call("POST", "/api/v1/devices/" + device_id + "/revoke", a)[0], "device revocation retry is idempotent")
+expect(409, call("POST", "/api/v1/devices/register", a, registration)[0], "revoked device cannot silently re-enroll")
+expect(403, call("POST", "/api/v1/devices/offline-lease", a,
+                 lease_proof(proof_time + 2))[0], "revoked device cannot renew lease")
+assert call("GET", "/api/v1/devices", b)[1] == []
+
 expect(409, call("POST", "/api/v1/staff", b, {
     "name": "Cross-clinic duplicate email",
     "email": "clinic-a@example.invalid",
@@ -734,6 +803,11 @@ code, assigned = call("PUT", "/api/v1/platform/clinics/" + new_clinic_id + "/sub
     })
 expect(201, code, "platform assigns active plan to clinic")
 subscription_id = assigned["id"]
+code, repeated_assignment = call("PUT", "/api/v1/platform/clinics/" + new_clinic_id + "/subscription",
+    platform, {"planId": plan_id, "status": "active", "startsAt": "2026-11-22T00:00:00Z"})
+expect(200, code, "subscription PUT retry preserves current assignment")
+assert repeated_assignment["id"] == subscription_id and repeated_assignment["repeated"] is True
+
 assert assigned["monthlyPriceMru"] == 250 and assigned["maxUsers"] == 5
 code, provisioned_directory = call("GET", "/api/v1/platform/clinics?status=all&limit=100", platform)
 expect(200, code, "platform directory shows current plan metadata")

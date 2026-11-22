@@ -1,4 +1,5 @@
-using System.IdentityModel.Tokens.Jwt;
+using System.Data;
+using System.Net;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -33,11 +34,12 @@ public static class DeviceEndpoints
         principal.FindFirst(ClaimTypes.Role)?.Value ??
         principal.FindFirst("role")?.Value;
 
-    internal static bool IsSecureTransport(HttpContext context)
+    public static bool IsSecureTransport(HttpContext context)
     {
         if (context.Request.IsHttps) return true;
         var host = context.Request.Host.Host;
         return context.RequestServices.GetRequiredService<IWebHostEnvironment>().IsDevelopment() &&
+            context.Connection.RemoteIpAddress is { } remote && IPAddress.IsLoopback(remote) &&
             (host == "localhost" || host == "127.0.0.1" || host == "::1");
     }
 
@@ -65,7 +67,7 @@ public static class DeviceEndpoints
             if (input.DeviceId == Guid.Empty ||
                 string.IsNullOrWhiteSpace(input.DeviceName) ||
                 input.DeviceName.Trim().Length > 100 ||
-                string.IsNullOrWhiteSpace(input.DeviceSecret))
+                string.IsNullOrWhiteSpace(input.DeviceSecret) || input.DeviceSecret.Length > 44)
                 return Results.BadRequest(new { error = "invalid_device_registration" });
 
             byte[] deviceSecret;
@@ -116,11 +118,20 @@ public static class DeviceEndpoints
                 if (!matches)
                     return Results.Conflict(new { error = "device_secret_mismatch" });
 
+                try { DeviceSecretProtector.Rewrap(existing, configuration); }
+                catch (InvalidOperationException)
+                {
+                    return Results.Problem(title: "Device key rotation is unavailable",
+                        statusCode: StatusCodes.Status503ServiceUnavailable);
+                }
+
                 existing.DeviceName = input.DeviceName.Trim();
                 existing.LastSeenAt = DateTimeOffset.UtcNow;
                 existing.Version++;
                 Security.Audit(db, user, "device.registration.refreshed", "device", existing.Id);
-                await db.SaveChangesAsync();
+                try { await db.SaveChangesAsync(); }
+                catch (DbUpdateConcurrencyException)
+                { return Results.Conflict(new { error = "concurrent_device_change" }); }
                 return Results.Ok(new
                 {
                     existing.DeviceId,
@@ -174,14 +185,15 @@ public static class DeviceEndpoints
             Security.Audit(db, user, "device.registered", "device", device.Id);
             await db.SaveChangesAsync();
 
-            return Results.Created("/devices", new
+            return Results.Created("/api/v1/devices", new
             {
                 device.DeviceId,
                 device.DeviceName,
                 device.Active,
                 device.CreatedAt
             });
-        }).RequireAuthorization("clinic_staff");
+        }).RequireAuthorization("clinic_staff")
+          .WithMetadata(new TenantTransactionMetadata(IsolationLevel.Serializable));
 
         routes.MapPost("/devices/offline-lease", async (
             OfflineLeaseRequest input,
@@ -194,7 +206,7 @@ public static class DeviceEndpoints
                 return Results.BadRequest(new { error = "offline_lease_requires_https" });
 
             if (input.DeviceId == Guid.Empty || string.IsNullOrWhiteSpace(input.Nonce) ||
-                string.IsNullOrWhiteSpace(input.Proof))
+                string.IsNullOrWhiteSpace(input.Proof) || input.Proof.Length > 44 || input.Nonce.Length > 44)
                 return Results.BadRequest(new { error = "invalid_offline_lease_request" });
 
             var now = DateTimeOffset.UtcNow;
@@ -262,33 +274,15 @@ public static class DeviceEndpoints
                 return Results.Json(new { error = "staff_role_invalid" }, statusCode: StatusCodes.Status403Forbidden);
             }
 
-            var expires = now.AddSeconds(OfflineLeaseLifetimeSeconds);
-            var claims = new[]
-            {
-                new Claim(JwtRegisteredClaimNames.Sub, actorId.ToString("D")),
-                new Claim("clinic_id", clinicId.ToString("D")),
-                new Claim("device_id", input.DeviceId.ToString("D")),
-                new Claim("role", role),
-                new Claim("scope", "clinical_offline:read"),
-                new Claim("offline_write", role is Roles.Owner or Roles.Dentist or Roles.Reception
-                    ? "patients" : "none"),
-                new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("D"))
-            };
-            var key = new SymmetricSecurityKey(deviceSecret)
-            {
-                KeyId = input.DeviceId.ToString("D")
-            };
-            var signing = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
-            var payload = new JwtPayload(
-                issuer: "dental-mr-offline",
-                audience: "dental-offline",
-                claims: claims,
-                notBefore: now.UtcDateTime,
-                expires: expires.UtcDateTime,
-                issuedAt: now.UtcDateTime);
-            var token = new JwtSecurityToken(new JwtHeader(signing), payload);
-            var serialized = new JwtSecurityTokenHandler().WriteToken(token);
+            // The server signer is separate from the device proof key. A device
+            // holding its own proof key cannot manufacture an authorization lease.
             CryptographicOperations.ZeroMemory(deviceSecret);
+            var signer = context.RequestServices.GetService<OfflineLeaseSigningService>();
+            if (signer is null)
+                return Results.Problem(title: "Offline authorization signer is not configured",
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            var expires = now.AddSeconds(OfflineLeaseLifetimeSeconds);
+            var serialized = signer.Issue(actorId, clinicId, input.DeviceId, role, now);
 
             device.LastSeenAt = now;
             device.LastLeaseIssuedAtUnixSeconds = input.IssuedAt;
@@ -366,7 +360,9 @@ public static class DeviceEndpoints
             device.RevokedAt = DateTimeOffset.UtcNow;
             device.Version++;
             Security.Audit(db, user, "device.revoked", "device", device.Id);
-            await db.SaveChangesAsync();
+            try { await db.SaveChangesAsync(); }
+            catch (DbUpdateConcurrencyException)
+            { return Results.Conflict(new { error = "concurrent_device_change" }); }
             context.Response.Headers.CacheControl = "no-store, no-cache, max-age=0";
             context.Response.Headers.Pragma = "no-cache";
             return Results.Ok(new { device.DeviceId, device.Active, repeated = false });

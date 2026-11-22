@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Dental.Api;
@@ -27,9 +28,18 @@ public static class DeviceSecretProtector
         CryptographicOperations.ZeroMemory(key);
     }
 
-    private static byte[] EncryptionKey(IConfiguration configuration)
+    private static string ActiveVersion(IConfiguration configuration) =>
+        configuration["DENTAL_DEVICE_SECRET_ENCRYPTION_ACTIVE_VERSION"] ?? CurrentKeyVersion;
+
+    private static byte[] EncryptionKey(IConfiguration configuration, string? version = null)
     {
-        var encoded = configuration["DENTAL_DEVICE_SECRET_ENCRYPTION_KEY"];
+        version ??= ActiveVersion(configuration);
+        if (!Regex.IsMatch(version, "^v[1-9][0-9]{0,14}$"))
+            throw new InvalidOperationException("Device secret key version is invalid.");
+        var encoded = configuration[$"DENTAL_DEVICE_SECRET_ENCRYPTION_KEYS:{version}"];
+        // Preserve v1 envelopes during staged rotation from the original config.
+        if (version == CurrentKeyVersion && string.IsNullOrWhiteSpace(encoded))
+            encoded = configuration["DENTAL_DEVICE_SECRET_ENCRYPTION_KEY"];
         if (string.IsNullOrWhiteSpace(encoded))
             throw new InvalidOperationException("Device secret encryption key is not configured.");
 
@@ -38,7 +48,7 @@ public static class DeviceSecretProtector
         {
             key = Base64UrlEncoder.DecodeBytes(encoded);
         }
-        catch (FormatException)
+        catch (Exception exception) when (exception is FormatException or ArgumentException)
         {
             throw new InvalidOperationException("Device secret encryption key is invalid.");
         }
@@ -67,12 +77,44 @@ public static class DeviceSecretProtector
                     "Device secret encryption key must differ from all JWT signing secrets.");
             }
         }
+        var rlsEncoded = configuration["DENTAL_RLS_HMAC_KEY"];
+        if (rlsEncoded is { Length: 64 })
+        {
+            byte[]? rlsKey = null;
+            try
+            {
+                rlsKey = Convert.FromHexString(rlsEncoded);
+                if (CryptographicOperations.FixedTimeEquals(key, rlsKey))
+                {
+                    CryptographicOperations.ZeroMemory(key);
+                    throw new InvalidOperationException("Device encryption and RLS signing require independent keys.");
+                }
+            }
+            catch (FormatException) { /* RLS configuration validation reports malformed RLS keys. */ }
+            finally { if (rlsKey is not null) CryptographicOperations.ZeroMemory(rlsKey); }
+        }
         return key;
     }
 
     private static byte[] AssociatedData(Guid clinicId, Guid deviceId, string version) =>
         Encoding.UTF8.GetBytes(
             $"dental-device-secret:{version}:{clinicId:D}:{deviceId:D}");
+
+    /// <summary>Rewraps a known device during its authenticated registration refresh.</summary>
+    public static void Rewrap(TrustedDevice device, IConfiguration configuration)
+    {
+        if (device.SecretKeyVersion == ActiveVersion(configuration)) return;
+        var plaintext = Unprotect(device, configuration);
+        try
+        {
+            var envelope = Protect(plaintext, device.ClinicId, device.DeviceId, configuration);
+            device.SecretKeyVersion = envelope.KeyVersion;
+            device.SecretNonce = envelope.Nonce;
+            device.SecretCiphertext = envelope.Ciphertext;
+            device.SecretTag = envelope.Tag;
+        }
+        finally { CryptographicOperations.ZeroMemory(plaintext); }
+    }
 
     public static ProtectedDeviceSecret Protect(
         ReadOnlySpan<byte> secret,
@@ -86,7 +128,8 @@ public static class DeviceSecretProtector
         var nonce = RandomNumberGenerator.GetBytes(NonceLength);
         var ciphertext = new byte[secret.Length];
         var tag = new byte[TagLength];
-        var key = EncryptionKey(configuration);
+        var version = ActiveVersion(configuration);
+        var key = EncryptionKey(configuration, version);
         try
         {
             using var aes = new AesGcm(key, TagLength);
@@ -95,28 +138,28 @@ public static class DeviceSecretProtector
                 secret,
                 ciphertext,
                 tag,
-                AssociatedData(clinicId, deviceId, CurrentKeyVersion));
+                AssociatedData(clinicId, deviceId, version));
         }
         finally
         {
             CryptographicOperations.ZeroMemory(key);
         }
 
-        return new ProtectedDeviceSecret(nonce, ciphertext, tag, CurrentKeyVersion);
+        return new ProtectedDeviceSecret(nonce, ciphertext, tag, version);
     }
 
     public static byte[] Unprotect(
         TrustedDevice device,
         IConfiguration configuration)
     {
-        if (device.SecretKeyVersion != CurrentKeyVersion ||
+        if (string.IsNullOrWhiteSpace(device.SecretKeyVersion) ||
             device.SecretNonce.Length != NonceLength ||
             device.SecretTag.Length != TagLength ||
             device.SecretCiphertext.Length != KeyLength)
             throw new InvalidOperationException("Stored device secret envelope is invalid or unsupported.");
 
         var plaintext = new byte[KeyLength];
-        var key = EncryptionKey(configuration);
+        var key = EncryptionKey(configuration, device.SecretKeyVersion);
         try
         {
             using var aes = new AesGcm(key, TagLength);

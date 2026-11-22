@@ -320,6 +320,16 @@ public static class PlatformAdminEndpoints
             if (plan is null) return Results.BadRequest(new { error = "active_plan_not_found" });
 
             var previous = await db.ClinicSubscriptions.SingleOrDefaultAsync(x => x.ClinicId == id && x.IsCurrent);
+            // PUT retries must not replace the same assignment or create duplicate
+            // subscription-history/audit rows after a lost HTTP response.
+            if (previous is not null && previous.PlanId == plan.Id && previous.Status == input.Status &&
+                (!input.StartsAt.HasValue || previous.StartsAt == input.StartsAt.Value) &&
+                previous.TrialEndsAt == input.TrialEndsAt && previous.EndsAt == input.EndsAt &&
+                previous.MonthlyPriceMru == plan.MonthlyPriceMru && previous.MaxUsers == plan.MaxUsers)
+                return Results.Ok(new { previous.Id, previous.ClinicId, previous.PlanId, previous.Status,
+                    previous.MonthlyPriceMru, previous.MaxUsers, previous.StartsAt, previous.TrialEndsAt,
+                    previous.EndsAt, previous.IsCurrent, currency = "MRU", repeated = true });
+
             if (previous is not null)
             {
                 previous.IsCurrent = false;

@@ -75,4 +75,15 @@ public sealed class RlsTenantContextTests
             RlsTenantContext.CreateSignature(
                 Guid.NewGuid(), Roles.Owner, Config(new string('z', 64))));
     }
+
+    [Fact]
+    public void RlsSignaturesBindBothRoleAndClinicAndRejectUnknownRoles()
+    {
+        var clinicId = Guid.NewGuid();
+        var owner = RlsTenantContext.CreateSignature(clinicId, Roles.Owner, Config());
+        Assert.NotEqual(owner, RlsTenantContext.CreateSignature(clinicId, Roles.Dentist, Config()));
+        Assert.NotEqual(owner, RlsTenantContext.CreateSignature(Guid.NewGuid(), Roles.Owner, Config()));
+        Assert.Throws<UnauthorizedAccessException>(() =>
+            RlsTenantContext.CreateSignature(clinicId, "superuser", Config()));
+    }
 }

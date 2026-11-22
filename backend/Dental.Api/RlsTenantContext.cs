@@ -53,6 +53,9 @@ public static class RlsTenantContext
             throw new ArgumentException(
                 "A role is required for RLS context.", nameof(role));
 
+        if (!PowerSyncTokenService.CanSyncRole(role) && role != Roles.PlatformAdmin)
+            throw new UnauthorizedAccessException("Unknown roles cannot establish an RLS context.");
+
         // The all-zero GUID is the reserved platform tenant, not an invalid
         // clinic ID. It is valid only when paired with the platform-admin role.
         var isPlatformRole = string.Equals(
