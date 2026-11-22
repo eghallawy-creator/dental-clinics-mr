@@ -1,6 +1,7 @@
 using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
+using System.Net;
 
 namespace Dental.Api;
 
@@ -36,9 +37,13 @@ public static class MedicalObjectStoreFactory
             endpoint.UserInfo.Length != 0 || endpoint.Query.Length != 0 || endpoint.Fragment.Length != 0)
             throw new InvalidOperationException("MedicalStorage:Endpoint must be an absolute S3 endpoint without credentials or query parameters.");
 
+        var localDevelopmentHost = endpoint.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+                                   endpoint.Host.Equals("127.0.0.1", StringComparison.Ordinal) ||
+                                   endpoint.Host.Equals("::1", StringComparison.Ordinal) ||
+                                   endpoint.Host.Equals("seaweedfs", StringComparison.OrdinalIgnoreCase);
         if (endpoint.Scheme != Uri.UriSchemeHttps &&
-            !(environment.IsDevelopment() && endpoint.Scheme == Uri.UriSchemeHttp))
-            throw new InvalidOperationException("Medical object storage requires HTTPS outside Development.");
+            !(environment.IsDevelopment() && endpoint.Scheme == Uri.UriSchemeHttp && localDevelopmentHost))
+            throw new InvalidOperationException("Medical object storage requires HTTPS outside Development; HTTP is restricted to the local SeaweedFS lab.");
 
         if (string.IsNullOrWhiteSpace(options.Region) ||
             string.IsNullOrWhiteSpace(options.Bucket) ||
@@ -47,6 +52,10 @@ public static class MedicalObjectStoreFactory
             throw new InvalidOperationException("Medical object storage is enabled but its region, bucket, or backend credentials are missing.");
 
         if (options.Bucket.Length is < 3 or > 63 ||
+            (!char.IsAsciiLetterLower(options.Bucket[0]) && !char.IsAsciiDigit(options.Bucket[0])) ||
+            (!char.IsAsciiLetterLower(options.Bucket[^1]) && !char.IsAsciiDigit(options.Bucket[^1])) ||
+            options.Bucket.Contains("..", StringComparison.Ordinal) ||
+            IPAddress.TryParse(options.Bucket, out _) ||
             !options.Bucket.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '-' or '.'))
             throw new InvalidOperationException("MedicalStorage:Bucket is not a valid lower-case S3 bucket name.");
 
