@@ -237,6 +237,20 @@ WHERE conrelid = 'public."MedicationRequests"'::regclass
 assert medication_constraints == "11", medication_constraints
 print("PASS: prescription integrity constraints are present and validated")
 
+treatment_billing_constraints = run_psql(admin_url, """
+SELECT count(*)
+FROM pg_constraint
+WHERE conrelid = 'public."TreatmentPlanItems"'::regclass
+  AND convalidated
+  AND (
+      (conname = 'FK_TreatmentPlanItems_Invoices_ClinicId_InvoiceId' AND contype = 'f')
+      OR
+      (conname = 'CK_TreatmentPlanItems_BillingState' AND contype = 'c')
+  )
+""")
+assert treatment_billing_constraints == "2", treatment_billing_constraints
+print("PASS: treatment billing has a validated clinic-composite invoice FK and billing-state constraint")
+
 medication_privileges = run_psql(admin_url, """
 SELECT has_table_privilege('dental_app', 'public."MedicationRequests"', 'SELECT')::text || '|' ||
        has_table_privilege('dental_app', 'public."MedicationRequests"', 'INSERT')::text || '|' ||
@@ -334,6 +348,59 @@ VALUES
 COMMIT;
 """, expect_success=False)
 print("PASS: composite foreign key blocks A linking a visit to B patient")
+
+# Financial records must retain clinic-composite references even if a caller
+# submits a known UUID belonging to a different clinic.
+invoice_a = str(uuid.uuid4())
+invoice_b = str(uuid.uuid4())
+invoice_operation_a = str(uuid.uuid4())
+invoice_operation_b = str(uuid.uuid4())
+
+def insert_invoice(clinic, patient, invoice_id, operation_id):
+    signature = rls_signature(clinic, "owner")
+    run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature}', true);
+INSERT INTO public."Invoices"
+    ("Id","ClinicId","PatientId","OperationId","TotalMru","Description","CreatedAt")
+VALUES
+    ('{invoice_id}','{clinic}','{patient}','{operation_id}',100,'SYNTHETIC RLS INVOICE',now());
+COMMIT;
+""")
+
+insert_invoice(clinic_a, patient_a, invoice_a, invoice_operation_a)
+insert_invoice(clinic_b, patient_b, invoice_b, invoice_operation_b)
+
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+INSERT INTO public."TreatmentPlanItems"
+    ("Id","ClinicId","PatientId","AuthorId","OperationId","ToothFdi",
+     "ProcedureName","FeeMru","Status","InvoiceId","BilledAt","Version",
+     "CreatedAt","UpdatedAt")
+VALUES
+    ('{uuid.uuid4()}','{clinic_a}','{patient_a}','{staff_a}','{uuid.uuid4()}',36,
+     'SYNTHETIC CROSS-CLINIC BILLING FK',10,'completed','{invoice_b}',now(),1,now(),now());
+COMMIT;
+""", expect_success=False)
+print("PASS: clinic A cannot link its treatment item to clinic B invoice")
+
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+INSERT INTO public."Payments"
+    ("Id","ClinicId","InvoiceId","OperationId","AmountMru","Method","CreatedAt")
+VALUES
+    ('{uuid.uuid4()}','{clinic_a}','{invoice_b}','{uuid.uuid4()}',10,'cash',now());
+COMMIT;
+""", expect_success=False)
+print("PASS: clinic A cannot post a payment against clinic B invoice")
 
 # Medication requests must be tenant-scoped and tied to a same-clinic patient and prescriber.
 medication_a = str(uuid.uuid4())
