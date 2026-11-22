@@ -141,6 +141,10 @@ if bash "$script" >/dev/null 2>&1; then
 fi
 cp "$work/object.good" "$work/source/medical-files/0123456789abcdef0123456789abcdef"
 chmod 600 "$work/source/medical-files/0123456789abcdef0123456789abcdef"
+if DENTAL_MEDICAL_SOURCE_BUCKET="wrong-medical-bucket" bash "$script" >/dev/null 2>&1; then
+  printf '%s\n' 'FAIL: Restic accepted a manifest for a different configured medical bucket.' >&2
+  exit 1
+fi
 backup_count_after="$(grep -c '^backup ' "$RESTIC_TEST_LOG" || true)"
 snapshots_count_after="$(grep -c '^snapshots' "$RESTIC_TEST_LOG" || true)"
 [[ "$backup_count_before" == "$backup_count_after" && "$snapshots_count_before" == "$snapshots_count_after" ]] || {
