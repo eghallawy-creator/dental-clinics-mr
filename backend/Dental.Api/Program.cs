@@ -1,4 +1,5 @@
 using System.Data;
+using System.Net;
 using System.Net.Mail;
 using System.Security.Claims;
 using System.Text;
@@ -10,6 +11,7 @@ using Finbuckle.MultiTenant.Extensions;
 using Finbuckle.MultiTenant.AspNetCore.Extensions;
 using Finbuckle.MultiTenant.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -79,7 +81,32 @@ builder.Services.AddRateLimiter(o=>{
         _=>new FixedWindowRateLimiterOptions{PermitLimit=8,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));
 });
 builder.Services.AddProblemDetails();
+// Trust forwarded scheme/client-IP headers only from explicitly configured proxy IPs.
+// An empty list means forwarded headers are ignored; never use wildcard proxy trust.
+var trustedProxyAddresses = config.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [];
+var parsedTrustedProxies = new List<IPAddress>();
+foreach (var proxyAddress in trustedProxyAddresses)
+{
+    if (!IPAddress.TryParse(proxyAddress, out var parsedAddress))
+        throw new InvalidOperationException("ForwardedHeaders:KnownProxies must contain IP literals only.");
+    parsedTrustedProxies.Add(parsedAddress);
+}
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = 1;
+    options.RequireHeaderSymmetry = true;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+    foreach (var trustedProxy in parsedTrustedProxies)
+        options.KnownProxies.Add(trustedProxy);
+});
 var app=builder.Build();
+// Must run before HSTS, authentication and endpoint execution so Request.IsHttps
+// reflects TLS termination only when the request came from an explicitly trusted proxy.
+app.UseForwardedHeaders();
+// Fail fast on invalid storage endpoint, encryption mode, credentials or staging settings.
+_ = app.Services.GetRequiredService<IMedicalObjectStore>();
 MedicalTusUploadEndpoints.ValidateStagingConfiguration(
     app.Configuration, app.Services.GetRequiredService<IWebHostEnvironment>());
 if(!app.Environment.IsDevelopment())app.UseHsts();
