@@ -11,37 +11,29 @@ public static class PowerSyncTokenEndpoints
         this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapPost("/api/v1/sync/token", async (
-            HttpRequest request,
+            PowerSyncTokenRequest input,
+            HttpContext context,
             ClaimsPrincipal principal,
             DentalDb db,
             IConfiguration configuration) =>
         {
+            if (!DeviceEndpoints.IsSecureTransport(context))
+                return Results.BadRequest(new { error = "sync_token_requires_https" });
+            if (input.DeviceId == Guid.Empty)
+                return Results.BadRequest(new { error = "registered_device_required" });
+
             try
             {
-                PowerSyncTokenRequest? input = null;
-                if (request.ContentLength is > 0)
-                    input = await request.ReadFromJsonAsync<PowerSyncTokenRequest>();
-
-                Guid? deviceId = input?.DeviceId;
-                if (deviceId.HasValue)
-                {
-                    var clinic = Security.Clinic(principal).ToString("D");
-                    var actor = Security.Actor(principal);
-                    var activeDevice = await db.TrustedDevices.AsNoTracking().AnyAsync(x =>
-                        x.TenantId == clinic && x.UserId == actor &&
-                        x.DeviceId == deviceId.Value && x.Active);
-                    if (!activeDevice) return Results.Forbid();
-                }
+                var clinic = Security.Clinic(principal).ToString("D");
+                var actor = Security.Actor(principal);
+                var activeDevice = await db.TrustedDevices.AsNoTracking().AnyAsync(x =>
+                    x.TenantId == clinic && x.UserId == actor &&
+                    x.DeviceId == input.DeviceId && x.Active);
+                if (!activeDevice) return Results.Forbid();
 
                 var token = PowerSyncTokenIssuer.Issue(
-                    principal, configuration, deviceId: deviceId);
-                var syncSessionId = deviceId ?? Guid.NewGuid();
-                Security.Audit(
-                    db,
-                    principal,
-                    "sync.token.issued",
-                    deviceId.HasValue ? "device" : "sync_session",
-                    syncSessionId);
+                    principal, configuration, deviceId: input.DeviceId);
+                Security.Audit(db, principal, "sync.token.issued", "device", input.DeviceId);
                 await db.SaveChangesAsync();
 
                 return Results.Ok(new
@@ -49,7 +41,7 @@ public static class PowerSyncTokenEndpoints
                     accessToken = token,
                     expiresInSeconds = PowerSyncTokenIssuer.LifetimeSeconds,
                     audience = PowerSyncTokenIssuer.Audience,
-                    deviceId
+                    deviceId = input.DeviceId
                 });
             }
             catch (UnauthorizedAccessException)
