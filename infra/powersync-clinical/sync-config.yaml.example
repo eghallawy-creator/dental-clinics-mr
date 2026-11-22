@@ -1,0 +1,194 @@
+# PowerSync Sync Streams, edition 3.
+# Every stream is scoped by signed JWT parameters issued by Dental.Api.
+# Do not add patient images, platform tables, password hashes or cross-clinic data.
+config:
+  edition: 3
+
+streams:
+  clinic_patients:
+    auto_subscribe: true
+    query: |
+      SELECT
+        "Id" AS id,
+        "ClinicId" AS clinic_id,
+        "OperationId" AS operation_id,
+        "Name" AS name,
+        "Phone" AS phone,
+        "Version" AS version,
+        "UpdatedAt" AS updated_at
+      FROM "Patients"
+      WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND auth.parameter('role') IN ('owner', 'dentist', 'assistant', 'reception')
+
+  clinic_visits:
+    auto_subscribe: true
+    query: |
+      SELECT
+        "Id" AS id,
+        "ClinicId" AS clinic_id,
+        "PatientId" AS patient_id,
+        "DentistId" AS dentist_id,
+        "ToothFdi" AS tooth_fdi,
+        "ClinicalNote" AS clinical_note,
+        "OccurredAt" AS occurred_at
+      FROM "Visits"
+      WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND auth.parameter('role') IN ('owner', 'dentist', 'assistant')
+
+  clinic_appointments:
+    auto_subscribe: true
+    query: |
+      SELECT
+        "Id" AS id,
+        "ClinicId" AS clinic_id,
+        "PatientId" AS patient_id,
+        "OperationId" AS operation_id,
+        "DentistId" AS dentist_id,
+        "ChairId" AS chair_id,
+        "StartsAt" AS starts_at,
+        "EndsAt" AS ends_at,
+        "Reason" AS reason,
+        "Status" AS status,
+        "Version" AS version,
+        "CancelledAt" AS cancelled_at
+      FROM "Appointments"
+      WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND auth.parameter('role') IN ('owner', 'dentist', 'reception')
+
+  clinic_dental_chairs:
+    auto_subscribe: true
+    query: |
+      SELECT
+        "Id" AS id,
+        "ClinicId" AS clinic_id,
+        "Name" AS name,
+        "Active" AS active
+      FROM "DentalChairs"
+      WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND auth.parameter('role') IN ('owner', 'dentist', 'reception')
+
+  clinic_staff_directory:
+    auto_subscribe: true
+    query: |
+      SELECT
+        "Id" AS id,
+        "ClinicId" AS clinic_id,
+        "Name" AS name,
+        "Role" AS role,
+        "Active" AS active
+      FROM "Staff"
+      WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND auth.parameter('role') IN ('owner', 'dentist', 'reception')
+
+  clinic_invoices:
+    auto_subscribe: true
+    query: |
+      SELECT
+        "Id" AS id,
+        "ClinicId" AS clinic_id,
+        "PatientId" AS patient_id,
+        "OperationId" AS operation_id,
+        "TotalMru" AS total_mru,
+        "Description" AS description
+      FROM "Invoices"
+      WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND auth.parameter('role') IN ('owner', 'accountant', 'reception')
+
+  clinic_payments:
+    auto_subscribe: true
+    query: |
+      SELECT
+        "Id" AS id,
+        "ClinicId" AS clinic_id,
+        "InvoiceId" AS invoice_id,
+        "OperationId" AS operation_id,
+        "AmountMru" AS amount_mru,
+        "Method" AS method
+      FROM "Payments"
+      WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND auth.parameter('role') IN ('owner', 'accountant', 'reception')
+
+  clinic_medical_alerts:
+    auto_subscribe: true
+    query: |
+      SELECT
+        "Id" AS id,
+        "ClinicId" AS clinic_id,
+        "PatientId" AS patient_id,
+        "AuthorId" AS author_id,
+        "OperationId" AS operation_id,
+        "Category" AS category,
+        "Name" AS name,
+        "Details" AS details,
+        "Severity" AS severity,
+        "Status" AS status,
+        "Version" AS version,
+        "RecordedAt" AS recorded_at,
+        "ResolvedAt" AS resolved_at
+      FROM "MedicalAlerts"
+      WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND auth.parameter('role') IN ('owner', 'dentist', 'assistant')
+
+  clinic_tooth_findings:
+    auto_subscribe: true
+    query: |
+      SELECT
+        "Id" AS id,
+        "ClinicId" AS clinic_id,
+        "PatientId" AS patient_id,
+        "AuthorId" AS author_id,
+        "OperationId" AS operation_id,
+        "ToothFdi" AS tooth_fdi,
+        "Surface" AS surface,
+        "Condition" AS condition,
+        "Note" AS note,
+        "RecordedAt" AS recorded_at
+      FROM "ToothFindings"
+      WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND auth.parameter('role') IN ('owner', 'dentist', 'assistant')
+
+  clinic_treatment_plan:
+    auto_subscribe: true
+    query: |
+      SELECT
+        "Id" AS id,
+        "ClinicId" AS clinic_id,
+        "PatientId" AS patient_id,
+        "AuthorId" AS author_id,
+        "OperationId" AS operation_id,
+        "ToothFdi" AS tooth_fdi,
+        "ProcedureName" AS procedure_name,
+        "FeeMru" AS fee_mru,
+        "Status" AS status,
+        "Version" AS version,
+        "CreatedAt" AS created_at,
+        "UpdatedAt" AS updated_at
+      FROM "TreatmentPlanItems"
+      WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND auth.parameter('role') IN ('owner', 'dentist', 'assistant')
+
+  clinic_lab_cases:
+    auto_subscribe: true
+    query: |
+      SELECT
+        "Id" AS id,
+        "ClinicId" AS clinic_id,
+        "PatientId" AS patient_id,
+        "AuthorId" AS author_id,
+        "OperationId" AS operation_id,
+        "LabName" AS lab_name,
+        "CaseType" AS case_type,
+        "ToothFdi" AS tooth_fdi,
+        "Shade" AS shade,
+        "FeeMru" AS fee_mru,
+        "Note" AS note,
+        "Status" AS status,
+        "Version" AS version,
+        "SentAt" AS sent_at,
+        "DueAt" AS due_at,
+        "ReceivedAt" AS received_at,
+        "SeatedAt" AS seated_at,
+        "CreatedAt" AS created_at
+      FROM "LabCases"
+      WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND auth.parameter('role') IN ('owner', 'dentist', 'assistant')
