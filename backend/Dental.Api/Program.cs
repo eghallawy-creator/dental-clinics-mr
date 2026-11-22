@@ -91,6 +91,8 @@ if(args.Contains("--ensure-demo-schema")){
     await using var schemaDb=MultiTenantDbContext.Create<DentalDb,TenantInfo>(systemTenant,options);
     await schemaDb.Database.EnsureCreatedAsync();
     await PlatformSchemaBootstrap.EnsureDevelopmentSchemaAsync(schemaDb);
+    await ClinicalBillingSchemaBootstrap.EnsureDevelopmentSchemaAsync(schemaDb);
+    await AppointmentQueueSchemaBootstrap.EnsureDevelopmentSchemaAsync(schemaDb);
     return;
 }
 if(args.Contains("--bootstrap-demo")){
@@ -414,7 +416,7 @@ api.MapPost("/invoices",async(CreateInvoice input,ClaimsPrincipal user,DentalDb 
 api.MapPost("/payments",async(CreatePayment input,ClaimsPrincipal user,DentalDb db)=>{
     var clinic=Security.Clinic(user);
     if(input.OperationId==Guid.Empty||!Validation.Amount(input.AmountMru)||
-       !new[]{"cash","bankily","masrvi","bank_transfer"}.Contains(input.Method))return Results.BadRequest();
+       !new[]{"cash","bankily","masrvi","sedad","bimbank","bci_pay","amanty","bank_transfer"}.Contains(input.Method))return Results.BadRequest();
     // The route-group filter supplies SERIALIZABLE isolation and RLS context.
     var repeat=await db.Payments.AsNoTracking().FirstOrDefaultAsync(p=>p.TenantId==clinic.ToString("D")&&p.OperationId==input.OperationId);
     if(repeat!=null){
@@ -445,6 +447,7 @@ api.MapMedicalAlerts();
 api.MapMedicationRequests();
 api.MapAppointmentWorkflow();
 api.MapBillingDetails();
+api.MapTreatmentBilling();
 api.MapPlatformAdminRoutes();
 api.MapFhirPreview();
 api.MapDeviceEndpoints();
