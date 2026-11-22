@@ -48,8 +48,9 @@ for index, match in enumerate(table_matches):
     if ".localOnly" in match.group(0):
         local_only_tables.add(table_name)
 
-if "sync_conflicts" not in local_only_tables:
-    raise SystemExit("FAIL: sync_conflicts must remain a local-only table")
+for required_local_table in ("sync_conflicts", "sync_metadata"):
+    if required_local_table not in local_only_tables:
+        raise SystemExit(f"FAIL: {required_local_table} must remain a local-only table")
 
 stream_table_names = set()
 
