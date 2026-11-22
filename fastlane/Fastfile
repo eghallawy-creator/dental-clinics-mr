@@ -87,7 +87,6 @@ platform :android do
     required_env!("ANDROID_STORE_PASSWORD")
     required_env!("ANDROID_KEY_PASSWORD")
     required_env!("ANDROID_KEY_ALIAS")
-    required_env!("PLAY_STORE_JSON_KEY")
     api_url = production_api_url!
     ensure_flutter_lockfile!
     build_number = release_build_number!
@@ -116,8 +115,14 @@ platform :android do
       verification = sh("jarsigner", "-verify", "-verbose", "-certs", aab)
       UI.user_error!("Android AAB is not signed or its signature cannot be verified.") unless verification.match?(/jar verified\./i)
 
+      play_store_auth = if ENV["GOOGLE_APPLICATION_CREDENTIALS"].to_s != "" && File.file?(ENV["GOOGLE_APPLICATION_CREDENTIALS"])
+        { json_key: ENV["GOOGLE_APPLICATION_CREDENTIALS"] }
+      else
+        { json_key_data: required_env!("PLAY_STORE_JSON_KEY") }
+      end
+
       upload_to_play_store(
-        json_key_data: ENV.fetch("PLAY_STORE_JSON_KEY"),
+        **play_store_auth,
         aab: aab,
         package_name: APP_ID,
         track: "internal",
