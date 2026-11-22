@@ -194,22 +194,27 @@ public static class FinanceLedgerEndpoints
                 CreatedBy = Security.Actor(user)
             };
             db.JournalEntries.Add(entry);
-            for (var i = 0; i < input.Lines.Count; i++)
+            try
             {
-                var line = input.Lines[i];
-                db.JournalLines.Add(new JournalLine
+                // Insert the draft parent first; SQL triggers on JournalLines require it to exist.
+                await db.SaveChangesAsync();
+                for (var i = 0; i < input.Lines.Count; i++)
                 {
-                    ClinicId = Security.Clinic(user),
-                    JournalEntryId = entry.Id,
-                    AccountId = line.AccountId,
-                    LineNumber = i + 1,
-                    Description = line.Description.Trim(),
-                    DebitMru = line.DebitMru,
-                    CreditMru = line.CreditMru
-                });
+                    var line = input.Lines[i];
+                    db.JournalLines.Add(new JournalLine
+                    {
+                        ClinicId = Security.Clinic(user),
+                        JournalEntryId = entry.Id,
+                        AccountId = line.AccountId,
+                        LineNumber = i + 1,
+                        Description = line.Description.Trim(),
+                        DebitMru = line.DebitMru,
+                        CreditMru = line.CreditMru
+                    });
+                }
+                Security.Audit(db, user, "ledger.journal_entry.created", "journal_entry", entry.Id);
+                await db.SaveChangesAsync();
             }
-            Security.Audit(db, user, "ledger.journal_entry.created", "journal_entry", entry.Id);
-            try { await db.SaveChangesAsync(); }
             catch (DbUpdateException) { return Results.Conflict(new { error = "journal_entry_conflict" }); }
             return Results.Created("/api/v1/finance/journal-entries/" + entry.Id,
                 new { entry.Id, entry.EntryNumber, entry.Status, entry.Version, repeated = false });
@@ -313,6 +318,9 @@ public static class FinanceLedgerEndpoints
                 CreatedBy = Security.Actor(user)
             };
             db.JournalEntries.Add(reversal);
+            try { await db.SaveChangesAsync(); }
+            catch (DbUpdateException) { return Results.Conflict(new { error = "journal_reversal_conflict" }); }
+
             foreach (var line in originalLines)
             {
                 db.JournalLines.Add(new JournalLine
