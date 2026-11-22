@@ -64,6 +64,12 @@ jobs:
         run: dotnet build backend/Dental.Api -c Release
       - name: Create synthetic schema with migrator role
         run: dotnet run --project backend/Dental.Api --configuration Release --no-build -- --ensure-demo-schema
+      - name: Apply platform subscription schema migration
+        env:
+          PGPASSWORD: ${{ env.DENTAL_DB_MIGRATOR_PASSWORD }}
+        run: |
+          psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
+            -f infra/migrations/20261122_platform_subscription_management.sql
       - name: Provision RLS signing secret after schema creation
         run: sh infra/postgres/provision-rls-secret.sh
       - name: Apply FORCE RLS and composite tenant constraints
