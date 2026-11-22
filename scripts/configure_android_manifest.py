@@ -12,7 +12,7 @@ TARGET_API_LEVEL = 36
 
 
 def set_attribute(tag: str, name: str, value: str) -> str:
-    pattern = re.compile(rf'\\b{re.escape(name)}="[^"]*"')
+    pattern = re.compile(rf'\b{re.escape(name)}="[^"]*"')
     replacement = f'{name}="{value}"'
     if pattern.search(tag):
         return pattern.sub(replacement, tag, count=1)
@@ -23,7 +23,7 @@ if not MANIFEST.is_file():
     raise SystemExit(f"Generated Android manifest not found: {MANIFEST}")
 
 source = MANIFEST.read_text(encoding="utf-8")
-match = re.search(r"<application\\b[^>]*>", source, re.DOTALL)
+match = re.search(r"<application\b[^>]*>", source, re.DOTALL)
 if not match:
     raise SystemExit("AndroidManifest.xml does not contain an application element")
 
@@ -41,42 +41,42 @@ if not gradle_file.is_file():
 gradle = gradle_file.read_text(encoding="utf-8")
 if gradle_file == APP_GRADLE_KTS:
     gradle, compile_count = re.subn(
-        r"\\bcompileSdk\\s*=\\s*flutter\\.compileSdkVersion\\b",
+        r"\bcompileSdk\s*=\s*flutter\.compileSdkVersion\b",
         "compileSdk = maxOf(flutter.compileSdkVersion, 36)",
         gradle,
         count=1,
     )
     if compile_count == 0 and not re.search(
-        r"\\bcompileSdk\\s*=\\s*(?:maxOf\\(flutter\\.compileSdkVersion,\\s*36\\)|36)\\b",
+        r"\bcompileSdk\s*=\s*(?:maxOf\(flutter\.compileSdkVersion,\s*36\)|36)\b",
         gradle,
     ):
         raise SystemExit("Could not set Android compileSdk to at least API 36.")
 
     gradle, target_count = re.subn(
-        r"\\btargetSdk\\s*=\\s*flutter\\.targetSdkVersion\\b",
+        r"\btargetSdk\s*=\s*flutter\.targetSdkVersion\b",
         "targetSdk = 36",
         gradle,
         count=1,
     )
-    if target_count == 0 and not re.search(r"\\btargetSdk\\s*=\\s*36\\b", gradle):
+    if target_count == 0 and not re.search(r"\btargetSdk\s*=\s*36\b", gradle):
         raise SystemExit("Could not set Android targetSdk to API 36.")
 else:
     gradle, compile_count = re.subn(
-        r"\\bcompileSdkVersion\\s+flutter\\.compileSdkVersion\\b",
+        r"\bcompileSdkVersion\s+flutter\.compileSdkVersion\b",
         "compileSdkVersion 36",
         gradle,
         count=1,
     )
-    if compile_count == 0 and not re.search(r"\\bcompileSdkVersion\\s+36\\b", gradle):
+    if compile_count == 0 and not re.search(r"\bcompileSdkVersion\s+36\b", gradle):
         raise SystemExit("Could not set Android compileSdkVersion to API 36.")
 
     gradle, target_count = re.subn(
-        r"\\btargetSdkVersion\\s+flutter\\.targetSdkVersion\\b",
+        r"\btargetSdkVersion\s+flutter\.targetSdkVersion\b",
         "targetSdkVersion 36",
         gradle,
         count=1,
     )
-    if target_count == 0 and not re.search(r"\\btargetSdkVersion\\s+36\\b", gradle):
+    if target_count == 0 and not re.search(r"\btargetSdkVersion\s+36\b", gradle):
         raise SystemExit("Could not set Android targetSdkVersion to API 36.")
 
 gradle_file.write_text(gradle, encoding="utf-8")
