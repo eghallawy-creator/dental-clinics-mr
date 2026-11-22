@@ -35,11 +35,21 @@ jobs:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://127.0.0.1:5000
       DENTAL_TEST_BASE: http://127.0.0.1:5000
+      DENTAL_SYNC_RSA_PRIVATE_KEY_PATH: /tmp/dental-sync-ci-private.pem
+      DENTAL_SYNC_KEY_ID: ci-dental-sync-1
+      DENTAL_SYNC_ISSUER: dental-mr-sync-ci
+      DENTAL_SYNC_AUDIENCE: dental-powersync
+      DENTAL_POWERSYNC_ENDPOINT: https://sync.example.invalid
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Generate ephemeral CI-only PowerSync signing key
+        run: |
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 \
+            -out "$DENTAL_SYNC_RSA_PRIVATE_KEY_PATH"
+          chmod 600 "$DENTAL_SYNC_RSA_PRIVATE_KEY_PATH"
       - name: Build .NET API
         run: dotnet build backend/Dental.Api -c Release
       - name: Bootstrap synthetic test clinics
