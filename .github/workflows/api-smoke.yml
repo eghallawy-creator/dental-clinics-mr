@@ -136,14 +136,16 @@ jobs:
           SQL
           psql -h "$PGHOST" -U "$POSTGRES_USER" -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 <<'SQL'
           CREATE ROLE dental_secret_probe NOLOGIN;
-          GRANT SELECT ON TABLE public."DentalRlsSecrets" TO dental_secret_probe;
+          GRANT SELECT, UPDATE ON TABLE public."DentalRlsSecrets" TO dental_secret_probe;
           SQL
           PGPASSWORD="$DENTAL_DB_ADMIN_PASSWORD" sh infra/postgres/provision-rls-secret.sh
           psql -h "$PGHOST" -U "$POSTGRES_USER" -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 <<'SQL'
           DO $secret_probe$
           BEGIN
               IF has_table_privilege('dental_secret_probe', 'public."DentalRlsSecrets"', 'SELECT')
-                 OR has_any_column_privilege('dental_secret_probe', 'public."DentalRlsSecrets"', 'SELECT') THEN
+                 OR has_table_privilege('dental_secret_probe', 'public."DentalRlsSecrets"', 'UPDATE')
+                 OR has_any_column_privilege('dental_secret_probe', 'public."DentalRlsSecrets"', 'SELECT')
+                 OR has_any_column_privilege('dental_secret_probe', 'public."DentalRlsSecrets"', 'UPDATE') THEN
                   RAISE EXCEPTION 'Secret provisioning left an untrusted role able to read the HMAC key';
               END IF;
           END
