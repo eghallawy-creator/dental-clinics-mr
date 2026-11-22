@@ -1,8 +1,30 @@
 name: pgBackRest synthetic backup and PITR restore
 
 on:
-  workflow_call:
+  pull_request:
+    paths:
+      - '.github/workflows/pgbackrest-synthetic.yml'
+      - 'infra/backup/**'
+      - 'infra/compose.yaml'
+      - 'scripts/drill_pgbackrest_*.sh'
+      - 'scripts/pgbackrest_*.sh'
+      - 'scripts/validate_offsite_s3_host.py'
+      - 'scripts/test_offsite_s3_host.py'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/pgbackrest-synthetic.yml'
+      - 'infra/backup/**'
+      - 'infra/compose.yaml'
+      - 'scripts/drill_pgbackrest_*.sh'
+      - 'scripts/pgbackrest_*.sh'
+      - 'scripts/validate_offsite_s3_host.py'
+      - 'scripts/test_offsite_s3_host.py'
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
