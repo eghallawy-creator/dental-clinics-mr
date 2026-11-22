@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Net;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Http.Features;
@@ -53,11 +54,14 @@ public static class MedicalFileEndpoints
     private static bool IsSecureTransport(HttpContext context, IWebHostEnvironment environment)
     {
         if (context.Request.IsHttps) return true;
+        if (!environment.IsDevelopment()) return false;
+
         var host = context.Request.Host.Host;
-        return environment.IsDevelopment() &&
-            (host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
-             host.Equals("127.0.0.1", StringComparison.Ordinal) ||
-             host.Equals("::1", StringComparison.Ordinal));
+        var localHost = host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+                        host.Equals("127.0.0.1", StringComparison.Ordinal) ||
+                        host.Equals("::1", StringComparison.Ordinal);
+        var remoteAddress = context.Connection.RemoteIpAddress;
+        return localHost && remoteAddress is not null && IPAddress.IsLoopback(remoteAddress);
     }
 
     public static IEndpointRouteBuilder MapMedicalFiles(this IEndpointRouteBuilder api)
@@ -148,7 +152,9 @@ public static class MedicalFileEndpoints
                 return Results.BadRequest(new { error = "incomplete_upload" });
 
             var extra = new byte[1];
-            if (await context.Request.Body.ReadAsync(extra.AsMemory(), context.RequestAborted) != 0)
+            var extraRead = await context.Request.Body.ReadAsync(extra.AsMemory(), context.RequestAborted);
+            CryptographicOperations.ZeroMemory(extra);
+            if (extraRead != 0)
                 return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
 
             if (!TryDetectContentType(bytes, out var detectedType))
