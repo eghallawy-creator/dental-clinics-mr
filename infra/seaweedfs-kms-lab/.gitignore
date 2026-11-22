@@ -1,0 +1,4 @@
+.env
+s3-kms.json
+*.log
+__pycache__/
