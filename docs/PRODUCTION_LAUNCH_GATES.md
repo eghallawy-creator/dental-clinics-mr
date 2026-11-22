@@ -20,7 +20,7 @@ Default branch snapshot reviewed: `main` at `90c56cb3f576b1012497978a5e765bb009d
 | Medical files | PR #42 contains the API foundation. PR #60 is closed; PR #62 is the active Draft stacked on #42 and adds Tus/SSE-KMS/ClamAV plus a synthetic OpenBao lab. Its tests and KMS round-trip have not executed. | No production clinical-file service or coordinated DB+object+key restore proof |
 | Tenant isolation | PR #43 is the combined RLS path. PR #53 is closed as superseded; PR #59 is the current append-only audit/runtime-role hardening follow-up. | No production tenant-isolation sign-off |
 | Sync/mobile | PR #43 wires the encrypted local database/session and first patient-write lane; other clinical tables remain download-only. PR #47 is the mobile QA/release draft. | Do not advertise a complete encrypted offline EHR |
-| CI | Latest observed PR #56 head `fa481dc` (14:52 UTC) and PR #62 head `63ecdaf` (14:59 UTC) runs completed as failures with empty job-step lists. No application tests or KMS lab steps executed. | No successful CI evidence for the release candidate |
+| CI | The latest observed PR #56 head `9b18ac6` (15:55 UTC) and PR #62 head `63ecdaf` (14:59 UTC) runs completed as failures with empty job-step lists. No application tests or KMS lab steps executed. | No successful CI evidence for the release candidate |
 | Branch controls | The branches endpoint reported `protected:false` for `main`; the branch-protection endpoint was not readable through the current integration | Owner must verify and enable a main-branch ruleset manually |
 
 Relevant stacked Draft PRs observed on 2026-11-22: #31 (RLS release gate), #37 (pgBackRest/Restic), #42 (medical-file API), #43 (combined RLS/subscriptions, based on #31), #47 (mobile QA/release), #54 (CI quality gate), #56 (production readiness), #59 (RLS runtime-role/audit hardening, based on #43), and #62 (Tus/KMS, based on #42). PR #60 is closed. Other feature PRs must be rechecked before release. Stacked PRs must be reviewed in dependency order, not merged independently.
@@ -258,7 +258,7 @@ Use Law No. 2017-020 of 22 July 2017 and APD's compliance guide as the starting 
 Before processing real records:
 - identify each clinic as controller or joint controller where applicable, and the platform provider's processor role;
 - prepare the processing register: purposes, categories, sources, recipients, access roles, retention, security measures, subprocessors and international transfers;
-- determine with APD whether the specific processing requires a declaration/receipt or prior authorization. Article 33 sets the general declaration regime outside statutory exemptions and Article 37 cases; Article 37 includes health research and interconnection of files;
+- obtain a written APD/legal determination of the applicable formalities for the exact clinic and platform roles. Articles 12–15 govern sensitive health data and the permitted bases/conditions for health processing; Article 32 lists prior-formality exemptions (including written consent), while Article 33 establishes the general declaration regime outside Articles 32 and 37 and says the receipt is what permits implementation. Do not treat a consent screen as a substitute for the other legal duties;
 - do not enable inter-clinic record exchange until the required APD authorization and legal basis are confirmed;
 - identify the physical location of primary data, backups, logs, support access and subprocessors. Assess transfers to each third country under Articles 20–22 and the latest APD deliberations;
 - apply APD Deliberation 004/2025 (modified, published 30 April 2026), which publishes the adequate-protection country list and requires prior APD authorization for transfers to countries outside that list;
@@ -303,8 +303,6 @@ The release remains **NO-GO** until all are evidenced and signed:
 - [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https)
 - [Docker Compose production deployments](https://docs.docker.com/compose/how-tos/production/)
 - [Docker Compose secrets](https://docs.docker.com/compose/how-tos/use-secrets/)
-- [Docker Compose production deployments](https://docs.docker.com/compose/how-tos/production/)
-- [Docker Compose secrets](https://docs.docker.com/compose/how-tos/use-secrets/)
 - [PostgreSQL 17 continuous archiving and PITR](https://www.postgresql.org/docs/17/continuous-archiving.html)
 - [SeaweedFS server-side encryption](https://github.com/seaweedfs/seaweedfs/wiki/Server-Side-Encryption)
 - [OpenBao Transit encryption](https://openbao.org/docs/next/secrets/transit/)
@@ -312,6 +310,7 @@ The release remains **NO-GO** until all are evidenced and signed:
 - [Trivy container image scanning and SBOM](https://trivy.dev/docs/latest/guide/target/container_image/)
 - [OWASP ASVS 5.0](https://asvs.owasp.org/)
 - [Mauritania Law 2017-020 — APD copy](https://www.apd.mr/fr/wp-content/uploads/2023/10/Loi-2017-020-sur-la-protection-des-donnees-a-caractere-personnel.pdf)
+- [APD prior-formality guidance and forms](https://www.apd.mr/fr/formalites-prealables/)
 - [APD compliance guide](https://www.apd.mr/fr/wp-content/uploads/2024/04/Guide-de-conformite-Fr.pdf)
 - [APD Deliberation 004/2025 (modified): cross-border transfers and adequate-protection country list](https://www.apd.mr/%D9%85%D8%AF%D8%A7%D9%88%D9%84%D8%A9-%D8%B1%D9%82%D9%85-004-2025%D8%8C-%D9%85%D8%B9%D8%AF%D9%91%D9%84%D8%A9%D8%8C-%D8%AA%D8%AD%D8%AF%D8%AF-%D8%B4%D8%B1%D9%88%D8%B7-%D9%88%D9%82%D9%88%D8%A7%D8%B9%D8%AF-%D8%A5%D8%AC%D8%B1%D8%A7%D8%A1%D8%A7/)
 - [APD Deliberation 005/2025 (modified): minimum conditions for foreign cloud services](https://www.apd.mr/%D9%85%D8%AF%D8%A7%D9%88%D9%84%D8%A9-%D8%B1%D9%82%D9%85-005-2025%D8%8C-%D9%85%D8%B9%D8%AF%D9%91%D9%84%D8%A9%D8%8C-%D8%AA%D8%AA%D8%B9%D9%84%D9%91%D9%82-%D8%A8%D8%A7%D9%84%D8%B4%D8%B1%D9%88%D8%B7-%D8%A7%D9%84%D8%AF%D9%86%D9%8A%D8%A7-%D8%A7/)
