@@ -15,6 +15,25 @@ void main() {
       expect(MedicalTusClient.contentTypeForFileName('without-extension'), isNull);
     });
 
+    test('requires the exact authoritative Upload-Offset after PATCH', () {
+      expect(
+        MedicalTusClient.requirePatchOffset({'upload-offset': '1024'}, 1024),
+        1024,
+      );
+      expect(
+        () => MedicalTusClient.requirePatchOffset({}, 1024),
+        throwsA(isA<StateError>()),
+      );
+      expect(
+        () => MedicalTusClient.requirePatchOffset({'upload-offset': 'invalid'}, 1024),
+        throwsA(isA<StateError>()),
+      );
+      expect(
+        () => MedicalTusClient.requirePatchOffset({'upload-offset': '1023'}, 1024),
+        throwsA(isA<StateError>()),
+      );
+    });
+
     test('keeps the server contract maximum at 64 MiB', () {
       expect(MedicalTusClient.maxFileBytes, 64 * 1024 * 1024);
       expect(MedicalTusClient.chunkBytes, 1024 * 1024);
