@@ -30,6 +30,7 @@ public static class ClinicalFileEndpoints
             IEnvelopeEncryptionService envelopeEncryption,
             IOptions<SeaweedS3Options> storageOptions,
             IOptions<ClamAvOptions> clamAvOptions,
+            IOptions<KmsEnvelopeOptions> kmsOptions,
             CancellationToken cancellationToken) =>
         {
             var clinicId = Security.Clinic(user);
@@ -49,7 +50,8 @@ public static class ClinicalFileEndpoints
 
             var maxBytes = storageOptions.Value.MaxObjectBytes;
             if (contentLength <= 0 || contentLength > maxBytes ||
-                contentLength > clamAvOptions.Value.MaxScanBytes)
+                contentLength > clamAvOptions.Value.MaxScanBytes ||
+                contentLength > kmsOptions.Value.MaxPlaintextBytes)
                 return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
 
             var mediaType = context.Request.ContentType?.Split(';', 2)[0].Trim();
