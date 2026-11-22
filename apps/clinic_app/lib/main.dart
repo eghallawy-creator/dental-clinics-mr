@@ -576,11 +576,10 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
         );
         if (cached.isNotEmpty) {
           await session.database.database.execute(
-            'UPDATE patients SET name = ?, phone = ?, updated_at = ? WHERE id = ?',
+            'UPDATE patients SET name = ?, phone = ? WHERE id = ?',
             [
               result['name'],
               result['phone'].isEmpty ? null : result['phone'],
-              DateTime.now().toUtc().toIso8601String(),
               patient['id'].toString(),
             ],
           );
@@ -1417,11 +1416,10 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
         );
         if (cached.isNotEmpty) {
           await session.database.database.execute(
-            'UPDATE patients SET name = ?, phone = ?, updated_at = ? WHERE id = ?',
+            'UPDATE patients SET name = ?, phone = ? WHERE id = ?',
             [
               result['name'],
               result['phone'].isEmpty ? null : result['phone'],
-              DateTime.now().toUtc().toIso8601String(),
               patient['id'].toString(),
             ],
           );
