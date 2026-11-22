@@ -1,0 +1,126 @@
+import 'package:dental_clinic_mr/clinical_device_key_vault.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class MemoryClinicalSecretStore implements ClinicalDeviceSecretStore {
+  final values = <String, String>{};
+
+  @override
+  Future<String?> read(String key) async => values[key];
+
+  @override
+  Future<void> write(String key, String value) async {
+    values[key] = value;
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    values.remove(key);
+  }
+}
+
+void main() {
+  test('creates a device-bound 256-bit key exactly once', () async {
+    final store = MemoryClinicalSecretStore();
+    final vault = ClinicalDeviceKeyVault(store);
+
+    final first = await vault.loadOrCreate(databaseFileExists: false);
+    final second = await vault.loadOrCreate(databaseFileExists: false);
+
+    expect(first.databaseKey, second.databaseKey);
+    expect(first.deviceId, second.deviceId);
+    expect(first.keyId, second.keyId);
+    expect(first.databaseKey.length, greaterThanOrEqualTo(43));
+  });
+
+  test('encrypted recovery bundle restores the same DB key on a new device', () async {
+    final originalVault = ClinicalDeviceKeyVault(MemoryClinicalSecretStore());
+    final original = await originalVault.loadOrCreate(databaseFileExists: false);
+    final recovery = await originalVault.createRecoveryMaterial();
+
+    expect(recovery.recoveryCode, isNotEmpty);
+    expect(recovery.encryptedBundle, isNot(contains(original.databaseKey)));
+    expect(recovery.encryptedBundle, isNot(contains(recovery.recoveryCode)));
+
+    final newStore = MemoryClinicalSecretStore();
+    final newVault = ClinicalDeviceKeyVault(newStore);
+    await newVault.restoreFromRecoveryMaterial(
+      encryptedBundle: recovery.encryptedBundle,
+      recoveryCode: recovery.recoveryCode,
+      databaseFileExists: false,
+    );
+    final restored = await newVault.loadOrCreate(databaseFileExists: false);
+
+    expect(restored.databaseKey, original.databaseKey);
+    expect(restored.keyId, original.keyId);
+    expect(restored.deviceId, isNot(original.deviceId));
+  });
+
+  test('wrong recovery code and tampered bundle fail closed', () async {
+    final source = ClinicalDeviceKeyVault(MemoryClinicalSecretStore());
+    await source.loadOrCreate(databaseFileExists: false);
+    final recovery = await source.createRecoveryMaterial();
+
+    final wrongCodeVault = ClinicalDeviceKeyVault(MemoryClinicalSecretStore());
+    await expectLater(
+      wrongCodeVault.restoreFromRecoveryMaterial(
+        encryptedBundle: recovery.encryptedBundle,
+        recoveryCode: 'A' * recovery.recoveryCode.length,
+        databaseFileExists: false,
+      ),
+      throwsA(anything),
+    );
+    expect(
+      await wrongCodeVault.store.read(ClinicalDeviceKeyVault.databaseKeyName),
+      isNull,
+    );
+
+    final tampered = recovery.encryptedBundle.replaceFirst('"ciphertext":"', '"ciphertext":"AA');
+    final tamperedVault = ClinicalDeviceKeyVault(MemoryClinicalSecretStore());
+    await expectLater(
+      tamperedVault.restoreFromRecoveryMaterial(
+        encryptedBundle: tampered,
+        recoveryCode: recovery.recoveryCode,
+        databaseFileExists: false,
+      ),
+      throwsA(anything),
+    );
+    expect(
+      await tamperedVault.store.read(ClinicalDeviceKeyVault.databaseKeyName),
+      isNull,
+    );
+  });
+
+  test('missing key cannot silently create a new key for an existing DB file', () async {
+    final vault = ClinicalDeviceKeyVault(MemoryClinicalSecretStore());
+    await expectLater(
+      vault.loadOrCreate(databaseFileExists: true),
+      throwsStateError,
+    );
+    expect(
+      await vault.store.read(ClinicalDeviceKeyVault.databaseKeyName),
+      isNull,
+    );
+  });
+
+  test('recovery never overwrites an existing device key', () async {
+    final source = ClinicalDeviceKeyVault(MemoryClinicalSecretStore());
+    await source.loadOrCreate(databaseFileExists: false);
+    final recovery = await source.createRecoveryMaterial();
+
+    final targetStore = MemoryClinicalSecretStore();
+    final target = ClinicalDeviceKeyVault(targetStore);
+    final existing = await target.loadOrCreate(databaseFileExists: false);
+    await expectLater(
+      target.restoreFromRecoveryMaterial(
+        encryptedBundle: recovery.encryptedBundle,
+        recoveryCode: recovery.recoveryCode,
+        databaseFileExists: false,
+      ),
+      throwsStateError,
+    );
+    expect(
+      (await target.loadOrCreate(databaseFileExists: false)).databaseKey,
+      existing.databaseKey,
+    );
+  });
+}
