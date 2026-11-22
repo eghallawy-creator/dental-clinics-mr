@@ -83,6 +83,25 @@ public static class ClinicalFileEndpoints
                 if (copied != contentLength)
                     return Results.BadRequest(new { error = "content_length_mismatch" });
 
+                // Do not trust a caller-supplied Content-Type. Validate the file signature
+                // before creating metadata or writing bytes to object storage.
+                var signature = new byte[132];
+                var signatureLength = 0;
+                await using (var signatureStream = new FileStream(tempPath, FileMode.Open, FileAccess.Read,
+                    FileShare.Read, 256, FileOptions.Asynchronous | FileOptions.SequentialScan))
+                {
+                    while (signatureLength < signature.Length)
+                    {
+                        var read = await signatureStream.ReadAsync(
+                            signature.AsMemory(signatureLength), cancellationToken);
+                        if (read == 0) break;
+                        signatureLength += read;
+                    }
+                }
+
+                if (!ClinicalMediaTypeSniffer.Matches(signature.AsSpan(0, signatureLength), mediaType))
+                    return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+
                 var existing = await db.ClinicalFiles.FirstOrDefaultAsync(
                     f => f.TenantId == clinicKey && f.OperationId == operationId, cancellationToken);
                 ClinicalFile file;
