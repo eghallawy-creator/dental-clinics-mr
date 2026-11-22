@@ -141,6 +141,28 @@ stores bytes in PostgreSQL for testing; pgBackRest protects the database content
 Restic becomes the file/object-store backup path when external clinical attachments are
 implemented. Do not back up an active PostgreSQL data directory with Restic.
 
+## SeaweedFS restore dependency
+
+A production SeaweedFS recovery must protect **both** object bytes and filer metadata:
+the file/volume data plane can be backed up or continuously mirrored with the
+SeaweedFS filer backup/replication facilities, while filer namespace and file-to-chunk
+mappings require a matching metadata backup (for example, `fs.meta.save` /
+`fs.meta.load`, or the supported continuous metadata-backup path). A metadata-only
+snapshot does not contain the medical image bytes, and copied volume data without its
+matching metadata is not a complete file-store recovery.
+
+The backup point must be consistent across those two layers. Use a documented
+write-quiesce window for an offline snapshot or a supported resumable replication
+checkpoint; do not combine unrelated timestamps. After recovery, verify metadata and
+file contents with the SeaweedFS verification tools before reconnecting the API.
+
+PR #32 currently provides only a disposable synthetic S3 lab. It does not deploy the
+production filer, mirror object bytes, export filer metadata, or implement the
+medical-file API. Therefore `DENTAL_BACKUP_SOURCE_DIR` remains an explicit
+integration boundary, not a live patient-file backup. Do not enable the Restic timer
+until the real object-store export and its restore procedure have been implemented
+and tested.
+
 No backup or restore endpoint is exposed through the public clinic API. Production
 restore remains an infrastructure-operator action, performed against an isolated target
 until the restore is verified and explicitly approved.
@@ -179,6 +201,34 @@ client-side repository encryption compatibility for the pinned tools; they do no
 off-host disaster recovery, SeaweedFS multi-node durability, Object Lock/immutability,
 TLS certificate deployment, independent host failure recovery, production IAM scoping,
 or legal approval for health-data residency.
+
+## Clean-host recovery sequence
+
+The synthetic drills restore into disposable, empty targets; they do not authorize
+an in-place production overwrite. For a disaster-recovery rehearsal:
+
+1. Provision an isolated replacement host and empty PostgreSQL data volume. Keep
+   application traffic stopped and retain the original host/repository unchanged.
+2. Restore from the selected remote pgBackRest repository explicitly
+   (`--repo=2`) and choose a recorded UTC target time. Use
+   `--type=time --target=... --target-action=promote`; ensure the generated
+   `restore_command` reads WAL from the same repository used for the restore.
+3. Start the restored PostgreSQL cluster with archiving disabled until the
+   operator deliberately promotes it. Confirm recovery completed
+   (`pg_is_in_recovery() = false`), run `pgbackrest check`, inspect the
+   restore logs, and compare application-level record counts and integrity checks.
+4. Restore Restic data to a staging directory, never over the live object store.
+   Verify the repository, manifest and SHA-256 hashes before any object is made
+   available to the application.
+5. If SeaweedFS is in use, restore its volume data and matching filer metadata from
+   the same recovery point, then run the SeaweedFS file/volume verification tools.
+6. Run API health checks and cross-clinic RLS tests using synthetic accounts.
+   Keep the replacement isolated until the operator approves traffic cutover.
+
+A physical pgBackRest restore recovers the PostgreSQL cluster, not one clinic.
+Single-clinic recovery requires a separately designed logical export/restore with
+foreign-key ordering, audit preservation and RLS verification. No such production
+procedure is claimed by this PR.
 
 ## Scheduling and operational readiness
 
@@ -226,6 +276,15 @@ The sample timers use UTC and are a starting point, **not an approved clinic RPO
 WAL archiving is continuous while PostgreSQL runs. If every configured repository is
 unavailable, PostgreSQL cannot safely recycle the unarchived WAL and disk usage can
 grow; monitor the WAL spool, `pg_wal`, free disk and remote health.
+
+The Compose overlay persists `/var/spool/pgbackrest` in the named
+`dental_pgbackrest_spool` volume and persists pgBackRest logs separately. This is
+mandatory with `archive-async=y`: never use tmpfs or an ephemeral container layer
+for the spool, and never delete/recreate the spool volume while PostgreSQL is
+running. A lost asynchronous WAL queue can create a PITR gap even if the database
+container itself remains healthy. The production S3 template also enables async
+archiving; provision the spool and log directories as durable, postgres-owned
+paths on the database host before enabling it.
 
 ### Host configuration (after review/merge and target-host approval)
 
