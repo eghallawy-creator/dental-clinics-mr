@@ -50,6 +50,15 @@ grep -F -- "--one-file-system" "$RESTIC_TEST_LOG" >/dev/null || {
   printf '%s\n' 'FAIL: off-site backup did not restrict traversal to one filesystem.' >&2
   exit 1
 }
+grep -F "check --read-data-subset=5%" "$RESTIC_TEST_LOG" >/dev/null || {
+  printf '%s\n' 'FAIL: off-site backup did not perform the default partial data check.' >&2
+  exit 1
+}
+DENTAL_RESTIC_VERIFY_FULL=1 bash "$script"
+grep -F "check --read-data" "$RESTIC_TEST_LOG" >/dev/null || {
+  printf '%s\n' 'FAIL: full Restic verification opt-in was ignored.' >&2
+  exit 1
+}
 
 RESTIC_REPOSITORY="local:$work/not-offsite" bash "$script" >/dev/null 2>&1 && {
   printf '%s\n' 'FAIL: local Restic repository was accepted by off-site wrapper.' >&2
