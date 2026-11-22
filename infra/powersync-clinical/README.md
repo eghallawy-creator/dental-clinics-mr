@@ -98,18 +98,22 @@ enforced. Never grant the mobile app direct write credentials to PostgreSQL.
 
 Still required before clinical use:
 
-1. PostgreSQL integration tests proving every stream excludes the other clinic
-   and every role sees only its authorized tables/columns.
-2. Flutter synced schema matching the exact stream table and column names.
-3. Production encrypted database opening with a device-bound key provider;
-   the existing encrypted test lab still uses fake data only.
-4. Signed offline authorization leases with bounded expiry, device binding,
-   recovery, rotation and revocation behavior.
-5. Durable upload queue through ASP.NET endpoints, with operation IDs,
-   transactional semantics, replay safety and explicit conflict handling.
-6. Tests for token expiry, disabled staff, suspended clinics, revoked devices,
-   reconnect, partial upload failure, duplicate delivery and two-device edits.
-7. Encrypted backup/restore drills and independent medical-data security review.
+1. Obtain a successful CI run for the PostgreSQL stream test. It executes all
+   twelve example SQL queries against the actual CI PostgreSQL schema for two
+   clinics and five roles, using a test-only auth.parameter() shim. The actual
+   PowerSync Service config still needs a Service-side validation run.
+2. Connect the encrypted clinical database and connector to the Flutter app
+   lifecycle; automated tests currently use synthetic records only.
+3. Expand API-backed upload transactions to appointments, visits, billing,
+   alerts, odontogram, treatment plans and laboratory cases, each with
+   domain-specific idempotency and conflict rules.
+4. Implement signed offline authorization leases, trusted-device registration,
+   device-bound proof, lease expiry, remote revocation and reconnect behavior.
+5. Add recovery-code presentation/rotation UX and production key-rotation drills.
+6. Run encrypted backup/restore drills on Android, iOS and Windows, including
+   interrupted backup, wrong recovery code, lost device and key recovery.
+7. Complete two-device outage/reconnect tests and independent clinical/security
+   review before any real patient data is used.
 
 No real patient data, clinical deployment, or merge to main is approved by
 this configuration example.
