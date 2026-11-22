@@ -125,7 +125,7 @@ public static class PowerSyncSyncUploadEndpoints
                 input.IssuedAt, input.Nonce, input.BatchHash.ToUpperInvariant())));
             return CryptographicOperations.FixedTimeEquals(expectedProof, suppliedProof);
         }
-        catch (FormatException)
+        catch (Exception exception) when (exception is FormatException or ArgumentException)
         {
             return false;
         }
