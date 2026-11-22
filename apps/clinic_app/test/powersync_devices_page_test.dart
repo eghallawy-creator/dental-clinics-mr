@@ -29,6 +29,7 @@ class FakeDentalApi extends DentalApi {
   final String staffId;
   final devices = <Map<String, dynamic>>[];
   String? issuedToken;
+  bool denyTokenRefresh = false;
 
   @override
   Future<dynamic> call(String method, String path, [Map<String, dynamic>? input]) async {
@@ -45,6 +46,7 @@ class FakeDentalApi extends DentalApi {
       return {'deviceId': id, 'registered': true};
     }
     if (method == 'POST' && path == '/api/v1/sync/token') {
+      if (denyTokenRefresh) throw StateError('device revoked');
       issuedToken = fakeJwt(DateTime.now().toUtc().add(const Duration(minutes: 5)));
       return {
         'token': issuedToken,
@@ -101,6 +103,13 @@ void main() {
     expect(find.text('Dental Clinic App'), findsOneWidget);
     expect(find.textContaining('https://sync.example.invalid'), findsOneWidget);
     expect(find.textContaining(api.issuedToken!), findsNothing);
+
+    // Force a second token request; a revoked device must not keep showing stale credentials.
+    api.denyTokenRefresh = true;
+    await tester.tap(find.text('تسجيل الجهاز والتحقق من الرمز'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('https://sync.example.invalid'), findsNothing);
+    expect(find.textContaining('device revoked'), findsOneWidget);
 
     await tester.tap(find.byTooltip('إيقاف الجهاز'));
     await tester.pumpAndSettle();
