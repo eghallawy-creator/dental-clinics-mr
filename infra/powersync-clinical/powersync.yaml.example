@@ -18,13 +18,9 @@ sync_config:
   path: sync-config.yaml
 
 client_auth:
-  jwks:
-    keys:
-      - kty: oct
-        kid: dental-powersync-v1
-        alg: HS256
-        # Base64URL(UTF-8(DENTAL_POWERSYNC_JWT_SECRET)); never commit this value.
-        k: !env PS_DENTAL_POWERSYNC_JWK_K
+  # The API exposes only public RSA parameters. The private signing key stays
+  # in the API secret mount and is never copied into the PowerSync container.
+  jwks_uri: !env PS_DENTAL_JWKS_URI
   audience:
     - dental-powersync
 
