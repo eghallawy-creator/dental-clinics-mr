@@ -7,6 +7,8 @@ APP_ID = "com.dentalclinics.mr"
 IOS_ROOT = Path("apps/clinic_app/ios")
 PROJECT = IOS_ROOT / "Runner.xcodeproj" / "project.pbxproj"
 RUNNER = IOS_ROOT / "Runner"
+INFO_PLIST = RUNNER / "Info.plist"
+APP_DISPLAY_NAME = "عيادات الأسنان MR"
 
 ENTITLEMENTS = """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -58,4 +60,15 @@ if patched != 3:
         f"Expected to configure Debug, Release and Profile Runner targets for {APP_ID}; patched {patched}."
     )
 PROJECT.write_text(updated, encoding="utf-8")
-print(f"Configured Keychain entitlements for {APP_ID} in Debug, Profile and Release.")
+
+if not INFO_PLIST.is_file():
+    raise SystemExit(f"Generated iOS Info.plist not found: {INFO_PLIST}")
+info = INFO_PLIST.read_text(encoding="utf-8")
+display_name_pattern = re.compile(r"(<key>CFBundleDisplayName</key>\s*<string>).*?(</string>)", re.DOTALL)
+info, display_name_count = display_name_pattern.subn(
+    lambda match: match.group(1) + APP_DISPLAY_NAME + match.group(2), info, count=1
+)
+if display_name_count != 1:
+    raise SystemExit("Could not set CFBundleDisplayName in generated iOS Info.plist")
+INFO_PLIST.write_text(info, encoding="utf-8")
+print(f"Configured Keychain entitlements and display name for {APP_ID}.")
