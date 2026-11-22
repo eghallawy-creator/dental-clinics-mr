@@ -35,11 +35,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Record Python version
         run: python3 --version
-      - name: Run production reference and host preflight tests
-        run: |
-          python3 -m unittest discover -s tests -p "test_production_reference.py" -v
-          python3 -m unittest discover -s tests -p "test_host_preflight.py" -v
-      - name: Compile and test read-only host preflight
+      - name: Compile and run production reference and host preflight tests
         run: |
           python3 -m py_compile infra/production/host_preflight.py
-          python3 -m unittest discover -s infra/production -p "test_host_preflight.py" -v
+          python3 -m unittest discover -s tests -p "test_production_reference.py" -v
+          python3 -m unittest discover -s tests -p "test_host_preflight.py" -v
