@@ -433,7 +433,7 @@ assert claims["clinic_id"] == clinic_a_id
 assert claims["device_id"] == device_a
 assert claims["role"] == "owner" and claims["scope"] == "sync"
 assert claims["iss"] == os.environ["DENTAL_SYNC_ISSUER"]
-assert claims["aud"] == os.environ["DENTAL_SYNC_AUDIENCE"]
+assert os.environ["DENTAL_SYNC_AUDIENCE"] in ([claims["aud"]] if isinstance(claims["aud"], str) else claims["aud"])
 assert claims["exp"] - claims["iat"] == 300
 assert token_result["endpoint"] == os.environ["DENTAL_POWERSYNC_ENDPOINT"]
 assert token_result["expiresInSeconds"] == 300
