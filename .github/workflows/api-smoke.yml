@@ -2,7 +2,7 @@ name: API smoke and tenant isolation
 on:
   pull_request:
   push:
-    branches: [main, "feat/**"]
+    branches: [main]
 permissions:
   contents: read
 jobs:
