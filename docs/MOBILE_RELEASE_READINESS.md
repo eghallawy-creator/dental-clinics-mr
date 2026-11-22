@@ -3,7 +3,7 @@
 ## Implemented in PR #47
 - Flutter client: `apps/clinic_app`; shared Android/iOS/Windows codebase.
 - Flutter stable 3.50.1 (bundled Dart 3.14.0), app minimum Dart 3.13.0, PowerSync Dart 2.6.2 and material_ui 1.11.1.
-- Arabic app shell, session persistence through OS-backed secure storage, API client and existing clinical/financial UI routes.
+- Arabic app shell, session persistence through OS-backed secure storage, API client and existing clinical/financial UI routes. API URL validation now runs before credentials are sent: HTTPS is required except for localhost loopback development endpoints.
 - Automated Flutter static analysis and unit/widget tests.
 - Android API 36 emulator QA: debug APK build, install, Maestro UI flow, secure-storage integration test.
 - iOS Simulator QA: app build/install, Maestro UI flow, secure-storage integration test.
@@ -13,7 +13,7 @@
 - Fastlane 2.242.0 pinned in Gemfile and QA lanes.
 - Android generated manifest: Arabic label, Android OS backup disabled; Gradle compile SDK >=36 and target SDK 36.
 - iOS generated Runner project: Keychain entitlement and Arabic display name.
-- Physical-device helper scripts for Android and iOS exist; these require operator-run hardware validation.
+- Physical-device helper scripts for Android and iOS exist; Android uses `adb reverse` for the local API loopback. These require operator-run hardware validation.
 - Workflow uses immutable action SHAs and read-only repository permissions.
 
 ## Current CI state — 2026-11-22
