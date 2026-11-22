@@ -40,8 +40,25 @@ case "${DENTAL_BACKUP_S3:-0}" in
     ;;
 esac
 
+# Ensure the database service is running after a host reboot, then wait for readiness.
+"${compose[@]}" up --detach postgres
+ready=0
+for _ in $(seq 1 60); do
+  if "${compose[@]}" exec -T postgres pg_isready -U dental_dev -d dental_demo >/dev/null 2>&1; then
+    ready=1
+    break
+  fi
+  sleep 2
+done
+if [[ "$ready" != "1" ]]; then
+  "${compose[@]}" logs postgres >&2 || true
+  printf '%s\\n' 'PostgreSQL did not become ready for the scheduled backup.' >&2
+  exit 1
+fi
+
 # pgBackRest defaults to repo1 for backup. Schedule each configured repository explicitly.
 for repository in "${repositories[@]}"; do
+  "${compose[@]}" exec -T -u postgres postgres pgbackrest --stanza=dental --repo="$repository" check
   printf 'Starting %s backup in repository %s...\n' "$backup_type" "$repository"
   "${compose[@]}" exec -T -u postgres postgres \
     pgbackrest --stanza=dental --repo="$repository" --type="$backup_type" backup
