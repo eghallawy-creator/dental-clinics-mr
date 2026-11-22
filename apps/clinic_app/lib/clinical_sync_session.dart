@@ -25,6 +25,7 @@ class ClinicalSyncSession {
   Timer? _leaseMonitor;
   bool _leaseCheckInProgress = false;
   bool _closed = false;
+  DateTime? _nextLeaseRenewalAttempt;
 
   bool get isOnlineSyncEnabled => connector != null;
   bool get isDatabaseOpen => database.isOpen;
@@ -132,24 +133,38 @@ class ClinicalSyncSession {
     if (_closed || _leaseCheckInProgress || !database.isOpen) return;
     _leaseCheckInProgress = true;
     try {
-      final claims = await leaseManager.verifyStoredLease();
-      final remaining = claims.expiresAt.difference(DateTime.now().toUtc());
-      if (connector != null && remaining <= const Duration(hours: 6)) {
-        await leaseManager.issueOfflineLease();
+      final now = DateTime.now().toUtc();
+      OfflineLeaseClaims claims;
+      try {
+        claims = await leaseManager.verifyStoredLease(now: now);
+      } catch (_) {
+        if (connector != null) {
+          try {
+            await leaseManager.renewIfNeeded(now: now);
+            return;
+          } catch (_) {
+            // If renewal is unavailable, the local expiry check below locks
+            // an expired lease but preserves a still-valid one.
+          }
+        }
+        await _lockIfLeaseInvalid();
+        return;
       }
-    } catch (_) {
-      // If online, try to replace an expired/corrupt lease through the
-      // authenticated device-proof endpoint. A network failure does not
-      // revoke a still-valid lease.
-      if (connector != null) {
+
+      final remaining = claims.expiresAt.difference(now);
+      final renewalDue = _nextLeaseRenewalAttempt == null ||
+          !now.isBefore(_nextLeaseRenewalAttempt!);
+      if (connector != null &&
+          remaining <= const Duration(hours: 6) &&
+          renewalDue) {
         try {
-          await leaseManager.renewIfNeeded();
-          return;
+          await leaseManager.issueOfflineLease(now: now);
+          _nextLeaseRenewalAttempt = null;
         } catch (_) {
-          // The final local verification below decides whether access expired.
+          _nextLeaseRenewalAttempt = now.add(const Duration(minutes: 30));
+          await _lockIfLeaseInvalid();
         }
       }
-      await _lockIfLeaseInvalid();
     } finally {
       _leaseCheckInProgress = false;
     }
