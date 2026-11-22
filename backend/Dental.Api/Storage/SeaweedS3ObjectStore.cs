@@ -56,6 +56,8 @@ public interface IClinicObjectStore
         string contentType, string sha256Hex, CancellationToken cancellationToken);
     Task<ClinicObjectRead?> GetAsync(Guid clinicId, Guid fileId, CancellationToken cancellationToken);
     Task PromoteAsync(Guid clinicId, Guid fileId, CancellationToken cancellationToken);
+    Task<bool> VerifyAsync(Guid clinicId, Guid fileId, long expectedLength, string expectedSha256,
+        CancellationToken cancellationToken);
     Task DeleteAsync(Guid clinicId, Guid fileId, CancellationToken cancellationToken);
 }
 
@@ -161,6 +163,36 @@ public sealed class SeaweedS3ObjectStore(
         }
 
         await client.DeleteObjectAsync(_options.Bucket, source, cancellationToken);
+    }
+
+    public async Task<bool> VerifyAsync(Guid clinicId, Guid fileId, long expectedLength,
+        string expectedSha256, CancellationToken cancellationToken)
+    {
+        if (expectedLength < 1 || string.IsNullOrWhiteSpace(expectedSha256) ||
+            expectedSha256.Length != 64 || !expectedSha256.All(Uri.IsHexDigit))
+            throw new ArgumentException("Expected object length and SHA-256 are required.");
+
+        using var stored = await GetAsync(clinicId, fileId, cancellationToken);
+        if (stored is null || stored.ContentLength != expectedLength)
+            return false;
+
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(
+            System.Security.Cryptography.HashAlgorithmName.SHA256);
+        var buffer = new byte[128 * 1024];
+        long total = 0;
+        while (true)
+        {
+            var read = await stored.Content.ReadAsync(buffer.AsMemory(), cancellationToken);
+            if (read == 0) break;
+            total += read;
+            if (total > expectedLength) return false;
+            hash.AppendData(buffer, 0, read);
+        }
+
+        if (total != expectedLength) return false;
+        var actual = hash.GetHashAndReset();
+        var expected = Convert.FromHexString(expectedSha256);
+        return System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(actual, expected);
     }
 
     public async Task DeleteAsync(Guid clinicId, Guid fileId,
