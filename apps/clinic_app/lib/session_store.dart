@@ -54,7 +54,7 @@ class DentalSessionStore {
     if (accessToken.trim().isEmpty) {
       throw ArgumentError.value(accessToken, 'accessToken', 'Must not be empty');
     }
-    if (!_isAllowedApiBaseUrl(normalizedUrl)) {
+    if (!isAllowedApiBaseUrl(normalizedUrl)) {
       throw ArgumentError.value(
         apiBaseUrl,
         'apiBaseUrl',
@@ -69,7 +69,7 @@ class DentalSessionStore {
   Future<DentalSession?> read() async {
     final token = await _storage.read(_tokenKey);
     final apiBaseUrl = await _storage.read(_apiBaseUrlKey);
-    if (token == null || token.isEmpty || !_isAllowedApiBaseUrl(apiBaseUrl)) {
+    if (token == null || token.isEmpty || !isAllowedApiBaseUrl(apiBaseUrl)) {
       await clear();
       return null;
     }
@@ -81,10 +81,10 @@ class DentalSessionStore {
     await _storage.delete(_apiBaseUrlKey);
   }
 
-  static bool _isAllowedApiBaseUrl(String? value) {
+  static bool isAllowedApiBaseUrl(String? value) {
     if (value == null || value.isEmpty) return false;
     final uri = Uri.tryParse(value);
-    if (uri == null || !uri.hasAuthority || uri.userInfo.isNotEmpty ||
+    if (uri == null || !uri.hasAuthority || uri.host.isEmpty || uri.userInfo.isNotEmpty ||
         uri.query.isNotEmpty || uri.fragment.isNotEmpty) {
       return false;
     }
