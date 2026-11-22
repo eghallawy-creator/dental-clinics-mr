@@ -55,7 +55,7 @@ jobs:
       - name: Backup and restore SeaweedFS data volume with Restic
         run: |
           cd "$GITHUB_WORKSPACE"
-          bash infra/seaweedfs-lab/restore_smoke.sh
+          DENTAL_SEAWEEDFS_RESTORE_CONFIRM=SYNTHETIC_ONLY bash infra/seaweedfs-lab/restore_smoke.sh
       - name: Storage lab logs on failure
         if: failure()
         run: docker compose --env-file infra/seaweedfs-lab/.env -f infra/seaweedfs-lab/compose.yaml logs
