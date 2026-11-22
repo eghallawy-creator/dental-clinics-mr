@@ -28,6 +28,13 @@ public static class MedicationRequestRules
 
     public static bool CanSign(MedicationRequest request, DateTimeOffset now) =>
         request.Status == "draft" && (request.ValidUntil is null || request.ValidUntil.Value > now);
+    public static bool CanPrint(MedicationRequest request, DateTimeOffset now) =>
+        request.Status == "active" && request.SignedAt is not null &&
+        (request.ValidUntil is null || request.ValidUntil.Value > now);
+    public static bool CanReplay(MedicationRequest stored, Guid patientId, Guid actorId) =>
+        stored.PatientId == patientId && stored.PrescriberId == actorId;
+    public static bool CanManage(MedicationRequest request, Guid actorId, bool isOwner) =>
+        request.PrescriberId == actorId || isOwner;
     public static bool CanCancel(string status) => status is "draft" or "active" or "on_hold";
     public static bool Matches(MedicationRequest stored, MedicationRequestInput input) =>
         stored.OperationId == input.OperationId &&
@@ -92,7 +99,10 @@ public static class MedicationRequestEndpoints
                 .FirstOrDefaultAsync(x => x.TenantId == tenant && x.OperationId == input.OperationId);
             if (existing is not null)
             {
-                if (existing.PatientId != patientId || !MedicationRequestRules.Matches(existing, input))
+                // An idempotent replay is bound to the original patient AND prescriber.
+                // Do not disclose another prescriber's request through a reused operation UUID.
+                if (!MedicationRequestRules.CanReplay(existing, patientId, Security.Actor(user)) ||
+                    !MedicationRequestRules.Matches(existing, input))
                     return Results.Conflict(new { error = "operation_payload_mismatch" });
                 return Results.Ok(new { existing.Id, existing.Status, existing.Version, repeated = true });
             }
@@ -160,9 +170,12 @@ public static class MedicationRequestEndpoints
             var request = await db.MedicationRequests.FirstOrDefaultAsync(x => x.TenantId == tenant && x.Id == id);
             if (request is null) return Results.NotFound();
             var reason = input.Reason.Trim();
+            // Authorize before returning an idempotent result; otherwise any writer who
+            // knows the request ID and reason could probe another prescriber's cancellation.
+            if (!MedicationRequestRules.CanManage(request, actorId, user.IsInRole(Roles.Owner)))
+                return Results.Forbid();
             if (request.Status == "cancelled" && request.StatusReason == reason)
                 return Results.Ok(new { request.Id, request.Status, request.Version, repeated = true });
-            if (request.PrescriberId != actorId && !user.IsInRole(Roles.Owner)) return Results.Forbid();
             if (request.Version != input.Version) return Results.Conflict(new { error = "stale_version" });
             if (!MedicationRequestRules.CanCancel(request.Status))
                 return Results.Conflict(new { error = "invalid_transition" });
@@ -185,8 +198,13 @@ public static class MedicationRequestEndpoints
             var request = await db.MedicationRequests.AsNoTracking()
                 .FirstOrDefaultAsync(x => x.TenantId == tenant && x.Id == id);
             if (request is null) return Results.NotFound();
-            if (request.Status != "active" || request.SignedAt is null)
-                return Results.Conflict(new { error = "prescription_not_active" });
+            var now = DateTimeOffset.UtcNow;
+            if (!MedicationRequestRules.CanPrint(request, now))
+                return Results.Conflict(new {
+                    error = request.ValidUntil is { } expiry && expiry <= now
+                        ? "prescription_expired"
+                        : "prescription_not_active"
+                });
             var patient = await db.Patients.AsNoTracking().Where(x => x.TenantId == tenant && x.Id == request.PatientId)
                 .Select(x => new { x.Name }).FirstOrDefaultAsync();
             var prescriber = await db.Staff.AsNoTracking().Where(x => x.TenantId == tenant && x.Id == request.PrescriberId)
