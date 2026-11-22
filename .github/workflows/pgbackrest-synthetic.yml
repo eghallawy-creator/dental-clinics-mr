@@ -1,0 +1,36 @@
+name: pgBackRest synthetic backup and PITR restore
+
+on:
+  pull_request:
+    paths:
+      - "infra/backup/**"
+      - "infra/compose.yaml"
+      - "scripts/drill_pgbackrest_synthetic.sh"
+      - ".github/workflows/pgbackrest-synthetic.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pgbackrest-synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DENTAL_DB_PASSWORD: "Synthetic-CI-Database-Password-Only"
+      PGBACKREST_REPO1_CIPHER_PASS: "Synthetic-CI-pgBackRest-Encryption-Passphrase-Only-0123456789"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check script syntax and opt-in safety guard
+        run: |
+          bash -n scripts/drill_pgbackrest_synthetic.sh
+          if DENTAL_BACKUP_DRILL_CONFIRM= bash scripts/drill_pgbackrest_synthetic.sh 2>/dev/null; then
+            echo "ERROR: synthetic backup drill bypassed its opt-in safety guard"
+            exit 1
+          fi
+
+      - name: Run encrypted full-backup and PITR restore drill with fake rows only
+        env:
+          DENTAL_BACKUP_DRILL_CONFIRM: SYNTHETIC_ONLY
+        run: bash scripts/drill_pgbackrest_synthetic.sh

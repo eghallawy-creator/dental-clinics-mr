@@ -1,17 +1,21 @@
 name: Synthetic-only restic backup drill
+
 on:
   pull_request:
     paths:
       - "scripts/drill_restic_synthetic.sh"
       - ".github/workflows/restic-synthetic.yml"
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   restic-synthetic:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - name: Check opt-in safety guard and bash syntax
         run: |
           bash -n scripts/drill_restic_synthetic.sh
@@ -19,11 +23,23 @@ jobs:
             echo "ERROR: synthetic backup script bypassed its opt-in safety guard"
             exit 1
           fi
-      - name: Install restic from Ubuntu repositories
+
+      - name: Install pinned Restic release and verify its published checksum
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends restic
-      - name: Rehearse backup and restore of one generated FAKE fixture
+          set -euo pipefail
+          version="0.20.0"
+          asset="restic_${version}_linux_amd64.bz2"
+          base="https://github.com/restic/restic/releases/download/v${version}"
+          curl -fsSLo "/tmp/${asset}" "${base}/${asset}"
+          curl -fsSLo /tmp/SHA256SUMS "${base}/SHA256SUMS"
+          cd /tmp
+          checksum_line="$(grep -F "${asset}" SHA256SUMS)"
+          printf '%s\n' "$checksum_line" | sha256sum --check --strict -
+          bunzip2 -c "${asset}" > /usr/local/bin/restic
+          chmod 0755 /usr/local/bin/restic
+          restic version | grep -F "restic ${version}"
+
+      - name: Rehearse encrypted backup, integrity check and byte-for-byte restore of one generated FAKE fixture
         env:
           DENTAL_RESTIC_DRILL_CONFIRM: SYNTHETIC_ONLY
         run: bash scripts/drill_restic_synthetic.sh

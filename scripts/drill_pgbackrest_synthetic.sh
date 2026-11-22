@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# End-to-end pgBackRest full backup + point-in-time restore rehearsal.
+# Uses an isolated Compose project, generated fake rows and disposable Docker volumes only.
+set -euo pipefail
+umask 077
+
+if [[ "${DENTAL_BACKUP_DRILL_CONFIRM:-}" != "SYNTHETIC_ONLY" ]]; then
+  printf '%s\n' 'Refusing to run: set DENTAL_BACKUP_DRILL_CONFIRM=SYNTHETIC_ONLY' >&2
+  exit 2
+fi
+
+command -v docker >/dev/null || {
+  printf '%s\n' 'Docker is required for this synthetic backup drill.' >&2
+  exit 3
+}
+
+: "${DENTAL_DB_PASSWORD:?Set a synthetic DENTAL_DB_PASSWORD for the drill}"
+: "${PGBACKREST_REPO1_CIPHER_PASS:?Set a synthetic pgBackRest encryption passphrase for the drill}"
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+project="dental-pgbackrest-drill-$(date -u +%s)-$$"
+restore_volume="${project}_restore_pgdata"
+restore_container="${project}-restore"
+repo_volume="${project}_dental_pgbackrest"
+image="dental-postgres-pgbackrest:2.60.1"
+config_file="$repo_root/infra/backup/pgbackrest.conf.example"
+
+compose=(
+  docker compose
+  --project-name "$project"
+  -f "$repo_root/infra/compose.yaml"
+  -f "$repo_root/infra/backup/compose.backup.yaml"
+)
+
+cleanup() {
+  docker rm -f "$restore_container" >/dev/null 2>&1 || true
+  docker volume rm -f "$restore_volume" >/dev/null 2>&1 || true
+  "${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+"${compose[@]}" up --detach --build postgres
+
+ready=0
+for _ in $(seq 1 60); do
+  if "${compose[@]}" exec -T postgres pg_isready -U postgres -d dental_demo >/dev/null 2>&1; then
+    ready=1
+    break
+  fi
+  sleep 2
+done
+if [[ "$ready" != "1" ]]; then
+  "${compose[@]}" logs postgres >&2 || true
+  printf '%s\n' 'PostgreSQL did not become ready for the synthetic backup drill.' >&2
+  exit 1
+fi
+
+"${compose[@]}" exec -T -u postgres postgres pgbackrest --stanza=dental stanza-create
+"${compose[@]}" exec -T -u postgres postgres pgbackrest --stanza=dental check
+
+"${compose[@]}" exec -T postgres psql -U postgres -d dental_demo -v ON_ERROR_STOP=1 \
+  -c "CREATE TABLE backup_drill_marker (marker text PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT clock_timestamp())"
+
+"${compose[@]}" exec -T postgres psql -U postgres -d dental_demo -v ON_ERROR_STOP=1 \
+  -c "INSERT INTO backup_drill_marker(marker) VALUES ('before-full-backup')"
+
+"${compose[@]}" exec -T -u postgres postgres \
+  pgbackrest --stanza=dental --type=full backup
+
+"${compose[@]}" exec -T postgres psql -U postgres -d dental_demo -v ON_ERROR_STOP=1 \
+  -c "INSERT INTO backup_drill_marker(marker) VALUES ('at-pitr-target')"
+
+target_time="$("${compose[@]}" exec -T postgres psql -U postgres -d dental_demo -Atqc \
+  "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US')")"
+
+"${compose[@]}" exec -T postgres psql -U postgres -d dental_demo -v ON_ERROR_STOP=1 \
+  -c "INSERT INTO backup_drill_marker(marker) VALUES ('after-pitr-target')"
+
+archived_before="$("${compose[@]}" exec -T postgres psql -U postgres -d dental_demo -Atqc \
+  "SELECT archived_count FROM pg_stat_archiver")"
+
+"${compose[@]}" exec -T postgres psql -U postgres -d dental_demo -v ON_ERROR_STOP=1 \
+  -c "SELECT pg_switch_wal()"
+
+archived=0
+for _ in $(seq 1 60); do
+  archived_now="$("${compose[@]}" exec -T postgres psql -U postgres -d dental_demo -Atqc \
+    "SELECT archived_count FROM pg_stat_archiver")"
+  if [[ "$archived_now" =~ ^[0-9]+$ ]] && (( archived_now > archived_before )); then
+    archived=1
+    break
+  fi
+  sleep 1
+done
+if [[ "$archived" != "1" ]]; then
+  "${compose[@]}" logs postgres >&2 || true
+  printf '%s\n' 'WAL was not archived after pg_switch_wal().' >&2
+  exit 1
+fi
+
+"${compose[@]}" exec -T -u postgres postgres pgbackrest --stanza=dental check
+"${compose[@]}" exec -T -u postgres postgres pgbackrest --stanza=dental info
+
+docker volume create "$restore_volume" >/dev/null
+docker run --rm --user root --entrypoint bash \
+  --mount "type=volume,source=$restore_volume,target=/var/lib/postgresql/data" \
+  "$image" -lc 'chown postgres:postgres /var/lib/postgresql/data'
+
+# Restore to a separate, empty PostgreSQL data volume. The source database is never stopped or overwritten.
+docker run --rm --user postgres --entrypoint pgbackrest \
+  --env "PGBACKREST_REPO1_CIPHER_PASS=$PGBACKREST_REPO1_CIPHER_PASS" \
+  --mount "type=volume,source=$repo_volume,target=/var/lib/pgbackrest,readonly" \
+  --mount "type=volume,source=$restore_volume,target=/var/lib/postgresql/data" \
+  --mount "type=bind,source=$config_file,target=/etc/pgbackrest/pgbackrest.conf,readonly" \
+  "$image" --stanza=dental --type=time --target="$target_time" --target-action=promote restore
+
+docker run --detach --name "$restore_container" --network none \
+  --env "POSTGRES_USER=dental_dev" \
+  --env "POSTGRES_PASSWORD=$DENTAL_DB_PASSWORD" \
+  --env "POSTGRES_DB=dental_demo" \
+  --env "PGBACKREST_REPO1_CIPHER_PASS=$PGBACKREST_REPO1_CIPHER_PASS" \
+  --mount "type=volume,source=$restore_volume,target=/var/lib/postgresql/data" \
+  --mount "type=volume,source=$repo_volume,target=/var/lib/pgbackrest,readonly" \
+  --mount "type=bind,source=$config_file,target=/etc/pgbackrest/pgbackrest.conf,readonly" \
+  "$image" postgres -c archive_mode=off >/dev/null
+
+recovered=0
+for _ in $(seq 1 90); do
+  in_recovery="$(docker exec "$restore_container" psql -U postgres -d dental_demo -Atqc \
+    'SELECT pg_is_in_recovery()' 2>/dev/null || true)"
+  if [[ "$in_recovery" == "f" ]]; then
+    recovered=1
+    break
+  fi
+  sleep 2
+done
+if [[ "$recovered" != "1" ]]; then
+  docker logs "$restore_container" >&2 || true
+  printf '%s\n' 'The isolated PostgreSQL restore did not finish recovery and promote.' >&2
+  exit 1
+fi
+
+assert_marker_count() {
+  local marker="$1"
+  local expected="$2"
+  local actual
+  actual="$(docker exec "$restore_container" psql -U postgres -d dental_demo -Atqc \
+    "SELECT count(*) FROM backup_drill_marker WHERE marker = '$marker'")"
+  if [[ "$actual" != "$expected" ]]; then
+    printf 'FAIL: marker %s expected count %s, got %s\n' "$marker" "$expected" "$actual" >&2
+    exit 1
+  fi
+}
+
+assert_marker_count "before-full-backup" "1"
+assert_marker_count "at-pitr-target" "1"
+assert_marker_count "after-pitr-target" "0"
+
+printf '%s\n' 'PASS: encrypted pgBackRest full backup, WAL archive and isolated PITR restore.'
