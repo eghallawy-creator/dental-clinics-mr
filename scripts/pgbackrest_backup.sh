@@ -40,8 +40,12 @@ case "${DENTAL_BACKUP_S3:-0}" in
     ;;
 esac
 
-# Ensure the database service is running after a host reboot, then wait for readiness.
-"${compose[@]}" up --detach postgres
+# Ensure the custom pgBackRest image exists, then start the same Compose project/database volume.
+if ! docker image inspect dental-postgres-pgbackrest:2.60.1 >/dev/null 2>&1; then
+  "${compose[@]}" up --detach --build postgres
+else
+  "${compose[@]}" up --detach postgres
+fi
 ready=0
 for _ in $(seq 1 60); do
   if "${compose[@]}" exec -T postgres pg_isready -U dental_dev -d dental_demo >/dev/null 2>&1; then
