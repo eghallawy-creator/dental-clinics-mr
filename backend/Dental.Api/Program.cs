@@ -429,6 +429,8 @@ api.MapPost("/payments",async(CreatePayment input,ClaimsPrincipal user,DentalDb 
 
 api.MapStaffRoutes();
 api.MapSchedulingResources();
+api.MapAppointmentWorkflow();
+api.MapBillingDetails();
 api.MapLabCases();
 api.MapSyntheticImages();
 api.MapClinicalModules();
