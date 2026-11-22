@@ -118,7 +118,25 @@ fi
 for backup_type in full diff incr; do
   backup_info="$("${compose[@]}" exec -T -u postgres postgres pgbackrest \
     --stanza=dental --type="$backup_type" --output=json info)"
-  if ! python3 -c 'import json,sys; data=json.load(sys.stdin); assert data and any(item.get("backup") for item in data), "no matching backup found"' <<< "$backup_info"; then
+  if ! python3 -c '
+import json, sys
+
+expected = sys.argv[1]
+data = json.load(sys.stdin)
+
+def walk(value):
+    if isinstance(value, dict):
+        if value.get("type") in {"full", "diff", "incr"} and isinstance(value.get("label"), str):
+            yield value
+        for child in value.values():
+            yield from walk(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from walk(child)
+
+matches = [backup for backup in walk(data) if backup.get("type") == expected]
+assert matches, f"no {expected} backup found in nested pgBackRest JSON metadata"
+' "$backup_type" <<< "$backup_info"; then
     printf 'FAIL: expected a %s backup in pgBackRest JSON metadata.\n' "$backup_type" >&2
     exit 1
   fi
