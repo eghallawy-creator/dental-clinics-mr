@@ -305,3 +305,22 @@ A separate backup path is provided for the OpenBao Transit KMS state used by med
 - The last-success stamp is written only after Restic backup and repository checks complete. Monitor the timer and alert on a stale/missing stamp. Retention parameters default to 14 daily, 8 weekly and 12 monthly for OpenBao, and 7/4/12 for the generic wrapper. Destructive forget/prune is disabled by default; enable OPENBAO_RESTIC_PRUNE_ENABLED=1 or RESTIC_PRUNE_ENABLED=1 only after the data-retention policy is approved. When enabled, pruning is scoped to the matching host and tag.
 
 Important: this is a backup path, not yet a certified restore. OpenBao snapshots must be restored into an isolated target with compatible seal/recovery configuration; keep Shamir recovery shares or auto-unseal recovery material in a separate offline custody system. The production release gate remains open until a clean-cluster restore proves the Transit key can decrypt both pre-rotation and post-rotation SeaweedFS objects.
+
+
+### Provision the backup-only AppRole
+
+Run these commands as an OpenBao administrator during deployment, then inject the resulting role ID and secret ID through the secret manager. Do not place generated values in Git.
+
+```bash
+bao policy write openbao-snapshot-backup infra/backup/openbao-snapshot-policy.hcl
+bao auth enable approle  # only if the approle mount is not already enabled
+bao write auth/approle/role/dental-openbao-snapshot-backup \
+  token_policies=openbao-snapshot-backup \
+  token_no_default_policy=true \
+  token_ttl=1h token_max_ttl=1h \
+  secret_id_ttl=24h secret_id_num_uses=0
+bao read -field=role_id auth/approle/role/dental-openbao-snapshot-backup/role-id
+bao write -f -field=secret_id auth/approle/role/dental-openbao-snapshot-backup/secret-id
+```
+
+Rotate the AppRole secret ID through the secret manager before its TTL expires. The backup job obtains a short-lived token for each run and clears the temporary login response and AppRole inputs from its process environment after login.
