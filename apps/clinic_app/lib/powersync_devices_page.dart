@@ -103,11 +103,12 @@ class _PowerSyncDevicesPageState extends State<PowerSyncDevicesPage> {
   Future<void> _revokeDevice(Map<String, dynamic> device) async {
     final id = device['deviceId']?.toString() ?? '';
     if (id.isEmpty) return;
+    final deviceName = device['deviceName']?.toString() ?? id;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('إلغاء تفويض الجهاز'),
-        content: Text('هل تريد إيقاف الجهاز ${device['deviceName'] ?? id}؟ لن يستطيع طلب رمز مزامنة جديد.'),
+        content: Text('هل تريد إيقاف الجهاز $deviceName؟ لن يستطيع طلب رمز مزامنة جديد.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -243,6 +244,13 @@ class _PowerSyncDevicesPageState extends State<PowerSyncDevicesPage> {
           final staffId = device['staffId']?.toString() ?? '';
           final canRevoke = (isOwner || staffId == widget.staffId) &&
               (!revoked || ownDevice);
+          final deviceLabel = ownDevice ? 'هذا الجهاز' : 'جهاز آخر';
+          final lastSeenLabel = _dateLabel(device['lastSeenAt']);
+          final revokedInfo = revoked
+              ? '\nموقوف منذ: ${_dateLabel(device['revokedAt'])}'
+              : '';
+          final ownerInfo = isOwner ? '\nالموظف: $staffId' : '';
+          final subtitle = '$deviceLabel • آخر نشاط: $lastSeenLabel$revokedInfo$ownerInfo';
           return Card(
             child: ListTile(
               leading: Icon(
@@ -250,11 +258,7 @@ class _PowerSyncDevicesPageState extends State<PowerSyncDevicesPage> {
                 color: revoked ? Theme.of(context).colorScheme.error : null,
               ),
               title: Text(device['deviceName']?.toString() ?? 'جهاز دون اسم'),
-              subtitle: Text(
-                '${ownDevice ? 'هذا الجهاز' : 'جهاز آخر'} • آخر نشاط: ${_dateLabel(device['lastSeenAt'])}'
-                '${revoked ? '\nموقوف منذ: ${_dateLabel(device['revokedAt'])}' : ''}'
-                '${isOwner ? '\nالموظف: $staffId' : ''}',
-              ),
+              subtitle: Text(subtitle),
               isThreeLine: isOwner || revoked,
               trailing: canRevoke
                   ? IconButton(
