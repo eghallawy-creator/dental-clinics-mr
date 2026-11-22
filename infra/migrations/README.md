@@ -102,3 +102,16 @@ psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_ph
 ```
 
 The migration creates tenant-scoped MedicationRequests, validates same-clinic Patient and Prescriber foreign keys, adds integrity checks and FORCE RLS, and grants dental_app only SELECT/INSERT plus lifecycle-column UPDATE. It does not grant DELETE, TRUNCATE or prescription-content UPDATE. Re-run the API startup guard and smoke_rls.py after applying it. This is a first prescription lifecycle slice, not clinical decision support or dispensing.
+
+## Phase 6 treatment billing and appointment queue migrations
+
+Apply both additive migrations after the core application schema and tenant RLS baseline. They alter existing RLS-protected relations only; they do not create new tenant-owned tables or add new RLS policies.
+
+```bash
+psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_treatment_invoice_linkage.sql
+psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_appointment_queue_timestamps.sql
+```
+
+The treatment migration adds invoice linkage and billing timestamps to treatment-plan items, immutable issue timestamps to invoices/payments, a clinic-composite invoice foreign key and a billing-state check. The appointment migration adds check-in/check-out timestamps and a clinic/status/arrival index for the waiting-room queue. The API transaction filter provides the tenant RLS context; treatment invoicing explicitly requests SERIALIZABLE isolation through endpoint metadata (it must not open a nested EF transaction). Reapply both migrations in CI and retain the migration-idempotence log.
+
+The invoice/receipt and waiting-room responses are limited projections. Invoice print data is marked provisional until Mauritanian tax configuration, invoice numbering, clinic legal identity and the accountant-approved PCM mapping are complete. These migrations do not implement a general ledger, cash close, bank reconciliation, supplier/AP, inventory valuation or tax reporting.
