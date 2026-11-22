@@ -183,6 +183,18 @@ code, _, _ = call_bytes("POST", medical_path_a, a, b"not an image", "image/png",
     "X-Operation-Id": str(uuid.uuid4()), "X-File-Name": "bad.png"
 })
 expect(400, code, "medical file content signature is validated")
+
+# The standard EICAR antivirus test signature is harmless test data. Embed it
+# after a PNG signature so format detection passes and ClamAV must reject it.
+eicar_test_bytes = (
+    b"\\x89PNG\\r\\n\\x1a\\n"
+    + b"X5O!P%@AP[4\\\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
+)
+code, eicar_body, _ = call_bytes("POST", medical_path_a, a, eicar_test_bytes, "image/png", {
+    "X-Operation-Id": str(uuid.uuid4()), "X-File-Name": "synthetic-eicar-test.png"
+})
+expect(422, code, "ClamAV rejects the harmless EICAR test signature before object persistence")
+assert b"medical_file_rejected_by_antivirus" in eicar_body
 code, medical_list = call("GET", medical_path_a, a)
 expect(200, code, "clinic A lists its medical file metadata")
 assert len(medical_list) == 1 and medical_list[0]["id"] == medical_file_id
