@@ -43,6 +43,9 @@ public static class PowerSyncTokenIssuer
         if (string.IsNullOrEmpty(secret) || Encoding.UTF8.GetByteCount(secret) < 32)
             throw new InvalidOperationException(
                 "DENTAL_POWERSYNC_JWT_SECRET must contain at least 32 UTF-8 bytes.");
+        if (string.Equals(secret, configuration["DENTAL_JWT_SECRET"], StringComparison.Ordinal))
+            throw new InvalidOperationException(
+                "DENTAL_POWERSYNC_JWT_SECRET must differ from DENTAL_JWT_SECRET.");
 
         var now = (issuedAt ?? DateTimeOffset.UtcNow).ToUniversalTime();
         var expires = now.AddSeconds(LifetimeSeconds);
