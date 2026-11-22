@@ -36,4 +36,10 @@ GRANT SELECT, INSERT ON TABLE
     public."SyncOperationReceipts"
 TO dental_app;
 
+-- TRUNCATE bypasses row-level security. The runtime login must not have any
+-- schema-wide privilege that can bypass tenant filters or alter table behavior.
+REVOKE TRUNCATE, REFERENCES, TRIGGER, MAINTAIN
+ON ALL TABLES IN SCHEMA public
+FROM PUBLIC, dental_app;
+
 COMMIT;
