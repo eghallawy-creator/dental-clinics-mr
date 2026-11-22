@@ -237,6 +237,7 @@ BEGIN;
 SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
 SELECT set_config('app.actor_role', 'platform_admin', true);
 SELECT set_config('app.clinic_signature', '{platform_signature}', true);
+SELECT set_config('app.provisioning_clinic_id', '{clinic_a}', true);
 INSERT INTO public."Staff"
     ("Id", "ClinicId", "Name", "EmailNormalized", "PasswordHash", "Role", "Active")
 VALUES
@@ -244,6 +245,21 @@ VALUES
      '{provisioned_email}', 'SYNTHETIC HASH ONLY', 'owner', true);
 COMMIT;
 """)
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{platform_signature}', true);
+SELECT set_config('app.provisioning_clinic_id', '{clinic_a}', true);
+INSERT INTO public."Staff"
+    ("Id", "ClinicId", "Name", "EmailNormalized", "PasswordHash", "Role", "Active")
+VALUES
+    ('{uuid.uuid4()}', '{clinic_a}', 'RLS SECOND OWNER MUST FAIL',
+     'RLS-SECOND-OWNER@example.invalid', 'SYNTHETIC HASH ONLY', 'owner', true);
+COMMIT;
+""", expect_success=False)
+print("PASS: platform context can create exactly the first owner, not a second Staff row")
+
 platform_cannot_read_staff = run_psql(app_url, f"""
 BEGIN;
 SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
