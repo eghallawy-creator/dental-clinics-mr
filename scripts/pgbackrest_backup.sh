@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Run an operator-requested pgBackRest backup against the backup-enabled Compose stack.
+# Set DENTAL_BACKUP_S3=1 to add the separately configured remote S3 repository.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -13,19 +14,37 @@ case "$backup_type" in
     ;;
 esac
 
-if [[ -z "${PGBACKREST_REPO1_CIPHER_PASS:-}" ]]; then
-  printf '%s\n' 'Set PGBACKREST_REPO1_CIPHER_PASS through your secret manager or shell environment.' >&2
-  exit 2
-fi
+: "${PGBACKREST_REPO1_CIPHER_PASS:?Set PGBACKREST_REPO1_CIPHER_PASS from a secret manager}"
 
 compose=(
   docker compose
   -f "$repo_root/infra/compose.yaml"
   -f "$repo_root/infra/backup/compose.backup.yaml"
 )
+repositories=(1)
 
-"${compose[@]}" exec -T -u postgres postgres \
-  pgbackrest --stanza=dental --type="$backup_type" backup
+case "${DENTAL_BACKUP_S3:-0}" in
+  0) ;;
+  1)
+    : "${PGBACKREST_S3_BUCKET:?Set PGBACKREST_S3_BUCKET}"
+    : "${PGBACKREST_S3_ENDPOINT:?Set PGBACKREST_S3_ENDPOINT}"
+    : "${PGBACKREST_S3_ACCESS_KEY:?Set PGBACKREST_S3_ACCESS_KEY}"
+    : "${PGBACKREST_S3_SECRET_KEY:?Set PGBACKREST_S3_SECRET_KEY}"
+    : "${PGBACKREST_S3_CIPHER_PASS:?Set PGBACKREST_S3_CIPHER_PASS}"
+    compose+=(-f "$repo_root/infra/backup/compose.s3.yaml")
+    repositories+=(2)
+    ;;
+  *)
+    printf '%s\n' 'DENTAL_BACKUP_S3 must be 0 or 1.' >&2
+    exit 2
+    ;;
+esac
 
-"${compose[@]}" exec -T -u postgres postgres \
-  pgbackrest --stanza=dental info
+# pgBackRest defaults to repo1 for backup. Schedule each configured repository explicitly.
+for repository in "${repositories[@]}"; do
+  printf 'Starting %s backup in repository %s...\n' "$backup_type" "$repository"
+  "${compose[@]}" exec -T -u postgres postgres \
+    pgbackrest --stanza=dental --repo="$repository" --type="$backup_type" backup
+  "${compose[@]}" exec -T -u postgres postgres \
+    pgbackrest --stanza=dental --repo="$repository" info
+done
