@@ -65,6 +65,8 @@ class LabConfigTests(unittest.TestCase):
         self.assertIn('VOLUME_NAME="dental-seaweedfs-data"', restore)
         self.assertIn('SEAWEEDFS_DATA_VOLUME:-$VOLUME_NAME', restore)
         self.assertIn('dental-seaweedfs-data', restore)
+        self.assertIn('keep the synthetic Restic snapshot', restore)
+        self.assertIn('if [[ "$status" -eq 0 ]]', restore)
 
     def test_seaweedfs_receives_approle_not_openbao_root_token(self):
         init = (ROOT / "init_openbao.py").read_text(encoding="utf-8")
