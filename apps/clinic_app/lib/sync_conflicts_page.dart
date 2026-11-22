@@ -130,31 +130,36 @@ class _SyncConflictsPageState extends State<SyncConflictsPage> {
 
       if (reapplyLocal) {
         final localPatch = patch!;
-        final name = localPatch.containsKey('name')
+        final candidateName = localPatch.containsKey('name')
             ? localPatch['name']
             : current['name'];
-        final phone = localPatch.containsKey('phone')
+        final candidatePhone = localPatch.containsKey('phone')
             ? localPatch['phone']
             : current['phone'];
         final version = current['version'];
-        if (name is! String || name.trim().isEmpty || name.length > 120 ||
-            (phone != null && phone is! String) ||
-            (phone is String && phone.length > 40) ||
-            version is! int || version < 1) {
+        if (candidateName is! String ||
+            candidateName.trim().isEmpty ||
+            candidateName.length > 120 ||
+            (candidatePhone != null && candidatePhone is! String) ||
+            (candidatePhone is String && candidatePhone.length > 40) ||
+            version is! int ||
+            version < 1) {
           throw StateError('بيانات الخادم أو التعديل المحلي غير صالحة.');
         }
+        final targetName = candidateName;
+        final targetPhone = candidatePhone as String?;
 
         // If a previous attempt committed but its response was lost, this
         // read-before-write comparison makes the action idempotent by desired
         // patient state instead of blindly repeating a stale version.
-        if (current['name'] != name || current['phone'] != phone) {
+        if (current['name'] != targetName || current['phone'] != targetPhone) {
           await widget.api.call(
             'PUT',
             '/api/v1/patients/$patientId',
             {
               'version': version,
-              'name': name,
-              'phone': phone,
+              'name': targetName,
+              'phone': targetPhone,
             },
           );
         }
@@ -163,7 +168,8 @@ class _SyncConflictsPageState extends State<SyncConflictsPage> {
           'GET',
           '/api/v1/patients/$patientId',
         ) as Map<String, dynamic>;
-        if (confirmed['name'] != name || confirmed['phone'] != phone) {
+        if (confirmed['name'] != targetName ||
+            confirmed['phone'] != targetPhone) {
           throw StateError('تغيّر سجل المريض مجدداً؛ أعد تحميل التعارض قبل المحاولة.');
         }
       }
@@ -226,7 +232,7 @@ class _SyncConflictsPageState extends State<SyncConflictsPage> {
           ),
         ],
       ),
-      body: FutureBuilder<List<Map<String, Object?>>>( 
+      body: FutureBuilder<List<Map<String, Object?>>>(
         future: _conflicts,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
