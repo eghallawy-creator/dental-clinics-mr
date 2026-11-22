@@ -18,13 +18,13 @@
 
 ## Current CI state — 2026-11-22
 Latest observed mobile workflow run: [run #100](https://github.com/eghallawy-creator/dental-clinics-mr/actions/runs/45041684079).
-Run #84 reports failure in the first Flutter static-test job; Android, iOS and Windows jobs were skipped because they depend on that job. The GitHub Actions job API returned logs_url=null and steps=null for the failed job. Run #100 failed before any step ran; the failed job has no runner allocation, step records or downloadable logs. Android/iOS/Windows were skipped. Backend CI, Flutter client tests, API smoke/tenant isolation and web CI on the same commit also failed before steps. A prior retry of run #91 failed with the same signature. This is a shared GitHub Actions runner/account/policy blocker, not evidence of application test failures. Confirm the repository/organization Actions policy, hosted-runner quota and billing state before treating this as a code failure. No passing result is claimed for this workflow.
+Run #100 failed before any step ran; the failed job has no runner allocation, step records or downloadable logs. Android/iOS/Windows were skipped. Backend CI, Flutter client tests, API smoke/tenant isolation and web CI on the same commit also failed before steps. A prior retry of run #91 failed with the same signature. This is a shared GitHub Actions runner/account/policy blocker, not evidence of application test failures. Confirm the repository/organization Actions policy, hosted-runner quota and billing state before treating this as a code failure. No passing result is claimed for this workflow.
 
 The PR remains Draft. No merge to main, release signing, store upload, or clinical deployment is authorized by this work.
 
 ## Flutter/iOS compatibility baseline
 
-Flutter 3.50.1 bundles Dart 3.14.0. The app minimum Dart SDK is 3.13.0 because the selected official `material_ui` 1.11.1 package requires Dart 3.13 or later. Flutter 3.50's supported iOS deployment range starts at iOS 15, so the generated Xcode project and CocoaPods Podfile are both raised to iOS 15.0. Apple's App Store submission policy floor of iOS 13 is not the same as the Flutter framework's supported deployment floor.
+Flutter 3.50.1 bundles Dart 3.14.0. The app minimum Dart SDK is 3.13.0 because the selected official `material_ui` 1.11.1 package requires Dart 3.13 or later. Flutter 3.50's supported iOS deployment range is iOS 15–27, so the generated Xcode project and CocoaPods Podfile are both raised to iOS 15.0. See https://docs.flutter.dev/reference/supported-platforms. Apple's App Store submission policy floor of iOS 13 is not the same as the Flutter framework's supported deployment floor.
 
 ## Reproducibility and release blockers
 1. Resolve GitHub Actions runner allocation / account Actions limits / repository or organization Actions policy. If hosted runners remain unavailable, provision protected self-hosted Linux, macOS and Windows runners; isolate and regularly patch them.
@@ -120,8 +120,8 @@ A separate workflow, .github/workflows/mobile-app-release.yml, now supports work
 - choose android-internal, ios-testflight, windows-portable, both (mobile only) or all (Android+iOS+Windows);
 - provide a unique positive build number;
 - explicitly set confirm_upload=true;
-- use protected android-release and ios-release GitHub Environments.
+- use protected android-release, ios-release and windows-release GitHub Environments.
 
-Before using it, an administrator must create both Environments, restrict deployments to the approved release branch, add required reviewers, and configure the documented secrets. Android uploads only a signed AAB as a draft to Play Internal; iOS uploads only a signed IPA to TestFlight. No public production rollout is automated.
+Before using it, an administrator must create all three Environments, restrict deployments to the approved release branch, add required reviewers, and configure the documented secrets. Android uploads only a signed AAB as a draft to Play Internal; iOS uploads only a signed IPA to TestFlight; Windows creates a signed portable ZIP and SHA-256 checksum as a private artifact. Windows is not uploaded to Microsoft Store, and no public production rollout is automated.
 
 GitHub only allows workflow_dispatch for a workflow present on the default branch. Because PR #47 is deliberately Draft and not merged, this release workflow cannot be dispatched from the PR branch yet. Keep it unmerged until the owner reviews and approves the release gates.
