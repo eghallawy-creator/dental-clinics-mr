@@ -1,8 +1,13 @@
 # Testcontainers / PostgreSQL integration — synthetic-only
 
-The supplied Testcontainers for .NET source archive was reviewed. This project
-uses the published `Testcontainers.PostgreSql` NuGet package (4.17.0);
-the upstream library source tree is **not vendored** into the application.
+The supplied Testcontainers for .NET source archive was reviewed, including its
+PostgreSQL module and MIT license. Its source snapshot declares version 4.18.0;
+the project pins the published NuGet release 4.17.0, which was the latest
+published package verified during integration. The upstream library source tree
+is **not vendored** into the application.
+
+- Upstream source: https://github.com/testcontainers/testcontainers-dotnet
+- Published package: https://www.nuget.org/packages/Testcontainers.PostgreSql/4.17.0
 
 - Test project: `backend/Dental.Api.Tests`
 - New test: `PostgreSqlTenantContainerTests`
