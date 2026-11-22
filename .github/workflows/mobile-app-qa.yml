@@ -180,7 +180,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: dental-clinics-mr-ios-maestro-${{ github.run_number }}
-          path: ~/.maestro
+          path: ~/.maestro/tests
           if-no-files-found: ignore
           include-hidden-files: true
           retention-days: 7
