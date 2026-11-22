@@ -32,8 +32,10 @@
 - [ ] Pin and validate a SeaweedFS release; run Compose config and synthetic S3 put/get/checksum integration tests.
 - [ ] Obtain a passing Backend CI and API smoke run for the new S3 adapter and its configuration tests.
 - [x] Add initial .NET S3-compatible object-store adapter with server-generated clinic/file keys, path-style addressing, cancellation support, and strict endpoint/bucket/size configuration validation.
-- [ ] Implement clinic-authorized upload/download API, metadata persistence, upload state transitions, streaming SHA-256 verification, and download audit.
-- [ ] Add PostgreSQL metadata migrations, tenant isolation/RLS tests, and idempotent upload state transitions.
+- [x] Add tenant-scoped ClinicalFile metadata and a Development-only synthetic streaming upload route; calculate SHA-256 and store only in quarantine.
+- [ ] Implement production clinic-authorized upload/download API, scan-to-available promotion, streaming SHA-256 verification, and download audit.
+- [x] Add idempotent PostgreSQL ClinicalFiles schema script and tenant-filter isolation unit test.
+- [ ] Apply and validate the schema against PostgreSQL; add RLS/database-role enforcement and integration tests.
 - [ ] Add TUS resumable upload, quarantine, ClamAV scanning and KMS envelope encryption.
 - [ ] Deploy across independent hosts/failure domains; test replication, node loss, backup and full restore.
 - [ ] Benchmark real mixed files (JPEG, PNG, DICOM, PDF, video) and prove byte-for-byte recovery at increasing object counts, with a 100-million-object target.
