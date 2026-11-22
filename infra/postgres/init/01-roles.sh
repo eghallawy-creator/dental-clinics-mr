@@ -81,7 +81,7 @@ END
 $$;
 GRANT dental_auth_definer TO dental_migrator WITH INHERIT FALSE, SET TRUE, ADMIN FALSE;
 GRANT CONNECT ON DATABASE :"database_name" TO dental_migrator, dental_app;
-SELECT format('ALTER DATABASE %I OWNER TO %I', current_database(), current_user) \\gexec
+SELECT format('ALTER DATABASE %I OWNER TO %I', current_database(), current_user) \gexec
 REVOKE CREATE ON DATABASE :"database_name" FROM PUBLIC, dental_app, dental_migrator, dental_auth_definer;
 
 ALTER SCHEMA public OWNER TO dental_migrator;
