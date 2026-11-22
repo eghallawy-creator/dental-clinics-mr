@@ -3,6 +3,7 @@
 import json
 import os
 import uuid
+from datetime import datetime, timedelta, timezone
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -668,6 +669,18 @@ code, provisioned_login = call("POST", "/api/v1/auth/login", data={
 expect(200, code, "new clinic owner can sign in")
 provisioned_token = provisioned_login["accessToken"]
 assert call("GET", "/api/v1/me", provisioned_token)[1]["clinicId"] == new_clinic_id
+
+trial_start = datetime.now(timezone.utc)
+trial_end = trial_start + timedelta(days=14)
+subscription_end_before_trial = trial_start + timedelta(days=7)
+expect(400, call("PUT", "/api/v1/platform/clinics/" + new_clinic_id + "/subscription",
+    platform, {
+        "planId": plan_id,
+        "status": "trial",
+        "startsAt": trial_start.isoformat(),
+        "trialEndsAt": trial_end.isoformat(),
+        "endsAt": subscription_end_before_trial.isoformat(),
+    })[0], "subscription end cannot precede the trial end")
 
 code, assigned = call("PUT", "/api/v1/platform/clinics/" + new_clinic_id + "/subscription",
     platform, {
