@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Scheduled off-site Restic backup of explicitly approved file/object-store export paths.
+# Optional allow-listed host-path backup for non-medical paths.
+# Medical objects must use restic_backup_offsite.sh so the completed-export manifest
+# and per-object hashes are validated before Restic runs.
 # Never backs up PostgreSQL's live data directory or Docker volumes.
 set -euo pipefail
 umask 077
