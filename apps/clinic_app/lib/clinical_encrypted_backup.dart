@@ -27,6 +27,10 @@ class ClinicalEncryptedBackup {
         growable: false);
   }
 
+  static String _temporarySuffix() => _randomBytes(8)
+      .map((b) => b.toRadixString(16).padLeft(2, '0'))
+      .join();
+
   static List<int> _uint32(int value) {
     final data = ByteData(4)..setUint32(0, value, Endian.big);
     return data.buffer.asUint8List();
@@ -122,7 +126,7 @@ class ClinicalEncryptedBackup {
 
     final clinicHash = await _clinicHash(clinicId);
     final key = await _backupKey(databaseKey);
-    final temporary = File('$backupPath.tmp.${_randomBytes(8).map((b) => b.toRadixString(16).padLeft(2, '0')).join()}');
+    final temporary = File('$backupPath.tmp.${_temporarySuffix()}');
     RandomAccessFile? input;
     RandomAccessFile? output;
 
@@ -200,7 +204,7 @@ class ClinicalEncryptedBackup {
     await target.parent.create(recursive: true);
 
     final key = await _backupKey(databaseKey);
-    final temporary = File('$databasePath.tmp.${_randomBytes(8).map((b) => b.toRadixString(16).padLeft(2, '0')).join()}');
+    final temporary = File('$databasePath.tmp.${_temporarySuffix()}');
     RandomAccessFile? input;
     RandomAccessFile? output;
 
