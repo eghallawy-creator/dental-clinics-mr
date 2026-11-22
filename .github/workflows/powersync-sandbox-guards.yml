@@ -8,6 +8,7 @@ on:
       - 'scripts/prepare_powersync_e2e.py'
       - 'backend/Dental.Api/PowerSyncTokenService.cs'
       - 'backend/Dental.Api/PowerSyncEndpoints.cs'
+      - 'backend/Dental.Api/Program.cs'
       - 'backend/Dental.Api.Tests/PowerSyncTokenServiceTests.cs'
       - 'backend/Dental.Api.Tests/SyncDeviceTenantIsolationTests.cs'
       - 'apps/clinic_app/lib/powersync_device_auth.dart'
@@ -24,6 +25,7 @@ on:
     paths:
       - 'backend/Dental.Api/PowerSyncTokenService.cs'
       - 'backend/Dental.Api/PowerSyncEndpoints.cs'
+      - 'backend/Dental.Api/Program.cs'
       - 'backend/Dental.Api.Tests/PowerSyncTokenServiceTests.cs'
       - 'backend/Dental.Api.Tests/SyncDeviceTenantIsolationTests.cs'
       - 'infra/powersync-lab/**'
