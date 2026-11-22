@@ -87,6 +87,8 @@ class ClinicalDeviceKeyVault {
   static const databaseKeyName = 'dental-mr.clinical.v1.database-key';
   static const deviceIdName = 'dental-mr.clinical.v1.device-id';
   static const keyIdName = 'dental-mr.clinical.v1.key-id';
+  static const deviceSecretName = 'dental-mr.clinical.v1.device-secret';
+  static const offlineLeaseName = 'dental-mr.clinical.v1.offline-lease';
   static const keyLengthBytes = 32;
   static const recoveryFormat = 'dental-mr-clinical-key-recovery';
   static const recoveryVersion = 1;
@@ -176,6 +178,52 @@ class ClinicalDeviceKeyVault {
       databaseKey: databaseKey,
     );
   }
+
+  /// Creates or loads a separate per-installation proof key. It is not
+  /// the SQLite key and is never included in the database recovery bundle.
+  Future<String> loadOrCreateDeviceSecret() async {
+    final databaseKey = await store.read(databaseKeyName);
+    final keyId = await store.read(keyIdName);
+    if (databaseKey == null || keyId == null || keyId.isEmpty) {
+      throw StateError('Initialize the encrypted clinical database before device registration.');
+    }
+    _decodeKey(databaseKey);
+
+    var deviceId = await store.read(deviceIdName);
+    if (deviceId == null || deviceId.isEmpty) {
+      deviceId = _newUuid();
+      await store.write(deviceIdName, deviceId);
+      if (await store.read(deviceIdName) != deviceId) {
+        throw StateError('Clinical device identity persistence failed.');
+      }
+    }
+
+    var secret = await store.read(deviceSecretName);
+    if (secret == null) {
+      secret = base64UrlEncode(_randomBytes(keyLengthBytes)).replaceAll('=', '');
+      await store.write(deviceSecretName, secret);
+      if (await store.read(deviceSecretName) != secret) {
+        await store.delete(deviceSecretName);
+        throw StateError('Clinical device proof key persistence failed.');
+      }
+    }
+    _decodeKey(secret);
+    return secret;
+  }
+
+  Future<void> storeOfflineLease(String token) async {
+    if (token.isEmpty || token.length > 8192) {
+      throw ArgumentError.value(token.length, 'token.length', 'Invalid offline lease size.');
+    }
+    await store.write(offlineLeaseName, token);
+    if (await store.read(offlineLeaseName) != token) {
+      throw StateError('Offline lease could not be persisted in secure storage.');
+    }
+  }
+
+  Future<String?> readOfflineLease() => store.read(offlineLeaseName);
+
+  Future<void> clearOfflineLease() => store.delete(offlineLeaseName);
 
   /// Creates an encrypted key-recovery bundle. The returned recovery code is
   /// never saved. It must be displayed once and stored separately from the bundle.
