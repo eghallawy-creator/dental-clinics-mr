@@ -25,3 +25,10 @@ coverage/
 .idea/
 *.iml
 .DS_Store
+
+# Mobile release signing material — never commit
+**/key.properties
+**/*.jks
+**/*.keystore
+**/fastlane/report.xml
+**/fastlane/Preview.html
