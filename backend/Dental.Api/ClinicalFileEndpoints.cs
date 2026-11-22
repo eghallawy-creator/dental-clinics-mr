@@ -139,19 +139,30 @@ public static class ClinicalFileEndpoints
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
-                    file.State = "failed";
-                    file.Version++;
-                    await db.SaveChangesAsync(CancellationToken.None);
+                    try
+                    {
+                        file.State = "failed";
+                        file.Version++;
+                        Security.Audit(db, user, "clinical_file.upload_cancelled", "clinical_file", file.Id);
+                        await db.SaveChangesAsync(CancellationToken.None);
+                    }
+                    catch { /* a reconciler handles metadata/object states after cancellation */ }
+                    try { await store.DeleteAsync(clinicId, file.Id, CancellationToken.None); }
+                    catch { /* orphan cleanup is retried by the storage reconciler */ }
                     throw;
                 }
                 catch
                 {
-                    file.State = "failed";
-                    file.Version++;
-                    Security.Audit(db, user, "clinical_file.upload_failed", "clinical_file", file.Id);
-                    await db.SaveChangesAsync(CancellationToken.None);
+                    try
+                    {
+                        file.State = "failed";
+                        file.Version++;
+                        Security.Audit(db, user, "clinical_file.upload_failed", "clinical_file", file.Id);
+                        await db.SaveChangesAsync(CancellationToken.None);
+                    }
+                    catch { /* a reconciler handles metadata/object states after storage errors */ }
                     try { await store.DeleteAsync(clinicId, file.Id, CancellationToken.None); }
-                    catch { /* orphan cleanup is retried by a future reconciler */ }
+                    catch { /* orphan cleanup is retried by the storage reconciler */ }
                     return Results.Problem(
                         title: "Object storage upload failed",
                         statusCode: StatusCodes.Status503ServiceUnavailable);
