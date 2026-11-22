@@ -28,6 +28,7 @@ case "$1" in
     printf '%s\n' '{"message_type":"summary","snapshot_id":"0123456789abcdef","total_files_processed":1,"total_bytes_processed":19}'
     ;;
   check) printf '%s\n' 'repository ok' ;;
+  forget) printf '%s\n' 'retention ok' ;;
   *) printf 'unexpected restic command: %s\n' "$*" >&2; exit 9 ;;
 esac
 MOCK
@@ -44,10 +45,19 @@ export AWS_DEFAULT_REGION="us-east-1"
 export AWS_PROFILE="must-be-ignored"
 export AWS_ENDPOINT_URL="http://attacker.invalid"
 export RESTIC_TEST_LOG="$work/restic.log"
+export RESTIC_TAG="synthetic-medical"
+export RESTIC_HOST="synthetic-host"
+export RESTIC_KEEP_DAILY=3
+export RESTIC_KEEP_WEEKLY=2
+export RESTIC_KEEP_MONTHLY=1
 
 bash "$script"
 grep -F -- "--one-file-system" "$RESTIC_TEST_LOG" >/dev/null || {
   printf '%s\n' 'FAIL: off-site backup did not restrict traversal to one filesystem.' >&2
+  exit 1
+}
+grep -F "forget --host synthetic-host --tag synthetic-medical --keep-daily 3 --keep-weekly 2 --keep-monthly 1 --prune" "$RESTIC_TEST_LOG" >/dev/null || {
+  printf '%s\n' 'FAIL: tag/host-scoped Restic retention was not applied.' >&2
   exit 1
 }
 grep -F "check --read-data-subset=5%" "$RESTIC_TEST_LOG" >/dev/null || {
