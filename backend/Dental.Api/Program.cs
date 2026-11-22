@@ -107,6 +107,7 @@ if(app.Environment.IsDevelopment()&&config["DENTAL_DEMO_SCHEMA"]=="true"){
     await schemaDb.Database.EnsureCreatedAsync();
     await PlatformSchemaBootstrap.EnsureDevelopmentSchemaAsync(schemaDb);
     await ClinicalBillingSchemaBootstrap.EnsureDevelopmentSchemaAsync(schemaDb);
+    await AppointmentQueueSchemaBootstrap.EnsureDevelopmentSchemaAsync(schemaDb);
 }
 if(args.Contains("--bootstrap-demo")){
     if(!app.Environment.IsDevelopment()||config["DENTAL_DEMO_SCHEMA"]!="true")throw new InvalidOperationException("Demo bootstrap only");

@@ -41,3 +41,9 @@ Inter-clinic records, consent and device sync endpoints are NOT implemented.
 - GET `/api/v1/payments/{id}/receipt` — billing role; returns a stable read-only receipt reference, payment date/method/amount, patient and invoice totals, plus the current paid and outstanding balances (not a historical balance snapshot). The receipt reference is `RCPT-` + the full payment UUID.
 
 The additive migration `infra/migrations/20261122_treatment_invoice_linkage.sql` adds columns to existing RLS-protected tables and a composite `(ClinicId, InvoiceId)` foreign key. It creates no new tenant-owned table. Production migration application remains blocked until the migration baseline, RLS stack, backup and restore gates are approved.
+
+## Waiting-room queue
+
+- GET `/api/v1/appointments/queue` — booking role; returns the current clinic's `checked_in` appointments ordered by arrival time, with patient name, dentist/chair labels and wait duration. It returns no clinical notes, diagnoses, alerts or images. A legacy checked-in row without an arrival timestamp is included with a null `waitMinutes` value.
+- Check-in now persists `CheckedInAt`; check-out persists `CheckedOutAt`. Repeated transitions return the original timestamps.
+- `infra/migrations/20261122_appointment_queue_timestamps.sql` adds two nullable columns and a queue index to the existing RLS-protected `Appointments` table; it creates no new tenant-owned table.
