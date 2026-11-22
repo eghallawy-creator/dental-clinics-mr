@@ -42,3 +42,22 @@ pgrls 0.57.1 a réellement été exécuté contre PostgreSQL 17.12 : zéro erreu
 يمكن تشغيل اختبار EF نفسه مقابل قاعدة اصطناعية فارغة ومخصصة عبر `DENTAL_TEST_POSTGRES_CONNECTION`. يجب أن يبدأ اسم القاعدة بـ`dental_test_`. ينشئ المشغّل قاعدة مؤقتة منفصلة ويحذفها بعد الاختبار. دون هذا المتغير يستخدم الاختبار Testcontainers افتراضيًا، كما في GitHub Actions. نجاح المسار المحلي لا يُقدَّم بوصفه تشغيلًا لـDocker أو لعمال GitHub.
 
 Le même test EF accepte une base synthétique vide via `DENTAL_TEST_POSTGRES_CONNECTION`, dont le nom doit commencer par `dental_test_`. Sans cette variable, il utilise Testcontainers comme dans GitHub Actions. Un résultat local PostgreSQL ne prouve pas l'exécution de Docker ou d'un runner GitHub.
+
+## نتيجة التنفيذ المحلي / Résultats locaux du 22 novembre 2026
+
+| المسار / Suite | النتيجة / Résultat | الدليل / Preuve |
+|---|---|---|
+| Backend unit tests | 123 ناجحًا، 0 متجاوز / 123 réussis, aucun ignoré | `artifacts/unit/unit.trx`؛ تم التحقق من السجلات والعدادات / compteurs et résultats vérifiés |
+| EF PostgreSQL integration | 1 ناجح، 0 متجاوز / 1 réussi, aucun ignoré | `artifacts/postgres/postgres.trx`؛ PostgreSQL 17.12 أصلي في قاعدة مؤقتة منفصلة / serveur natif, base temporaire dédiée |
+| API, platform, devices, authorization | 209 علامة تحقق ناجحة / 209 validations | `artifacts/api-smoke/smoke_api.txt` |
+| Billing, refunds, queue, waitlist | 60 علامة تحقق ناجحة / 60 validations | `artifacts/api-smoke/smoke_business.txt` |
+| Sync upload API | 5 مجموعات تحقق ناجحة / 5 groupes de validations | `artifacts/api-smoke/smoke_sync.txt`؛ لا تشمل خدمة النسخ عن بعد / hors réplication distante |
+| Production transport | حالتان ناجحتان / 2 scénarios réussis | `artifacts/transport/`؛ HTTPS ورفض انتحال proxy و`no-store` / HTTPS, confiance proxy explicite et absence de cache |
+
+أُصلحت أثناء التنفيذ ثلاثة أعطال فعلية: توفير مسؤول المنصة كان يحاول الكتابة باستخدام دور تشغيل يملك القراءة فقط؛ مسار اختيار مرضى الفوترة فُقد عند استخراج نقاط النهاية؛ ونقل ملكية دوال SECURITY DEFINER أزال صلاحية تنفيذ الدور المخصص للترحيلات. أُعيد تشغيل مجموعات HTTP بعد الإصلاحات على قاعدة اصطناعية أعيد إنشاؤها باستخدام ترحيلات EF، وتُختبر صلاحيات الدور المخصص للترحيلات في تمرين الترقية والتراجع.
+
+Trois défauts réels ont été corrigés : le provisionnement de l'administrateur utilisait le rôle applicatif limité à la lecture de cette table; la route du sélecteur de patients de facturation avait été perdue; le transfert de propriété des fonctions SECURITY DEFINER supprimait une permission du rôle de migration. Les suites HTTP ont été relancées après correction sur une base synthétique recréée par les migrations EF. Le cycle de migration vérifie aussi les permissions du rôle de migration.
+
+لم يُشغَّل مسار Testcontainers نفسه محليًا؛ جرى تشغيل الاختبار ذاته عبر خيار PostgreSQL الأصلي. ولم تبدأ أي وظائف GitHub مستضافة بسبب عائق الفوترة الموثق أعلاه. هذه النتائج تخص الشيفرة الاصطناعية والمسارات المذكورة، ولا تشمل أجهزة Android/iOS فعلية أو توقيع المتاجر أو اختبارات قبول سريرية.
+
+Le chemin Testcontainers lui-même n'a pas été exécuté localement; le même test a tourné via PostgreSQL natif. Aucun runner GitHub hébergé n'a démarré, en raison du blocage de facturation décrit plus haut. Ces résultats n'incluent pas les appareils Android/iOS physiques, la signature de publication ni la recette clinique.
