@@ -48,7 +48,7 @@ for index, match in enumerate(table_matches):
     if ".localOnly" in match.group(0):
         local_only_tables.add(table_name)
 
-for required_local_table in ("sync_conflicts", "sync_metadata"):
+for required_local_table in ("sync_conflicts", "sync_metadata", "sync_operation_metadata"):
     if required_local_table not in local_only_tables:
         raise SystemExit(f"FAIL: {required_local_table} must remain a local-only table")
 
