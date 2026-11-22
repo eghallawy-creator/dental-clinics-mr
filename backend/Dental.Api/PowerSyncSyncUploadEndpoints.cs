@@ -64,6 +64,7 @@ public static class PowerSyncSyncUploadEndpoints
     {
         var canonical = JsonSerializer.Serialize(new
         {
+            operation.OpId,
             operation.OperationId,
             operation.Op,
             operation.Table,
