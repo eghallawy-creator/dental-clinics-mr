@@ -915,6 +915,109 @@ expect(409, call("PUT", "/api/v1/patients/" + patient_a, a, {
     "version": 999, "name": "Stale", "phone": "",
 })[0], "reject stale patient revision")
 
+# PCM-versioned double-entry ledger: no foreign account codes are seeded by default.
+period_status, period_result = call("POST", "/api/v1/finance/periods", a, {
+    "code": "SMOKE-FY2026",
+    "startsOn": "2026-11-01",
+    "endsOn": "2026-12-31",
+})
+expect(201, period_status, "create clinic fiscal period")
+finance_period_id = period_result["id"]
+expect(409, call("POST", "/api/v1/finance/periods", a, {
+    "code": "SMOKE-OVERLAP",
+    "startsOn": "2026-12-01",
+    "endsOn": "2027-01-31",
+})[0], "reject overlapping fiscal period")
+
+cash_status, cash_result = call("POST", "/api/v1/finance/accounts", a, {
+    "code": "TEST-CASH-01", "name": "Synthetic cash account",
+    "accountClass": 5, "normalBalance": "debit",
+    "pcmVersion": "PCM96", "isPostable": True,
+})
+expect(201, cash_status, "create PCM-versioned cash ledger account")
+revenue_status, revenue_result = call("POST", "/api/v1/finance/accounts", a, {
+    "code": "TEST-REV-01", "name": "Synthetic revenue account",
+    "accountClass": 7, "normalBalance": "credit",
+    "pcmVersion": "PCM96", "isPostable": True,
+})
+expect(201, revenue_status, "create PCM-versioned revenue ledger account")
+cash_account_id = cash_result["id"]
+revenue_account_id = revenue_result["id"]
+
+journal_body = {
+    "operationId": str(uuid.uuid4()),
+    "fiscalPeriodId": finance_period_id,
+    "accountingDate": "2026-11-22",
+    "description": "Synthetic balanced journal",
+    "sourceType": "manual",
+    "lines": [
+        {"accountId": cash_account_id, "debitMru": 100, "creditMru": 0, "description": "Cash received"},
+        {"accountId": revenue_account_id, "debitMru": 0, "creditMru": 100, "description": "Service revenue"},
+    ],
+}
+journal_status, journal_result = call("POST", "/api/v1/finance/journal-entries", a, journal_body)
+expect(201, journal_status, "create balanced journal draft")
+journal_id = journal_result["id"]
+repeat_journal_status, repeat_journal = call("POST", "/api/v1/finance/journal-entries", a, journal_body)
+expect(200, repeat_journal_status, "journal create retry is idempotent")
+assert repeat_journal["repeated"] is True
+unbalanced_body = dict(journal_body, operationId=str(uuid.uuid4()), lines=[
+    {"accountId": cash_account_id, "debitMru": 100, "creditMru": 0, "description": "Unbalanced debit"},
+    {"accountId": revenue_account_id, "debitMru": 0, "creditMru": 99, "description": "Short credit"},
+])
+expect(400, call("POST", "/api/v1/finance/journal-entries", a, unbalanced_body)[0],
+       "reject unbalanced journal draft")
+post_status, posted = call("POST", "/api/v1/finance/journal-entries/" + journal_id + "/post", a)
+expect(200, post_status, "post balanced journal")
+assert posted["status"] == "posted"
+expect(200, call("POST", "/api/v1/finance/journal-entries/" + journal_id + "/post", a)[0],
+       "journal posting retry is idempotent")
+
+trial_status, trial = call("GET",
+    "/api/v1/finance/reports/trial-balance?periodId=" + finance_period_id, a)
+expect(200, trial_status, "read trial balance")
+assert trial["isBalanced"] is True and trial["totalDebitMru"] == 100 and trial["totalCreditMru"] == 100
+pl_status, pl = call("GET",
+    "/api/v1/finance/reports/profit-loss?from=2026-11-01&to=2026-12-31", a)
+expect(200, pl_status, "read preliminary profit and loss report")
+assert pl["revenueMru"] == 100 and pl["expensesMru"] == 0 and pl["netResultMru"] == 100
+
+reversal_body = {
+    "operationId": str(uuid.uuid4()),
+    "fiscalPeriodId": finance_period_id,
+    "accountingDate": "2026-11-22",
+    "description": "Synthetic journal reversal",
+}
+reverse_status, reversal = call("POST",
+    "/api/v1/finance/journal-entries/" + journal_id + "/reverse", a, reversal_body)
+expect(201, reverse_status, "post exact journal reversal")
+assert reversal["reversalOfId"] == journal_id and reversal["status"] == "posted"
+expect(200, call("POST",
+    "/api/v1/finance/journal-entries/" + journal_id + "/reverse", a, reversal_body)[0],
+    "journal reversal retry is idempotent")
+trial_status, reversed_trial = call("GET",
+    "/api/v1/finance/reports/trial-balance?periodId=" + finance_period_id, a)
+expect(200, trial_status, "trial balance includes reversal")
+assert reversed_trial["isBalanced"] is True
+assert all(row["balanceMru"] == 0 for row in reversed_trial["accounts"])
+pl_status, reversed_pl = call("GET",
+    "/api/v1/finance/reports/profit-loss?from=2026-11-01&to=2026-12-31", a)
+expect(200, pl_status, "profit and loss reflects reversal")
+assert reversed_pl["netResultMru"] == 0
+bs_status, balance_sheet = call("GET",
+    "/api/v1/finance/reports/balance-sheet-accounts?asOf=2026-12-31", a)
+expect(200, bs_status, "read preliminary balance-sheet account balances")
+assert all(row["balanceMru"] == 0 for row in balance_sheet["accounts"])
+expect(404, call("GET", "/api/v1/finance/journal-entries/" + journal_id, b)[0],
+       "other clinic cannot read journal entry")
+close_status, closed_period = call("POST",
+    "/api/v1/finance/periods/" + finance_period_id + "/close", a)
+expect(200, close_status, "close fiscal period with no draft journals")
+assert closed_period["status"] == "closed"
+expect(409, call("POST", "/api/v1/finance/journal-entries", a,
+    dict(journal_body, operationId=str(uuid.uuid4())))[0],
+    "reject journal creation in closed fiscal period")
+
 # Staff provisioning: one owner + four staff accounts maximum per clinic.
 roles = ["dentist", "assistant", "reception", "accountant"]
 for index, role in enumerate(roles):
