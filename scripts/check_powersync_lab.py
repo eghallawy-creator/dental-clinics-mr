@@ -27,6 +27,7 @@ def check() -> None:
     flutter = (root / "apps/clinic_app/lib/powersync_lab.dart").read_text(encoding="utf-8")
     token_service = (root / "backend/Dental.Api/PowerSyncTokenService.cs").read_text(encoding="utf-8")
     endpoints = (root / "backend/Dental.Api/PowerSyncEndpoints.cs").read_text(encoding="utf-8")
+    program = (root / "backend/Dental.Api/Program.cs").read_text(encoding="utf-8")
     e2e_helper = (root / "scripts/prepare_powersync_e2e.py").read_text(encoding="utf-8")
 
     queries = re.findall(r"(?m)^\s*-\s*(SELECT\s+[^\n]+)", rules, flags=re.I)
@@ -66,6 +67,8 @@ def check() -> None:
             "Device lookup must include the authenticated clinic: " + tenant_scoped_lookup
         )
     assert "FirstOrDefaultAsync(x => x.Id == deviceId);" not in endpoints
+    assert endpoints.count('RequireRateLimiting("sync-token")') == 2
+    assert 'o.AddPolicy("sync-token"' in program and "PermitLimit=30" in program
 
     # Do not destroy an existing local lab when a new start is requested.
     assert 'if (LAB / ".env").exists():\\n        raise RuntimeError' in e2e_helper
