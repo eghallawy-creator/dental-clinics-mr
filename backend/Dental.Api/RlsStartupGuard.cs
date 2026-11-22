@@ -277,6 +277,17 @@ public static class RlsStartupGuard
                 throw new InvalidOperationException("RLS helper functions are missing or have unexpected security mode.");
         }
 
+        await using (var platformContextCommand = new NpgsqlCommand(
+            "SELECT pg_get_functiondef('public.dental_is_platform_admin()'::regprocedure)",
+            connection))
+        {
+            var definition = (string?)await platformContextCommand.ExecuteScalarAsync(cancellationToken);
+            if (definition is null ||
+                !definition.Contains(Security.PlatformTenantId, StringComparison.Ordinal))
+                throw new InvalidOperationException(
+                    "RLS platform-admin helper must require the reserved platform tenant ID.");
+        }
+
         logger.LogInformation(
             "PostgreSQL RLS guard passed for role dental_app: {TableCount} protected relations and {DefinerCount} approved entry points.",
             RequiredTables.Length, ApprovedDefinerFunctions.Length);
