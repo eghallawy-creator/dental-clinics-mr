@@ -39,7 +39,7 @@ jobs:
       DENTAL_SYNC_KEY_ID: ci-dental-sync-1
       DENTAL_SYNC_ISSUER: dental-mr-sync-ci
       DENTAL_SYNC_AUDIENCE: dental-powersync
-      DENTAL_POWERSYNC_ENDPOINT: https://sync.example.invalid
+      DENTAL_POWERSYNC_ENDPOINT: http://127.0.0.1:8088
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -70,6 +70,21 @@ jobs:
             exit 1
           fi
           python3 scripts/smoke_api.py
+      - name: Set up Flutter for encrypted sync E2E
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Install Flutter dependencies
+        working-directory: apps/clinic_app
+        run: flutter pub get
+      - name: Start isolated synthetic PowerSync service
+        run: python3 scripts/prepare_powersync_e2e.py start
+      - name: Verify encrypted two-clinic PowerSync download-only sync
+        working-directory: apps/clinic_app
+        run: flutter test --dart-define=POWERSYNC_E2E=true test/powersync_synthetic_e2e_test.dart
+      - name: Stop and remove synthetic PowerSync lab
+        if: always()
+        run: python3 scripts/prepare_powersync_e2e.py stop
       - name: API log on failure
         if: failure()
         run: cat /tmp/dental-api.log || true
