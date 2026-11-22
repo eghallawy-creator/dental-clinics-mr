@@ -123,6 +123,19 @@ FROM pg_roles r WHERE r.rolname = 'dental_auth_definer'
 assert definer_role == "false|false|false|false|false|true|false|false|false|false|false", definer_role
 print("PASS: migrator has SET-only definer membership and the definer role is isolated")
 
+secret_access = run_psql(admin_url, """
+SELECT count(*)
+FROM pg_roles r
+WHERE r.rolname NOT IN ('dental_migrator', 'dental_auth_definer')
+  AND NOT r.rolsuper
+  AND (
+      has_table_privilege(r.rolname, 'public."DentalRlsSecrets"', 'SELECT')
+      OR has_any_column_privilege(r.rolname, 'public."DentalRlsSecrets"', 'SELECT')
+  )
+""")
+assert secret_access == "0", secret_access
+print("PASS: only the migrator owner and the fixed-purpose definer can read the RLS signing secret")
+
 protected_policy_shape = run_psql(admin_url, """
 SELECT count(*)
 FROM (
