@@ -42,7 +42,7 @@ class DentalApi {
     }
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
     try {
-      final request = await client.openUrl('GET', Uri.parse(baseUrl + path));
+      final request = await client.openUrl('GET', Uri.parse(baseUrl).resolve(path));
       request.headers.set('Accept', 'application/octet-stream');
       request.headers.set('Authorization', 'Bearer $token');
       final response = await request.close().timeout(const Duration(seconds: 30));
