@@ -65,8 +65,9 @@ def start() -> None:
     password = os.environ.get("DENTAL_BOOTSTRAP_PASSWORD")
     if not password:
         raise RuntimeError("DENTAL_BOOTSTRAP_PASSWORD is required")
-    if not urllib.request.urlopen(BASE + "/health", timeout=5).status == 200:
-        raise RuntimeError("Dental API health endpoint is not ready")
+    with urllib.request.urlopen(BASE + "/health", timeout=5) as health:
+        if health.status != 200:
+            raise RuntimeError("Dental API health endpoint is not ready")
 
     # The PowerSync service receives public verification material only.
     jwks = api_call("GET", "/api/v1/sync/jwks")
@@ -139,7 +140,7 @@ def start() -> None:
             "-U", "fake_sync_admin", "-d", "powersync_fake",
             "-v", "ON_ERROR_STOP=1", "-c", sql,
         )
-        print("PASS: synthetic PowerSync service is live with two clinic/staff fixtures")
+        print("PASS: synthetic PowerSync service is live with clinic and role-scoped patient fixtures")
     except Exception:
         try:
             compose("logs", "--no-color")
