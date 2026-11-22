@@ -58,14 +58,6 @@ public static class MedicalFileEndpoints
             if (!store.IsConfigured)
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
 
-            if (!await UploadSlots.WaitAsync(TimeSpan.FromSeconds(2), context.RequestAborted))
-                return Results.StatusCode(StatusCodes.Status429TooManyRequests);
-            try
-            {
-            var bodySizeFeature = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
-            if (bodySizeFeature is { IsReadOnly: false })
-                bodySizeFeature.MaxRequestBodySize = MaxFileBytes;
-
             var clinic = Security.Clinic(user);
             if (!await db.Patients.AnyAsync(
                 p => p.TenantId == clinic.ToString("D") && p.Id == patientId, cancellationToken))
@@ -93,6 +85,14 @@ public static class MedicalFileEndpoints
         {
             if (!store.IsConfigured)
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+            if (!await UploadSlots.WaitAsync(TimeSpan.FromSeconds(2), context.RequestAborted))
+                return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+            try
+            {
+            var bodySizeFeature = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
+            if (bodySizeFeature is { IsReadOnly: false })
+                bodySizeFeature.MaxRequestBodySize = MaxFileBytes;
 
             var clinic = Security.Clinic(user);
             var actor = Security.Actor(user);
