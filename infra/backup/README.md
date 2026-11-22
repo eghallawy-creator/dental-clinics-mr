@@ -231,8 +231,9 @@ grow; monitor the WAL spool, `pg_wal`, free disk and remote health.
    stanza/check output for both repositories, then run a full backup:
    `sudo /opt/dental-clinics-mr/scripts/pgbackrest_backup.sh full`.
 5. Create `/etc/dental-backup/restic-password` with a separate randomly generated
-   Restic password and mode 0600. Replace the example source list with real, approved
-   external file/export paths; do not point it at PostgreSQL's live data directory.
+   Restic password and mode 0600. Copy `infra/backup/env/restic-paths.example` to
+   `/etc/dental-backup/restic-paths.txt`, then replace its example entries with real,
+   approved external file/export paths; do not point it at PostgreSQL's live data directory.
 6. Install the unit and timer files, then enable the timers only after a successful
    initial backup and a documented restore test:
 
