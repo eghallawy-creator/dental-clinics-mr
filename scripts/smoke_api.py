@@ -199,8 +199,10 @@ code, eicar_body, _ = call_bytes("POST", medical_path_a, a, eicar_test_bytes, "i
 })
 expect(422, code, "ClamAV rejects the harmless EICAR test signature before object persistence")
 assert b"medical_file_rejected_by_antivirus" in eicar_body
-code, medical_list = call("GET", medical_path_a, a)
+code, medical_list_body, medical_list_headers = call_bytes("GET", medical_path_a, a)
 expect(200, code, "clinic A lists its medical file metadata")
+medical_list = json.loads(medical_list_body)
+assert "no-store" in medical_list_headers.get("Cache-Control", "")
 assert len(medical_list) == 1 and medical_list[0]["id"] == medical_file_id
 assert medical_list[0]["originalFileName"] == "synthetic-xray.png"
 assert "objectKey" not in medical_list[0] and "storageKey" not in medical_list[0]
