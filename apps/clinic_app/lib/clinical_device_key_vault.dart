@@ -141,6 +141,7 @@ class ClinicalDeviceKeyVault {
     if (storedKey == null) {
       final bytes = _randomBytes(keyLengthBytes);
       databaseKey = base64UrlEncode(bytes).replaceAll('=', '');
+      bytes.fillRange(0, bytes.length, 0);
       keyId = _newUuid();
       try {
         await store.write(databaseKeyName, databaseKey);
@@ -155,7 +156,8 @@ class ClinicalDeviceKeyVault {
         rethrow;
       }
     } else {
-      _decodeKey(storedKey);
+      final validatedKey = _decodeKey(storedKey);
+      validatedKey.fillRange(0, validatedKey.length, 0);
       if (storedKeyId == null || storedKeyId.isEmpty) {
         throw StateError('Clinical database key metadata is missing.');
       }
@@ -187,7 +189,8 @@ class ClinicalDeviceKeyVault {
     if (databaseKey == null || keyId == null || keyId.isEmpty) {
       throw StateError('Initialize the encrypted clinical database before device registration.');
     }
-    _decodeKey(databaseKey);
+    final validatedDatabaseKey = _decodeKey(databaseKey);
+    validatedDatabaseKey.fillRange(0, validatedDatabaseKey.length, 0);
 
     var deviceId = await store.read(deviceIdName);
     if (deviceId == null || deviceId.isEmpty) {
@@ -207,7 +210,8 @@ class ClinicalDeviceKeyVault {
         throw StateError('Clinical device proof key persistence failed.');
       }
     }
-    _decodeKey(secret);
+    final validatedSecret = _decodeKey(secret);
+    validatedSecret.fillRange(0, validatedSecret.length, 0);
     return secret;
   }
 
@@ -236,12 +240,19 @@ class ClinicalDeviceKeyVault {
 
     final recoveryBytes = _randomBytes(keyLengthBytes);
     final recoveryCode = base64UrlEncode(recoveryBytes).replaceAll('=', '');
+    final databaseKeyBytes = _decodeKey(encodedKey);
     final aad = utf8.encode('$recoveryFormat:$recoveryVersion:$keyId');
-    final box = await _recoveryCipher.encrypt(
-      _decodeKey(encodedKey),
-      secretKey: SecretKey(recoveryBytes),
-      aad: aad,
-    );
+    late final SecretBox box;
+    try {
+      box = await _recoveryCipher.encrypt(
+        databaseKeyBytes,
+        secretKey: SecretKey(recoveryBytes),
+        aad: aad,
+      );
+    } finally {
+      databaseKeyBytes.fillRange(0, databaseKeyBytes.length, 0);
+      recoveryBytes.fillRange(0, recoveryBytes.length, 0);
+    }
 
     final bundle = <String, Object>{
       'format': recoveryFormat,
@@ -300,19 +311,27 @@ class ClinicalDeviceKeyVault {
     if (nonce.length != _recoveryCipher.nonceLength ||
         mac.length != _recoveryCipher.macAlgorithm.macLength ||
         ciphertext.length != keyLengthBytes) {
+      recoveryBytes.fillRange(0, recoveryBytes.length, 0);
       throw FormatException('The clinical recovery bundle is incomplete.');
     }
 
-    final clearKey = await _recoveryCipher.decrypt(
-      SecretBox(ciphertext, nonce: nonce, mac: Mac(mac)),
-      secretKey: SecretKey(recoveryBytes),
-      aad: utf8.encode('$recoveryFormat:$recoveryVersion:$keyId'),
-    );
+    final List<int> clearKey;
+    try {
+      clearKey = await _recoveryCipher.decrypt(
+        SecretBox(ciphertext, nonce: nonce, mac: Mac(mac)),
+        secretKey: SecretKey(recoveryBytes),
+        aad: utf8.encode('$recoveryFormat:$recoveryVersion:$keyId'),
+      );
+    } finally {
+      recoveryBytes.fillRange(0, recoveryBytes.length, 0);
+    }
     if (clearKey.length != keyLengthBytes) {
+      clearKey.fillRange(0, clearKey.length, 0);
       throw StateError('Recovered clinical database key has an invalid length.');
     }
 
     final encodedKey = base64UrlEncode(clearKey).replaceAll('=', '');
+    clearKey.fillRange(0, clearKey.length, 0);
     final deviceId = _newUuid();
     // A recovered database key belongs to a new installation identity.
     // Never carry over the old device proof key or its offline lease.
