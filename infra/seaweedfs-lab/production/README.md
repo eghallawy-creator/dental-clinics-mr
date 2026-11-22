@@ -13,7 +13,7 @@ Before deployment:
 4. Use HTTPS for OpenBao and a private S3 endpoint. Never set `tls_skip_verify`.
 5. Confirm the exact actions against the pinned SeaweedFS version and run PUT/HEAD/GET/DELETE tests.
 6. Confirm AppRole token renewal/reload behavior. The SeaweedFS 4.54 provider obtains its token at initialization; do not assume it renews a short-lived token in process. Use an alert and a controlled rolling restart with refreshed credentials before expiry.
-7. Back up OpenBao Raft snapshots/recovery material separately from SeaweedFS object data. Test restoring the Transit key before restoring encrypted objects.
+7. Back up OpenBao Raft snapshots/recovery material separately from SeaweedFS object data. Test restoring the Transit key before restoring encrypted objects. Do not enable Transit `allow_plaintext_backup` for production keys unless a separately approved operator recovery procedure explicitly requires it; the synthetic lab enables it only to test the API.
 8. Keep prior Transit key versions decryptable until every object encrypted under them is retired or rewrapped and a restore drill proves recovery.
 
 The API must never receive SeaweedFS admin credentials or the OpenBao root token. Do not grant `Admin`, bucket creation, broad listing, policy-write or key-management capabilities to the API or SeaweedFS runtime identity.
