@@ -40,8 +40,9 @@ public static class PowerSyncTokenEndpoints
 
             var clinicId = Security.Clinic(principal);
             var actorId = Security.Actor(principal);
+            var clinicText = clinicId.ToString("D");
             var staff = await db.Staff.AsNoTracking().FirstOrDefaultAsync(x =>
-                x.Id == actorId && x.ClinicId == clinicId);
+                x.Id == actorId && x.TenantId == clinicText);
             if (staff is null || !staff.Active || !PowerSyncTokenService.CanSyncRole(staff.Role))
                 return Results.Forbid();
 
@@ -49,8 +50,6 @@ public static class PowerSyncTokenEndpoints
                 .FirstOrDefaultAsync(x => x.Id == clinicId);
             if (clinic is null || clinic.Status != ClinicStatuses.Active)
                 return Results.Forbid();
-
-            var clinicText = clinicId.ToString("D");
             var device = await db.TrustedDevices.FirstOrDefaultAsync(x =>
                 x.TenantId == clinicText &&
                 x.UserId == actorId &&
