@@ -28,7 +28,7 @@ def production_api_url!
   value = required_env!("API_BASE_URL")
   uri = URI.parse(value)
   host = uri.host.to_s.downcase
-  loopback = host == "localhost" || host.end_with?(".localhost")
+  loopback = host == "localhost" || host.end_with?(".localhost", ".local", ".internal", ".test", ".example", ".invalid")
   begin
     ip = IPAddr.new(host)
     loopback ||= ip.loopback? || ip.private?
