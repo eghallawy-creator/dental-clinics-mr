@@ -51,6 +51,8 @@ jobs:
       DENTAL_TEST_BASE: http://127.0.0.1:5000
     steps:
       - uses: actions/checkout@v4
+      - name: Compile synthetic security smoke scripts
+        run: python3 -m py_compile scripts/smoke_api.py scripts/smoke_rls.py
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
