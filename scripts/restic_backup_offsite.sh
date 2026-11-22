@@ -14,22 +14,19 @@ fail() { printf 'ERROR: %s\n' "$1" >&2; exit 1; }
 : "${AWS_DEFAULT_REGION:?Set AWS_DEFAULT_REGION}"
 
 python3 - "$RESTIC_REPOSITORY" <<'PY'
-import ipaddress, re, sys
+import re, sys
+from pathlib import Path
 from urllib.parse import urlsplit
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from validate_offsite_s3_host import validate_host
+
 repository = sys.argv[1]
 if not repository.startswith("s3:"):
     raise SystemExit("Restic repository must use the s3: scheme.")
 parsed = urlsplit(repository[3:])
 if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
     raise SystemExit("Restic S3 repository must be an HTTPS URL without embedded credentials, query or fragment.")
-if parsed.hostname.lower() == "localhost":
-    raise SystemExit("Off-site Restic repository cannot use a loopback endpoint.")
-try:
-    address = ipaddress.ip_address(parsed.hostname)
-    if address.is_loopback or address.is_unspecified:
-        raise SystemExit("Off-site Restic repository cannot use a loopback endpoint.")
-except ValueError:
-    pass
+validate_host(parsed.hostname)
 try:
     _ = parsed.port
 except ValueError as error:
@@ -60,10 +57,14 @@ find "$source_dir" -xdev -mindepth 1 -type f -print -quit | grep -q . ||
   fail "Backup source contains no regular files."
 
 export RESTIC_REPOSITORY RESTIC_PASSWORD_FILE
+RESTIC_TAG="${RESTIC_TAG:-dental-medical-files}"
+[[ "$RESTIC_TAG" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] ||
+  fail "RESTIC_TAG must be a lowercase tag of 1 to 64 letters, digits or hyphens."
+export RESTIC_TAG
 # Use only the explicit S3 credentials/region; ignore ambient profiles/endpoints.
 unset AWS_PROFILE AWS_DEFAULT_PROFILE AWS_SHARED_CREDENTIALS_FILE AWS_CONFIG_FILE \
   AWS_ENDPOINT_URL AWS_ENDPOINT_URL_S3 AWS_WEB_IDENTITY_TOKEN_FILE AWS_ROLE_ARN \
-  AWS_CONTAINER_CREDENTIALS_RELATIVE_URI AWS_CONTAINER_CREDENTIALS_FULL_URI || true
+  AWS_CONTAINER_CREDENTIALS_RELATIVE_URI AWS_CONTAINER_CREDENTIALS_FULL_URI AWS_SESSION_TOKEN || true
 RESTIC_CACHE_DIR="${RESTIC_CACHE_DIR:-/var/cache/restic}"
 [[ "$RESTIC_CACHE_DIR" == /* && ! -L "$RESTIC_CACHE_DIR" ]] ||
   fail "RESTIC_CACHE_DIR must be an absolute non-symlink path."
@@ -84,7 +85,7 @@ trap 'rm -rf "$work"' EXIT
 log="$work/backup.jsonl"
 
 if ! restic backup "$source_dir" --one-file-system --host "$(hostname -f 2>/dev/null || hostname)" \
-  --tag dental-medical-files --json --no-progress >"$log" 2>/dev/null; then
+  --tag "$RESTIC_TAG" --json --no-progress >"$log" 2>/dev/null; then
   fail "Restic backup failed. Inspect restricted runner logs; file paths are intentionally not printed."
 fi
 
