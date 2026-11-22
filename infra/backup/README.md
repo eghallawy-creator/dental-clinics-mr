@@ -291,3 +291,17 @@ data to the synthetic SeaweedFS CI lab.
 Restic pruning/forget is intentionally not automated in these templates. A retention
 policy must be approved for clinical records, legal hold and off-site storage before
 any deletion/prune job is enabled.
+
+
+## OpenBao Raft snapshot backup
+
+A separate backup path is provided for the OpenBao Transit KMS state used by medical object storage.
+
+- Create a dedicated OpenBao token using openbao-snapshot-policy.hcl. It may only read sys/storage/raft/snapshot; it must not read or modify Transit secrets, policies, auth methods, or cluster configuration.
+- Use a separate S3 bucket/prefix, S3 access key and Restic password from the medical-file backup repository. Do not combine KMS recovery state and clinical-object backups under one credential set.
+- Install the example environment file as /etc/dental-backup/openbao-backup.env with mode 0600. Inject BAO_TOKEN and S3 credentials from the secret manager; configure BAO_ADDR with HTTPS and BAO_CACERT with the trusted CA. TLS verification is mandatory.
+- Initialize the dedicated Restic repository once as an authorized operator. The backup script intentionally refuses to initialize a missing repository.
+- Install the service and timer from infra/backup/systemd, then enable dental-openbao-snapshot-backup.timer. The script takes a Raft snapshot, records a SHA-256 manifest and uploads it using the off-site Restic wrapper with the openbao-raft-snapshot tag.
+- The last-success stamp is written only after Restic backup and repository checks complete. Monitor the timer and alert on a stale/missing stamp.
+
+Important: this is a backup path, not yet a certified restore. OpenBao snapshots must be restored into an isolated target with compatible seal/recovery configuration; keep Shamir recovery shares or auto-unseal recovery material in a separate offline custody system. The production release gate remains open until a clean-cluster restore proves the Transit key can decrypt both pre-rotation and post-rotation SeaweedFS objects.
