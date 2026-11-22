@@ -10,6 +10,7 @@ spec = importlib.util.spec_from_file_location("seaweed_init", ROOT / "init.py")
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
+
 class LabConfigTests(unittest.TestCase):
     def test_generation_is_random_and_exclusive(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -17,11 +18,13 @@ class LabConfigTests(unittest.TestCase):
             target = module.make_env("chrislusf/seaweedfs:4.54", folder)
             data = target.read_text(encoding="utf-8")
             self.assertIn("SEAWEEDFS_IMAGE=chrislusf/seaweedfs:4.54", data)
-            self.assertNotIn("DENTAL_S3_SECRET_KEY=admin", data)
+            self.assertIn("OPENBAO_IMAGE=ghcr.io/openbao/openbao:2.7.2", data)
+            self.assertIn("RESTIC_IMAGE=restic/restic:0.20.0", data)
+            self.assertIn("DENTAL_KMS_KEY_ID=dental-medical-files", data)
+            self.assertRegex(data, r"OPENBAO_ROOT_TOKEN=[a-f0-9]{64}")
+            self.assertRegex(data, r"DENTAL_S3_ACCESS_KEY=[a-f0-9]{24}")
             self.assertEqual(data.count("DENTAL_S3_SECRET_KEY="), 1)
-            self.assertEqual(data.count("DENTAL_S3_SSE_KEK="), 1)
-            self.assertEqual(data.count("DENTAL_S3_SSE_KEK_PASSPHRASE="), 1)
-            self.assertRegex(data, r"DENTAL_S3_SSE_KEK=[a-f0-9]{64}")
+            self.assertNotIn("DENTAL_S3_SSE_KEK", data)
             with self.assertRaises(FileExistsError):
                 module.make_env("chrislusf/seaweedfs:4.54", folder)
             if os.name == "posix":
@@ -34,20 +37,36 @@ class LabConfigTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         module.make_env(name, Path(directory))
 
-    def test_compose_only_publishes_s3_to_loopback(self):
+    def test_compose_uses_private_openbao_and_kms_configuration(self):
         compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
         self.assertIn('127.0.0.1:8333:8333', compose)
+        self.assertIn('127.0.0.1:8200:8200', compose)
         self.assertIn("- -admin.ui=false", compose)
         self.assertIn("- -master.telemetry=false", compose)
-        self.assertIn("- -s3.encryptVolumeData=true", compose)
+        self.assertIn("- -s3.config=/etc/seaweedfs/s3.json", compose)
         self.assertIn("- -s3.iam.readOnly=true", compose)
-        self.assertIn("WEED_S3_SSE_KEK_PASSPHRASE", compose)
+        self.assertIn("openbao-init:", compose)
+        self.assertIn("service_completed_successfully", compose)
+        self.assertNotIn("WEED_S3_SSE_KEK", compose)
+        self.assertNotIn("- -s3.encryptVolumeData=true", compose)
         self.assertIn('127.0.0.1:3310:3310', compose)
         self.assertIn("CLAMD_CONF_StreamMaxLength: 80M", compose)
         self.assertIn("CLAMD_CONF_MaxFileSize: 80M", compose)
         self.assertIn("CLAMD_CONF_MaxScanSize: 128M", compose)
         self.assertIn("CLAMD_CONF_ReadTimeout: 180", compose)
         self.assertIn("CLAMD_CONF_ConcurrentDatabaseReload: 'no'", compose)
+
+    def test_seaweedfs_receives_approle_not_openbao_root_token(self):
+        init = (ROOT / "init_openbao.py").read_text(encoding="utf-8")
+        compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
+        self.assertIn('"role_id": role_id', init)
+        self.assertIn('"secret_id": secret_id', init)
+        self.assertIn('"cache_enabled": False', init)
+        self.assertIn('capabilities = ["update"]', init)
+        self.assertNotIn('"token":', init)
+        seaweed_service = compose.split("  seaweedfs:", 1)[1].split("  clamav:", 1)[0]
+        self.assertNotIn("OPENBAO_ROOT_TOKEN", seaweed_service)
+
 
 if __name__ == "__main__":
     unittest.main()
