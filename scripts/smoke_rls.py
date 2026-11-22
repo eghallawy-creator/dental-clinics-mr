@@ -123,6 +123,8 @@ print("PASS: WITH CHECK rejects a row stamped with another clinic ID")
 medical_file_id = str(uuid.uuid4())
 medical_operation_id = str(uuid.uuid4())
 medical_object_key = "medical-files/rls-" + uuid.uuid4().hex
+medical_sha = "a" * 64
+foreign_sha = "b" * 64
 run_psql(app_url, f"""
 BEGIN;
 SELECT set_config('app.clinic_id', '{clinic_a}', true);
@@ -133,7 +135,7 @@ INSERT INTO public."MedicalFiles"
      "OriginalFileName", "ContentType", "Sha256Hex", "ByteLength", "CreatedAt")
 VALUES
     ('{medical_file_id}', '{clinic_a}', '{patient_a}', '{staff_a}', '{medical_operation_id}',
-     '{medical_object_key}', 'synthetic.png', 'image/png', '{'a' * 64}', 68, now());
+     '{medical_object_key}', 'synthetic.png', 'image/png', '{medical_sha}', 68, now());
 COMMIT;
 """)
 assert run_psql(app_url, 'SELECT count(*) FROM public."MedicalFiles"') == "0"
@@ -160,7 +162,7 @@ INSERT INTO public."MedicalFiles"
      "OriginalFileName", "ContentType", "Sha256Hex", "ByteLength", "CreatedAt")
 VALUES
     ('{uuid.uuid4()}', '{clinic_a}', '{patient_b}', '{staff_a}', '{uuid.uuid4()}',
-     'medical-files/forbidden-' || '{uuid.uuid4().hex}', 'foreign.png', 'image/png', '{'b' * 64}', 68, now());
+     'medical-files/forbidden-' || '{uuid.uuid4().hex}', 'foreign.png', 'image/png', '{foreign_sha}', 68, now());
 COMMIT;
 """, expect_success=False)
 print("PASS: composite foreign key prevents a clinic attaching another clinic patient file")
