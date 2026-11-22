@@ -28,7 +28,7 @@ The implementation must preserve:
 3. Validate PR #43 and reconcile its security-hardening child PR #53 against the latest RLS head. PR #53 was closed without merge. Do not depend on its stale branch; the current RLS baseline contains the append-only audit migration and applies it in the API-smoke workflow, but that protection must still pass runner-backed tests.
 4. Validate PR #31 and integrate the complete RLS stack into `main` only after explicit owner approval.
 5. Rebase/reconcile PR #51 and PR #52 onto the approved RLS baseline; preserve their treatment-to-invoice and appointment-queue behavior and resolve any `Models.cs` / `Program.cs` overlap.
-6. Reconcile the isolated prescription slice in PR #61 with the approved RLS baseline and PR #51/#52 before merging; PR #61 is currently stacked on PR #53, not on the treatment-billing/appointment-queue chain.
+6. Reconcile the isolated prescription slice in PR #61 with the approved RLS baseline and PR #51/#52 before merging. PR #61 is currently stacked directly on PR #43's combined RLS head; PR #59 is the current runtime-role/audit hardening child and must be reviewed and integrated before the prescription slice is approved.
 7. Build the remaining Phase 6 feature slices on that unified baseline. Do not create production tables outside the RLS registry.
 
 ### Current implementation snapshot
