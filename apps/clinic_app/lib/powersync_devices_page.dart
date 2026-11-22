@@ -12,11 +12,13 @@ class PowerSyncDevicesPage extends StatefulWidget {
     required this.api,
     required this.staffId,
     required this.role,
+    this.deviceStore = const FlutterSecureKeyValueStore(),
   });
 
   final DentalApi api;
   final String staffId;
   final String role;
+  final SecureKeyValueStore deviceStore;
 
   @override
   State<PowerSyncDevicesPage> createState() => _PowerSyncDevicesPageState();
@@ -39,7 +41,7 @@ class _PowerSyncDevicesPageState extends State<PowerSyncDevicesPage> {
   @override
   void initState() {
     super.initState();
-    deviceIds = DentalSyncDeviceIdStore(const FlutterSecureKeyValueStore());
+    deviceIds = DentalSyncDeviceIdStore(widget.deviceStore);
     authenticator = DentalPowerSyncAuthenticator(
       staffId: widget.staffId,
       deviceName: 'Dental Clinic App',
