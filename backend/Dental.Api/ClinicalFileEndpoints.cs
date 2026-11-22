@@ -61,14 +61,14 @@ public static class ClinicalFileEndpoints
             {
                 string sha256;
                 long copied = 0;
-                using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 await using (var output = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write,
                     FileShare.None, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
                 {
                     var buffer = new byte[128 * 1024];
                     while (true)
                     {
-                        var read = await context.Request.Body.ReadAsync(buffer, cancellationToken);
+                        var read = await context.Request.Body.ReadAsync(buffer.AsMemory(), cancellationToken);
                         if (read == 0) break;
                         copied += read;
                         if (copied > maxBytes || copied > contentLength)
