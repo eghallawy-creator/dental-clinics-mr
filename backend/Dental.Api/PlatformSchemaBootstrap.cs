@@ -40,5 +40,17 @@ public static class PlatformSchemaBootstrap
             );
             CREATE INDEX IF NOT EXISTS "IX_PlatformAuditEvents_Timestamp_Id"
                 ON "PlatformAuditEvents" ("Timestamp", "Id");
+
+            CREATE TABLE IF NOT EXISTS "SyncDevices" (
+                "Id" uuid NOT NULL CONSTRAINT "PK_SyncDevices" PRIMARY KEY,
+                "ClinicId" uuid NOT NULL,
+                "StaffId" uuid NOT NULL,
+                "DeviceName" character varying(80) NOT NULL,
+                "CreatedAt" timestamp with time zone NOT NULL,
+                "LastSeenAt" timestamp with time zone NOT NULL,
+                "RevokedAt" timestamp with time zone NULL
+            );
+            CREATE INDEX IF NOT EXISTS "IX_SyncDevices_ClinicId_StaffId_RevokedAt"
+                ON "SyncDevices" ("ClinicId", "StaffId", "RevokedAt");
             """);
 }

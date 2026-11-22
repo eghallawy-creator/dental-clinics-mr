@@ -206,6 +206,23 @@ public sealed class TreatmentPlanItem {
     public DateTimeOffset UpdatedAt {get;set;}=DateTimeOffset.UtcNow;
 }
 
+// Enrolled client device used to gate short-lived PowerSync credentials.
+public sealed class SyncDevice {
+    public Guid Id {get;set;}
+    [JsonIgnore]
+    public string? TenantId {get;set;}
+    [NotMapped]
+    public Guid ClinicId {
+        get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
+        set=>TenantId=value==Guid.Empty?string.Empty:value.ToString("D");
+    }
+    public Guid StaffId {get;set;}
+    public string DeviceName {get;set;}="";
+    public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
+    public DateTimeOffset LastSeenAt {get;set;}=DateTimeOffset.UtcNow;
+    public DateTimeOffset? RevokedAt {get;set;}
+}
+
 // One clinic's clinical alert. Never shared across tenants automatically.
 public sealed class MedicalAlert
 {
@@ -286,6 +303,7 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
     public DbSet<Clinic> Clinics=>Set<Clinic>();
     public DbSet<PlatformAdmin> PlatformAdmins=>Set<PlatformAdmin>();
     public DbSet<PlatformAuditEvent> PlatformAuditEvents=>Set<PlatformAuditEvent>();
+    public DbSet<SyncDevice> SyncDevices=>Set<SyncDevice>();
     public DbSet<StaffUser> Staff=>Set<StaffUser>();
     public DbSet<Patient> Patients=>Set<Patient>();
     public DbSet<Visit> Visits=>Set<Visit>();
@@ -320,6 +338,12 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<PlatformAuditEvent>().Property(x=>x.Action).HasMaxLength(80).IsRequired();
         b.Entity<PlatformAuditEvent>().Property(x=>x.Reason).HasMaxLength(300).IsRequired();
         b.Entity<PlatformAuditEvent>().HasIndex(x=>new{x.Timestamp,x.Id});
+
+        b.Entity<SyncDevice>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
+        b.Entity<SyncDevice>().IsMultiTenant();
+        b.Entity<SyncDevice>().HasKey(x=>x.Id);
+        b.Entity<SyncDevice>().Property(x=>x.DeviceName).HasMaxLength(80).IsRequired();
+        b.Entity<SyncDevice>().HasIndex(x=>new{x.TenantId,x.StaffId,x.RevokedAt}).HasDatabaseName("IX_SyncDevices_ClinicId_StaffId_RevokedAt");
 
         // Keep the established PostgreSQL column name (ClinicId) while Finbuckle
         // enforces its TenantId property and request-scoped global query filter.
