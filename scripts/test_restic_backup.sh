@@ -82,6 +82,11 @@ if bash "$script" >/dev/null 2>&1; then
   printf '%s\n' 'FAIL: loopback S3 endpoint was accepted as off-site.' >&2
   exit 1
 fi
+RESTIC_REPOSITORY="s3:https://seaweedfs:8333/dental-synthetic/restic"
+if bash "$script" >/dev/null 2>&1; then
+  printf '%s\n' 'FAIL: synthetic SeaweedFS endpoint was accepted as production off-site storage.' >&2
+  exit 1
+fi
 export RESTIC_REPOSITORY="s3:https://backup.example.invalid/dental-synthetic/restic"
 
 printf '%s\n' '/' > "$work/paths.txt"
