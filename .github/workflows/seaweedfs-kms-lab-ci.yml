@@ -1,0 +1,40 @@
+name: SeaweedFS OpenBao SSE-KMS synthetic lab
+on:
+  pull_request:
+    paths:
+      - 'infra/seaweedfs-kms-lab/**'
+      - 'backend/Dental.Api/MedicalObjectStorage.cs'
+      - '.github/workflows/seaweedfs-kms-lab-ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'infra/seaweedfs-kms-lab/**'
+      - 'backend/Dental.Api/MedicalObjectStorage.cs'
+permissions:
+  contents: read
+jobs:
+  kms-round-trip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install S3 smoke-test dependency
+        run: python -m pip install --disable-pip-version-check 'boto3==1.42.36'
+      - name: Start ephemeral OpenBao and SeaweedFS KMS lab
+        run: |
+          cd infra/seaweedfs-kms-lab
+          ./bootstrap.sh
+      - name: Verify SSE-KMS put/head/get/delete round-trip
+        run: python3 infra/seaweedfs-kms-lab/smoke_kms.py
+      - name: Collect service diagnostics
+        if: failure()
+        run: |
+          docker compose -f infra/seaweedfs-kms-lab/compose.yaml logs --no-color || true
+      - name: Stop ephemeral lab
+        if: always()
+        run: |
+          docker compose -f infra/seaweedfs-kms-lab/compose.yaml down --remove-orphans || true
+          rm -f infra/seaweedfs-kms-lab/s3-kms.json
