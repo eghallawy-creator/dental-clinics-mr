@@ -276,6 +276,8 @@ expect(201, code, "tus creates an authenticated resumable medical upload")
 location = next((value for key, value in tus_response_headers.items() if key.lower() == "location"), None)
 assert location, tus_response_headers
 tus_upload_path = urllib.parse.urlparse(location).path if "://" in location else location
+if not upload_path.startswith("/"):
+    upload_path = "/" + upload_path
 tus_upload_id = tus_upload_path.rstrip("/").split("/")[-1]
 split_at = max(1, len(synthetic_png_bytes) // 2)
 tus_first = synthetic_png_bytes[:split_at]
@@ -328,6 +330,8 @@ code, _, incomplete_headers = call_bytes("POST", tus_base, a, extra_headers={
 expect(201, code, "tus creates a second incomplete upload")
 incomplete_location = next((value for key, value in incomplete_headers.items() if key.lower() == "location"), None)
 incomplete_path = urllib.parse.urlparse(incomplete_location).path if "://" in incomplete_location else incomplete_location
+if not incomplete_path.startswith("/"):
+    incomplete_path = "/" + incomplete_path
 code, _, _ = call_bytes("PATCH", incomplete_path, a, tus_first, "application/offset+octet-stream", {
     "Tus-Resumable": "1.0.0", "Upload-Offset": "0",
 })
@@ -353,6 +357,8 @@ code, _, eicar_headers = call_bytes("POST", tus_base, a, extra_headers={
 expect(201, code, "tus creates the harmless EICAR antivirus fixture")
 eicar_location = next((value for key, value in eicar_headers.items() if key.lower() == "location"), None)
 eicar_path = urllib.parse.urlparse(eicar_location).path if "://" in eicar_location else eicar_location
+if not eicar_path.startswith("/"):
+    eicar_path = "/" + eicar_path
 code, _, _ = call_bytes("PATCH", eicar_path, a, eicar_test_bytes, "application/offset+octet-stream", {
     "Tus-Resumable": "1.0.0", "Upload-Offset": "0",
 })
