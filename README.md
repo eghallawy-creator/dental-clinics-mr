@@ -90,7 +90,7 @@ A separate platform-admin role can list clinic metadata, inspect aggregate activ
 
 ## Mobile build and installation QA
 
-The mobile QA workflow at `.github/workflows/mobile-app-qa.yml` generates Android/iOS native scaffolds, builds an Android debug APK and an iOS Simulator app, installs them on an Android emulator and iPhone simulator, and runs the same Maestro smoke flow. Fastlane lanes are in `fastlane/Fastfile`; the project-owned UI test is in `.maestro/flows/clinic-app-smoke.yaml`. See [docs/MOBILE_APP_BUILD_TEST.md](docs/MOBILE_APP_BUILD_TEST.md) for local commands and release prerequisites.
+The mobile QA workflow at `.github/workflows/mobile-app-qa.yml` generates Android/iOS native scaffolds, configures platform display names and secure-storage policies, builds an Android debug APK and an iOS Simulator app, installs them on an Android emulator and iPhone simulator, and runs the same Maestro smoke flow. Fastlane lanes are in `fastlane/Fastfile`; the project-owned UI test is in `.maestro/flows/clinic-app-smoke.yaml`. See [docs/MOBILE_APP_BUILD_TEST.md](docs/MOBILE_APP_BUILD_TEST.md) for local commands and release prerequisites.
 
 **Important:** the Android artifact is a QA debug APK. The iOS artifact is simulator-only and is not installable on a physical iPhone. Physical iPhone/TestFlight distribution requires Apple signing credentials; Android Play distribution requires a protected release keystore. No store upload or real-patient use is authorized by this QA workflow.
 
