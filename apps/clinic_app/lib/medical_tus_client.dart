@@ -178,6 +178,7 @@ class MedicalTusClient {
             throw StateError('انتهى الملف قبل اكتمال الرفع.');
           }
 
+          final chunkStart = offset;
           final expectedOffset = offset + chunk.length;
           final checksum = base64.encode(sha1.convert(chunk).bytes);
           var attempts = 0;
@@ -202,16 +203,17 @@ class MedicalTusClient {
               if (response.statusCode == 204) {
                 final reported = int.tryParse(response.headers['upload-offset'] ?? '') ??
                     expectedOffset;
-                if (reported == expectedOffset) {
-                  offset = reported;
-                  chunkComplete = true;
-                } else {
-                  offset = await _recoverOffset(client, uploadUri, token, size);
-                  chunkComplete = offset >= expectedOffset;
+                if (reported < chunkStart) {
+                  throw StateError('الخادم أعاد موضع رفع أقدم من الجزء الحالي.');
                 }
+                offset = reported;
+                chunkComplete = reported > chunkStart;
               } else if (response.statusCode == 409 || response.statusCode >= 500) {
                 offset = await _recoverOffset(client, uploadUri, token, size);
-                chunkComplete = offset >= expectedOffset;
+                if (offset < chunkStart) {
+                  throw StateError('الخادم أعاد موضع رفع أقدم من الجزء الحالي.');
+                }
+                chunkComplete = offset > chunkStart;
               } else {
                 _throwHttpFailure(response.statusCode, 'تعذر إرسال جزء من الملف.');
               }
@@ -219,12 +221,18 @@ class MedicalTusClient {
               attempts++;
               if (attempts > _maxChunkRetries) rethrow;
               offset = await _recoverOffset(client, uploadUri, token, size);
-              chunkComplete = offset >= expectedOffset;
+              if (offset < chunkStart) {
+                throw StateError('الخادم أعاد موضع رفع أقدم من الجزء الحالي.');
+              }
+              chunkComplete = offset > chunkStart;
             } on TimeoutException {
               attempts++;
               if (attempts > _maxChunkRetries) rethrow;
               offset = await _recoverOffset(client, uploadUri, token, size);
-              chunkComplete = offset >= expectedOffset;
+              if (offset < chunkStart) {
+                throw StateError('الخادم أعاد موضع رفع أقدم من الجزء الحالي.');
+              }
+              chunkComplete = offset > chunkStart;
             }
 
             if (!chunkComplete && offset < expectedOffset) {
