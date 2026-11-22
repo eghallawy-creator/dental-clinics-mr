@@ -34,10 +34,12 @@ with the root or migration login. Use distinct roles:
    `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261121_postgres_rls_tenant_isolation.sql`.
 8. Apply platform subscription RLS and the restricted first-owner provisioning policy:
    `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_platform_subscription_rls.sql`.
-9. Bootstrap synthetic clinic owners and the platform operator:
+9. Apply tenant-isolated trusted-device and append-only sync-receipt tables:
+   `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_powersync_device_security.sql`.
+10. Bootstrap synthetic clinic owners and the platform operator:
    `dotnet run --project backend/Dental.Api -- --bootstrap-demo`, then
    `dotnet run --project backend/Dental.Api -- --bootstrap-platform-admin`.
-10. Start the API using only `ConnectionStrings__Default` (dental_app).
+11. Start the API using only `ConnectionStrings__Default` (dental_app).
 
 The Development bootstrap command is not a production migration runner. It is
 available only with `ASPNETCORE_ENVIRONMENT=Development` and
@@ -60,12 +62,13 @@ Before applying this migration to any database with data:
 5. Apply the additive plan/subscription schema migration, if not already deployed.
 6. Apply the core tenant RLS migration as `dental_migrator`.
 7. Apply the platform subscription RLS migration as `dental_migrator`; it creates the two-policy platform-only floor and the restricted Staff INSERT exception for clinic provisioning.
-8. Configure the API with `dental_app` only. Do not inject migrator or root
+8. Apply the PowerSync trusted-device and sync-receipt migration as `dental_migrator`; it requires the signed tenant-context helpers from the core RLS migration.
+9. Configure the API with `dental_app` only. Do not inject migrator or root
    credentials into the API deployment.
 9. Confirm startup RLS guard success, direct SQL isolation tests, API tests,
    backup/restore, and independent security review before clinical use.
 
-The migrations use `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY` on every clinic-owned table, the clinic directory, platform identity/audit, and platform plan/subscription tables. Each protected relation receives a PERMISSIVE policy scoped exactly to
+The migrations use `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY` on every clinic-owned table, including trusted-device and sync-operation receipt records, the clinic directory, platform identity/audit, and platform plan/subscription tables. Each protected relation receives a PERMISSIVE policy scoped exactly to
 `dental_app` and the trusted `dental_migrator` bootstrap/migration role, plus
 a RESTRICTIVE floor scoped to `PUBLIC`; both enforce the same tenant predicate
 (or platform-admin predicate). The API connects only as `dental_app`. Policies use transaction-local
@@ -82,4 +85,4 @@ legacy data under an approved maintenance plan, then retry.
 This remains an engineering prototype. No real patient data, clinical rollout,
 or public deployment is approved by this migration.
 
-The subscription schema migration repairs both validated `ClinicSubscriptions` foreign keys when the table already exists; `CREATE TABLE IF NOT EXISTS` alone does not add missing constraints. The Development bootstrap, EF model, startup guard and direct PostgreSQL smoke test verify the same ClinicId/PlanId references.
+The subscription schema migration repairs both validated `ClinicSubscriptions` foreign keys when the table already exists; `CREATE TABLE IF NOT EXISTS` alone does not add missing constraints. The trusted-device migration adds composite clinic/user and clinic/device references, encrypted-secret envelope constraints, RLS floors and append-only receipt permissions. The Development bootstrap, EF model, startup guard and direct PostgreSQL smoke test verify these boundaries.
