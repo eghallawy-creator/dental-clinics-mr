@@ -37,10 +37,26 @@ public static class RlsStartupGuard
         await connection.OpenAsync(cancellationToken);
 
         await using (var roleCommand = new NpgsqlCommand("""
-            SELECT current_user, r.rolsuper, r.rolbypassrls,
+            SELECT current_user,
+                   r.rolsuper,
+                   r.rolbypassrls,
+                   r.rolcreatedb,
+                   r.rolcreaterole,
+                   r.rolreplication,
                    has_schema_privilege(current_user, 'public', 'CREATE'),
                    pg_has_role(current_user, 'dental_migrator', 'MEMBER'),
-                   pg_has_role(current_user, 'dental_auth_definer', 'MEMBER')
+                   pg_has_role(current_user, 'dental_auth_definer', 'MEMBER'),
+                   pg_has_role(current_user, 'pg_read_all_data', 'MEMBER'),
+                   pg_has_role(current_user, 'pg_write_all_data', 'MEMBER'),
+                   pg_has_role(current_user, 'pg_execute_server_program', 'MEMBER'),
+                   pg_has_role(current_user, 'pg_read_server_files', 'MEMBER'),
+                   pg_has_role(current_user, 'pg_write_server_files', 'MEMBER'),
+                   pg_has_role(current_user, 'pg_signal_backend', 'MEMBER'),
+                   pg_has_role(current_user, 'pg_monitor', 'MEMBER'),
+                   pg_has_role(current_user, 'pg_maintain', 'MEMBER'),
+                   pg_has_role(current_user,
+                       (SELECT datdba FROM pg_database WHERE datname = current_database()),
+                       'MEMBER')
             FROM pg_roles r
             WHERE r.rolname = current_user
             """, connection))
@@ -50,13 +66,43 @@ public static class RlsStartupGuard
                 throw new InvalidOperationException("RLS guard could not resolve the connected PostgreSQL role.");
 
             var role = reader.GetString(0);
-            if (role != "dental_app" || reader.GetBoolean(1) || reader.GetBoolean(2) ||
-                reader.GetBoolean(3) || reader.GetBoolean(4) || reader.GetBoolean(5))
+            var hasElevatedPrivilege = Enumerable.Range(1, reader.FieldCount - 1)
+                .Any(index => reader.GetBoolean(index));
+
+            if (role != "dental_app" || hasElevatedPrivilege)
             {
                 throw new InvalidOperationException(
-                    $"Unsafe PostgreSQL API role '{role}'. Expected dental_app with no SUPERUSER, " +
-                    "BYPASSRLS, public CREATE, migrator membership or definer-role membership.");
+                    $"Unsafe PostgreSQL API role '{role}'. Expected dental_app without SUPERUSER, " +
+                    "BYPASSRLS, CREATEDB, CREATEROLE, REPLICATION, public CREATE, database ownership, " +
+                    "migrator/definer membership or privileged built-in PostgreSQL role membership.");
             }
+        }
+
+        // Audit and sync evidence is append-only for the API login. RLS limits
+        // which tenant can see/insert rows; SQL privileges prevent rewriting or
+        // deleting already-recorded evidence even within the caller's own clinic.
+        await using (var appendOnlyCommand = new NpgsqlCommand("""
+            SELECT
+                has_table_privilege(current_user, 'public."Audit"', 'SELECT')
+                AND has_table_privilege(current_user, 'public."Audit"', 'INSERT')
+                AND NOT has_table_privilege(current_user, 'public."Audit"', 'UPDATE')
+                AND NOT has_table_privilege(current_user, 'public."Audit"', 'DELETE')
+                AND NOT has_table_privilege(current_user, 'public."Audit"', 'TRUNCATE')
+                AND has_table_privilege(current_user, 'public."PlatformAuditEvents"', 'SELECT')
+                AND has_table_privilege(current_user, 'public."PlatformAuditEvents"', 'INSERT')
+                AND NOT has_table_privilege(current_user, 'public."PlatformAuditEvents"', 'UPDATE')
+                AND NOT has_table_privilege(current_user, 'public."PlatformAuditEvents"', 'DELETE')
+                AND NOT has_table_privilege(current_user, 'public."PlatformAuditEvents"', 'TRUNCATE')
+                AND has_table_privilege(current_user, 'public."SyncOperationReceipts"', 'SELECT')
+                AND has_table_privilege(current_user, 'public."SyncOperationReceipts"', 'INSERT')
+                AND NOT has_table_privilege(current_user, 'public."SyncOperationReceipts"', 'UPDATE')
+                AND NOT has_table_privilege(current_user, 'public."SyncOperationReceipts"', 'DELETE')
+                AND NOT has_table_privilege(current_user, 'public."SyncOperationReceipts"', 'TRUNCATE')
+            """, connection))
+        {
+            if (await appendOnlyCommand.ExecuteScalarAsync(cancellationToken) is not true)
+                throw new InvalidOperationException(
+                    "Unsafe append-only permissions: dental_app must not update, delete or truncate audit/sync evidence.");
         }
 
         var found = new HashSet<string>(StringComparer.Ordinal);
