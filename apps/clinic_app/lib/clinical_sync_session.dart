@@ -62,7 +62,7 @@ class ClinicalSyncSession {
     final connector = DentalPowerSyncConnector(
       api: api,
       powerSyncEndpoint: powerSyncEndpoint,
-      deviceId: keys.deviceId,
+      deviceId: leaseManager.deviceId,
       onDeviceRejected: () async {
         await leaseManager.clear();
         api.onUnauthorized?.call();
