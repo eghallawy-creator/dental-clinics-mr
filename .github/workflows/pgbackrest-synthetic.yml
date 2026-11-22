@@ -10,6 +10,7 @@ on:
       - 'scripts/drill_pgbackrest_*.sh'
       - 'scripts/pgbackrest_*.sh'
       - 'scripts/validate_offsite_s3_host.py'
+      - 'scripts/validate_restic_source.py'
       - 'scripts/test_offsite_s3_host.py'
   push:
     branches: [main]
@@ -20,6 +21,7 @@ on:
       - 'scripts/drill_pgbackrest_*.sh'
       - 'scripts/pgbackrest_*.sh'
       - 'scripts/validate_offsite_s3_host.py'
+      - 'scripts/validate_restic_source.py'
       - 'scripts/test_offsite_s3_host.py'
   workflow_dispatch:
 
