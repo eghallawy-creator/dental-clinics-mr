@@ -40,6 +40,25 @@ public static class DeviceSecretProtector
         if (key.Length != KeyLength)
             throw new InvalidOperationException(
                 "Device secret encryption key must decode to exactly 32 bytes.");
+
+        foreach (var otherSecret in new[]
+        {
+            configuration["DENTAL_JWT_SECRET"],
+            configuration["DENTAL_POWERSYNC_JWT_SECRET"]
+        })
+        {
+            if (string.IsNullOrEmpty(otherSecret)) continue;
+            var otherBytes = Encoding.UTF8.GetBytes(otherSecret);
+            var reused = otherBytes.Length == key.Length &&
+                CryptographicOperations.FixedTimeEquals(key, otherBytes);
+            CryptographicOperations.ZeroMemory(otherBytes);
+            if (reused)
+            {
+                CryptographicOperations.ZeroMemory(key);
+                throw new InvalidOperationException(
+                    "Device secret encryption key must differ from all JWT signing secrets.");
+            }
+        }
         return key;
     }
 
