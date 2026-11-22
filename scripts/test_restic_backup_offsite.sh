@@ -76,7 +76,7 @@ export RESTIC_PRUNE_ENABLED=1
 
 bash "$script"
 grep -F -- "OPTIONS -o=s3.region=us-east-1 -o=s3.bucket-lookup=auto" "$RESTIC_TEST_LOG" >/dev/null || {
-  printf '%s\\n' 'FAIL: off-site Restic did not set deterministic S3 region and bucket lookup options.' >&2
+  printf '%s\n' 'FAIL: off-site Restic did not set deterministic S3 region and bucket lookup options.' >&2
   exit 1
 }
 grep -F -- "--one-file-system" "$RESTIC_TEST_LOG" >/dev/null || {
