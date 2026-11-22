@@ -89,7 +89,7 @@ path "transit/keys/{key_name}" {{
 '''
     api("POST", "sys/policies/acl/seaweedfs-kms", {"policy": policy})
     api("POST", "auth/approle/role/seaweedfs-kms", {
-        "token_policies": ["seaweedfs-kms"],
+        "policies": "seaweedfs-kms",
         "token_ttl": "1h",
         "token_max_ttl": "4h",
         "token_no_default_policy": True,
