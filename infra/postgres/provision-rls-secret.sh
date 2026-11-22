@@ -52,7 +52,39 @@ CREATE TABLE IF NOT EXISTS public."DentalRlsSecrets" (
     "CreatedAt" timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE public."DentalRlsSecrets" OWNER TO dental_migrator;
-REVOKE ALL ON TABLE public."DentalRlsSecrets" FROM PUBLIC, dental_app;
+-- Remove stale grants left by older environments, including column-only grants
+-- and grants inherited through a role. Keep only the migrator owner and then grant
+-- the definer role the one required privilege.
+REVOKE ALL ON TABLE public."DentalRlsSecrets" FROM PUBLIC CASCADE;
+DO $secret_acl$
+DECLARE
+    item record;
+BEGIN
+    FOR item IN
+        SELECT DISTINCT grantee.rolname
+        FROM (
+            SELECT acl.grantee
+            FROM pg_class c
+            CROSS JOIN LATERAL aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) acl
+            WHERE c.oid = 'public."DentalRlsSecrets"'::regclass
+            UNION
+            SELECT acl.grantee
+            FROM pg_attribute a
+            CROSS JOIN LATERAL aclexplode(a.attacl) acl
+            WHERE a.attrelid = 'public."DentalRlsSecrets"'::regclass
+              AND a.attnum > 0
+              AND NOT a.attisdropped
+        ) grants
+        JOIN pg_roles grantee ON grantee.oid = grants.grantee
+        WHERE grantee.rolname <> 'dental_migrator'
+    LOOP
+        EXECUTE format(
+            'REVOKE ALL ON TABLE public."DentalRlsSecrets" FROM %I CASCADE',
+            item.rolname
+        );
+    END LOOP;
+END
+$secret_acl$;
 GRANT SELECT ON TABLE public."DentalRlsSecrets" TO dental_auth_definer;
 INSERT INTO public."DentalRlsSecrets" ("Id", "Secret")
 VALUES (1, decode(:'rls_hmac_key', 'hex'))

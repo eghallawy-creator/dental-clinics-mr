@@ -56,6 +56,15 @@ jobs:
       DENTAL_TEST_BASE: http://127.0.0.1:5000
     steps:
       - uses: actions/checkout@v4
+      - name: Prepare security evidence directory
+        run: mkdir -p artifacts/security
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install API smoke dependency
+        run: python -m pip install --disable-pip-version-check cryptography==45.0.7
+      - name: Compile synthetic security smoke scripts
+        run: python -m py_compile scripts/smoke_api.py scripts/smoke_rls.py
       - name: Generate synthetic device-encryption and PowerSync signing keys
         shell: bash
         run: |
@@ -75,7 +84,7 @@ jobs:
       - name: Provision non-overlapping database roles
         run: sh infra/postgres/init/01-roles.sh
       - name: Build .NET API
-        run: dotnet build backend/Dental.Api -c Release
+        run: dotnet build backend/Dental.Api -c Release | tee artifacts/security/dotnet-build.log
       - name: Create synthetic schema with migrator role
         run: dotnet run --project backend/Dental.Api --configuration Release --no-build -- --ensure-demo-schema
       - name: Apply platform subscription schema migration
@@ -106,6 +115,54 @@ jobs:
         run: |
           psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
             -f infra/migrations/20261122_audit_append_only.sql
+      - name: Verify role bootstrap and security migrations are idempotent
+        run: |
+          psql -h "$PGHOST" -U "$POSTGRES_USER" -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE dental_membership_probe NOLOGIN;
+          GRANT dental_app TO dental_membership_probe;
+          GRANT dental_migrator TO dental_membership_probe;
+          SQL
+          PGPASSWORD="$DENTAL_DB_ADMIN_PASSWORD" sh infra/postgres/init/01-roles.sh
+          psql -h "$PGHOST" -U "$POSTGRES_USER" -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 <<'SQL'
+          DO $roles_probe$
+          BEGIN
+              IF pg_has_role('dental_membership_probe', 'dental_app', 'MEMBER')
+                 OR pg_has_role('dental_membership_probe', 'dental_migrator', 'MEMBER') THEN
+                  RAISE EXCEPTION 'Role bootstrap left a non-superuser member able to assume a privileged login';
+              END IF;
+          END
+          $roles_probe$;
+          DROP ROLE dental_membership_probe;
+          SQL
+          psql -h "$PGHOST" -U "$POSTGRES_USER" -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE dental_secret_probe NOLOGIN;
+          GRANT SELECT, UPDATE ON TABLE public."DentalRlsSecrets" TO dental_secret_probe;
+          SQL
+          PGPASSWORD="$DENTAL_DB_ADMIN_PASSWORD" sh infra/postgres/provision-rls-secret.sh
+          psql -h "$PGHOST" -U "$POSTGRES_USER" -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 <<'SQL'
+          DO $secret_probe$
+          BEGIN
+              IF has_table_privilege('dental_secret_probe', 'public."DentalRlsSecrets"', 'SELECT')
+                 OR has_table_privilege('dental_secret_probe', 'public."DentalRlsSecrets"', 'UPDATE')
+                 OR has_any_column_privilege('dental_secret_probe', 'public."DentalRlsSecrets"', 'SELECT')
+                 OR has_any_column_privilege('dental_secret_probe', 'public."DentalRlsSecrets"', 'UPDATE') THEN
+                  RAISE EXCEPTION 'Secret provisioning left an untrusted role able to read the HMAC key';
+              END IF;
+          END
+          $secret_probe$;
+          DROP ROLE dental_secret_probe;
+          SQL
+          PGPASSWORD="$DENTAL_DB_ADMIN_PASSWORD" sh infra/postgres/provision-rls-secret.sh
+          for migration in \
+            infra/migrations/20261122_platform_subscription_management.sql \
+            infra/migrations/20261121_postgres_rls_tenant_isolation.sql \
+            infra/migrations/20261122_platform_subscription_rls.sql \
+            infra/migrations/20261122_powersync_device_security.sql \
+            infra/migrations/20261122_audit_append_only.sql; do
+            echo "Reapplying $migration"
+            PGPASSWORD="$DENTAL_DB_MIGRATOR_PASSWORD" psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
+              -f "$migration" | tee -a artifacts/security/migration-idempotence.log
+          done
       - name: Bootstrap synthetic tenants and platform administrator
         run: |
           DENTAL_BOOTSTRAP_EMAIL=clinic-a@example.invalid dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-demo
@@ -123,12 +180,9 @@ jobs:
             cat /tmp/dental-api.log
             exit 1
           fi
-          python3 scripts/smoke_api.py
+          python3 scripts/smoke_api.py | tee artifacts/security/smoke-api.log
       - name: Execute direct PostgreSQL RLS tests
-        run: python3 scripts/smoke_rls.py
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
+        run: python3 scripts/smoke_rls.py | tee artifacts/security/smoke-rls.log
       - name: Install pinned pgrls auditor
         run: python -m pip install --disable-pip-version-check "pgrls==0.57.1" cryptography==45.0.7
       - name: Audit PostgreSQL RLS catalog and prove tenant isolation
@@ -142,18 +196,30 @@ jobs:
           lint_markdown_status=$?
           pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode anon --auth-function public.dental_current_clinic_id --format json --output artifacts/pgrls/anonymous-read.json
           anon_status=$?
+          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode anon --auth-function public.dental_current_clinic_id --format text --output artifacts/pgrls/anonymous-read.probe.txt --probe
+          anon_probe_status=$?
           pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode cross-tenant --auth-function public.dental_current_clinic_id --format json --output artifacts/pgrls/cross-tenant.json
           cross_tenant_status=$?
+          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode cross-tenant --auth-function public.dental_current_clinic_id --format text --output artifacts/pgrls/cross-tenant.probe.txt --probe
+          cross_tenant_probe_status=$?
           pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode write --auth-function public.dental_current_clinic_id --format json --output artifacts/pgrls/write-isolation.json
           write_status=$?
-          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode escalation --format json --output artifacts/pgrls/role-escalation.json --probe
+          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode write --auth-function public.dental_current_clinic_id --format text --output artifacts/pgrls/write-isolation.probe.txt --probe
+          write_probe_status=$?
+          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode escalation --format json --output artifacts/pgrls/role-escalation.json --strict
           escalation_status=$?
-          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode reachability --format json --output artifacts/pgrls/view-reachability.json
+          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode escalation --format text --output artifacts/pgrls/role-escalation.probe.txt --probe --strict
+          escalation_probe_status=$?
+          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode reachability --format json --output artifacts/pgrls/view-reachability.json --strict
           reachability_status=$?
-          printf 'pgrls exit codes: lint-sarif=%s lint-markdown=%s anon=%s cross-tenant=%s write=%s escalation=%s reachability=%s\\n' "$lint_sarif_status" "$lint_markdown_status" "$anon_status" "$cross_tenant_status" "$write_status" "$escalation_status" "$reachability_status"
-          if [ "$lint_sarif_status" -ne 0 ] || [ "$lint_markdown_status" -ne 0 ] || [ "$anon_status" -ne 0 ] || [ "$cross_tenant_status" -ne 0 ] || [ "$write_status" -ne 0 ] || [ "$escalation_status" -ne 0 ] || [ "$reachability_status" -ne 0 ]; then
+          pgrls matrix --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --roles dental_app,dental_migrator --format json --output artifacts/pgrls/role-access-matrix.json
+          matrix_status=$?
+          printf 'pgrls exit codes: lint-sarif=%s lint-markdown=%s anon=%s anon-probe=%s cross-tenant=%s cross-probe=%s write=%s write-probe=%s escalation=%s escalation-probe=%s reachability=%s matrix=%s\\n' "$lint_sarif_status" "$lint_markdown_status" "$anon_status" "$anon_probe_status" "$cross_tenant_status" "$cross_tenant_probe_status" "$write_status" "$write_probe_status" "$escalation_status" "$escalation_probe_status" "$reachability_status" "$matrix_status"
+          if [ "$lint_sarif_status" -ne 0 ] || [ "$lint_markdown_status" -ne 0 ] || [ "$anon_status" -ne 0 ] || [ "$anon_probe_status" -ne 0 ] || [ "$cross_tenant_status" -ne 0 ] || [ "$cross_tenant_probe_status" -ne 0 ] || [ "$write_status" -ne 0 ] || [ "$write_probe_status" -ne 0 ] || [ "$escalation_status" -ne 0 ] || [ "$escalation_probe_status" -ne 0 ] || [ "$reachability_status" -ne 0 ] || [ "$matrix_status" -ne 0 ]; then
             exit 1
           fi
+      - name: Enforce pgrls proof coverage
+        run: python3 scripts/check_pgrls_evidence.py | tee artifacts/pgrls/proof-gate.log
       - name: Upload pgrls audit reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -167,6 +233,16 @@ jobs:
             echo "Unreviewed EF query-filter/raw-SQL bypass detected"
             exit 1
           fi
-      - name: API log on failure
-        if: failure()
-        run: cat /tmp/dental-api.log || true
+      - name: Capture API log
+        if: always()
+        run: |
+          if [ -f /tmp/dental-api.log ]; then
+            cp /tmp/dental-api.log artifacts/security/api.log
+          fi
+      - name: Upload security test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-test-evidence
+          path: artifacts/security/
+          if-no-files-found: warn

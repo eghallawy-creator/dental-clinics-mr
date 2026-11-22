@@ -152,7 +152,10 @@ AS $$
     GROUP BY s."ClinicId"
 $$;
 
--- The definer can read only the columns required by these functions.
+-- Reset any historical grants on the BYPASSRLS role before applying its exact
+-- column allowlist. The role must never own a table/sequence or read other data.
+REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM dental_auth_definer;
+REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM dental_auth_definer;
 REVOKE ALL ON TABLE public."DentalRlsSecrets" FROM PUBLIC, dental_app;
 GRANT SELECT ON TABLE public."DentalRlsSecrets" TO dental_auth_definer;
 GRANT USAGE ON SCHEMA public TO dental_app, dental_auth_definer;

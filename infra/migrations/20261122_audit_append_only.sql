@@ -14,6 +14,13 @@ BEGIN
 END
 $$;
 
+ALTER TABLE public."Audit" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public."Audit" FORCE ROW LEVEL SECURITY;
+ALTER TABLE public."PlatformAuditEvents" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public."PlatformAuditEvents" FORCE ROW LEVEL SECURITY;
+ALTER TABLE public."SyncOperationReceipts" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public."SyncOperationReceipts" FORCE ROW LEVEL SECURITY;
+
 REVOKE ALL ON TABLE
     public."Audit",
     public."PlatformAuditEvents",
@@ -25,5 +32,11 @@ GRANT SELECT, INSERT ON TABLE
     public."PlatformAuditEvents",
     public."SyncOperationReceipts"
 TO dental_app;
+
+-- TRUNCATE bypasses row-level security. The API runtime login must not have
+-- privileges that can bypass tenant filters or alter protected table behavior.
+REVOKE TRUNCATE, REFERENCES, TRIGGER, MAINTAIN
+ON ALL TABLES IN SCHEMA public
+FROM PUBLIC, dental_app;
 
 COMMIT;

@@ -6,5 +6,6 @@ fail_on = "error"
 allowlist = ["public.DentalRlsSecrets"]
 
 [lint.rules.SEC021]
-# The application's tenant discriminator is named ClinicId in the EF/PostgreSQL schema.
-identity_columns = ["ClinicId"]
+# Tenant-owned rows use ClinicId; the Clinics root table is scoped by its Id.
+# This list replaces pgrls defaults, so both discriminator names must be explicit.
+identity_columns = ["ClinicId", "Id"]
