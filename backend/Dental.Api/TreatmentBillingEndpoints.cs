@@ -100,7 +100,7 @@ public static class TreatmentBillingEndpoints
 
                     // Return 404 if even one requested item is missing or belongs
                     // to another clinic/patient; do not reveal which one exists.
-                    if (items.Count != requestedIds.Count)
+                    if (items.Count != requestedIds.Length)
                         return Results.NotFound();
 
                     if (items.Any(x => x.InvoiceId is not null || x.BilledAt is not null))
