@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Encodings.Web;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 using Npgsql;
 
 namespace Dental.Api;
