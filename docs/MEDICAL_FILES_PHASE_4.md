@@ -165,3 +165,21 @@ Production deployment rules:
 5. Test old-object decryption after Transit key rotation and a full OpenBao key/snapshot recovery before any production data is written.
 
 These templates improve least-privilege design but do not constitute a production KMS deployment or key-recovery test.
+
+
+## Production least-privilege reference templates
+
+The following examples are placeholders, not deployable credentials:
+
+- infra/seaweedfs-lab/production/openbao-policy.hcl grants the SeaweedFS KMS provider only read access to the named Transit key metadata and update access to that key's encrypt/decrypt endpoints.
+- infra/seaweedfs-lab/production/s3-config.production.example.json separates the S3 object identity from the KMS AppRole. The S3 identity is restricted to Read/Write on the medical-files bucket; it is not granted Admin, bucket creation or broad List/Tagging permissions.
+
+Production deployment rules:
+
+1. Keep the API S3 access key/secret and the SeaweedFS KMS AppRole role_id/secret_id as separate identities, each delivered by the production secret manager.
+2. Use HTTPS for the OpenBao address, pin a trusted CA certificate, and keep the SeaweedFS S3 endpoint private. Never place the OpenBao root token in s3.json or security.toml.
+3. Confirm the exact SeaweedFS image digest and the OpenBao provider's AppRole token renewal/reload behavior for that pinned version. Do not assume the provider automatically renews a short-lived token; define and test a controlled credential refresh/restart procedure before expiry.
+4. Validate the S3 identity's exact required actions against the deployed API operations. Add only a specific bucket action if a tested operation requires it; do not grant Admin as a workaround.
+5. Test old-object decryption after Transit key rotation and a full OpenBao key/snapshot recovery before any production data is written.
+
+These templates improve least-privilege design but do not constitute a production KMS deployment or key-recovery test.
