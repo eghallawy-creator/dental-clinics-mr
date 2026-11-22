@@ -72,4 +72,43 @@ if [[ "${#recovered[@]}" != 1 ]] || ! cmp -s -- "$work/source/fixture.txt" "${re
   printf '%s\n' 'FAIL: remote Restic restore did not match the synthetic fixture.' >&2
   exit 1
 fi
-printf '%s\n' 'PASS: encrypted Restic S3 init, backup, full data check, restore and byte comparison.'
+
+source_sha256="$(sha256sum "$work/source/fixture.txt" | awk '{print $1}')"
+restored_sha256="$(sha256sum "${recovered[0]}" | awk '{print $1}')"
+snapshot_json="$(restic_s3 snapshots --json)"
+snapshot_id="$(python3 -c 'import json,sys; items=json.load(sys.stdin); assert len(items) == 1; print(items[0]["id"])' <<< "$snapshot_json")"
+restic_version="$(restic version | awk '{print $2}')"
+
+if [[ -n "${DENTAL_RESTIC_S3_DRILL_REPORT:-}" ]]; then
+  python3 - "${DENTAL_RESTIC_S3_DRILL_REPORT}" "$snapshot_id" "$source_sha256" "$restored_sha256" "$restic_version" "$DENTAL_S3_ENDPOINT" "$DENTAL_S3_BUCKET" "$run_id" <<'PY'
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+report_path, snapshot_id, source_sha256, restored_sha256, restic_version, endpoint, bucket, run_id = sys.argv[1:]
+report = {
+    "schema_version": 1,
+    "status": "passed",
+    "drill": "restic-s3-encrypted-synthetic-file-restore",
+    "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+    "restic_version": restic_version,
+    "snapshot_id": snapshot_id,
+    "repository": f"s3://{bucket}/dental-synthetic/{run_id}",
+    "endpoint": endpoint,
+    "source_sha256": source_sha256,
+    "restored_sha256": restored_sha256,
+    "sha256_match": source_sha256 == restored_sha256,
+    "repository_check": "passed-with-read-data",
+    "synthetic_data_only": True,
+}
+assert report["sha256_match"], "remote Restic restored file hash differs from source"
+path = Path(report_path)
+path.parent.mkdir(parents=True, exist_ok=True)
+with path.open("x", encoding="utf-8") as stream:
+    json.dump(report, stream, indent=2, sort_keys=True)
+    stream.write("\n")
+PY
+fi
+
+printf '%s\n' 'PASS: encrypted Restic S3 init, backup, full data check, restore and SHA-256 equality.'
