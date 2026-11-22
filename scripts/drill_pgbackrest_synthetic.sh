@@ -116,9 +116,9 @@ fi
 archived_after="$archived_now"
 
 "${compose[@]}" exec -T -u postgres postgres pgbackrest --stanza=dental check
+backup_info="$("${compose[@]}" exec -T -u postgres postgres pgbackrest \
+  --stanza=dental --output=json info)"
 for backup_type in full diff incr; do
-  backup_info="$("${compose[@]}" exec -T -u postgres postgres pgbackrest \
-    --stanza=dental --type="$backup_type" --output=json info)"
   if ! python3 -c '
 import json, sys
 
