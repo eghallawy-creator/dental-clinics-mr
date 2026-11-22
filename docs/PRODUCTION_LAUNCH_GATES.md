@@ -121,6 +121,8 @@ Caddy can automatically obtain and renew public certificates when the hostname r
 
 ### Medical files
 - Use a private S3-compatible endpoint, SSE-S3 or stronger KMS-backed encryption with documented key ownership and rotation.
+- SeaweedFS SSE-S3 is disabled unless a Key Encryption Key (KEK) is configured. Inject the KEK from OpenBao/approved KMS (for example, `WEED_S3_SSE_KEK`) rather than committing it or relying on a filer-local secret file. Every S3 API node that reads the same encrypted objects must use the same KEK; back up and test recovery of the KEK separately. Loss or mismatch of the KEK can make encrypted objects unreadable.
+- Verify the exact SeaweedFS backup path: filer backup/replication to external sinks can decrypt SSE objects before writing the destination, so the destination must provide its own at-rest encryption. Do not assume the source object's SSE metadata automatically protects the external backup copy.
 - Keep bucket credentials server-side; no S3 secrets in Flutter.
 - Require ClamAV to fail closed; validate MIME/signature, file size, checksums and ownership.
 - Complete resumable upload support and orphan-object reconciliation.
