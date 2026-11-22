@@ -119,6 +119,16 @@ expect(200, call("GET", "/api/v1/devices", b)[0],
        "other clinic can only see its own device registry")
 assert all(item["deviceId"] != device_id for item in call("GET", "/api/v1/devices", b)[1])
 
+device_id_b = str(uuid.uuid4())
+device_secret_b = "ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA"
+code, registration_b = call("POST", "/api/v1/devices/register", b, {
+    "deviceId": device_id_b,
+    "deviceName": "Synthetic CI Device B",
+    "deviceSecret": device_secret_b,
+})
+expect(201, code, "register clinic B's separate trusted device")
+assert registration_b["deviceId"] == device_id_b
+
 issued_at = int(time.time())
 nonce = base64.urlsafe_b64encode(os.urandom(24)).decode("ascii").rstrip("=")
 proof_message = (
@@ -174,15 +184,6 @@ assert device_sync_payload["parameters"]["device_id"] == device_id
 
 expect(403, call("POST", "/api/v1/devices/offline-lease", b, lease_request)[0],
        "another clinic cannot renew a device offline lease")
-code, revoked = call("POST", "/api/v1/devices/" + device_id + "/revoke", a)
-expect(200, code, "clinic owner revokes trusted device")
-assert revoked["active"] is False
-expect(200, call("POST", "/api/v1/devices/" + device_id + "/revoke", a)[0],
-       "device revocation is idempotent")
-expect(403, call("POST", "/api/v1/sync/token", a, {"deviceId": device_id})[0],
-       "revoked device cannot obtain another PowerSync token")
-expect(403, call("POST", "/api/v1/devices/offline-lease", a, lease_request)[0],
-       "revoked device cannot renew its offline lease")
 
 op_id = str(uuid.uuid4())
 data = {"operationId": op_id, "name": "Synthetic Patient A", "phone": "0000"}
@@ -227,7 +228,7 @@ offline_put = {
     },
     "previousValues": None,
 }
-sync_batch = {"clientId": offline_client_id, "operations": [offline_put]}
+sync_batch = {"clientId": offline_client_id, "deviceId": device_id, "operations": [offline_put]}
 code, uploaded = call("POST", "/api/v1/sync/upload", a, sync_batch)
 expect(200, code, "PowerSync offline patient upload committed")
 assert uploaded["acceptedCount"] == 1
@@ -245,7 +246,7 @@ offline_patch = {
     "data": {"name": "FAKE OFFLINE PATIENT UPDATED"},
     "previousValues": {"version": 1},
 }
-patch_batch = {"clientId": offline_client_id, "operations": [offline_patch]}
+patch_batch = {"clientId": offline_client_id, "deviceId": device_id, "operations": [offline_patch]}
 expect(200, call("POST", "/api/v1/sync/upload", a, patch_batch)[0],
        "PowerSync patient update applies with matching base version")
 expect(200, call("POST", "/api/v1/sync/upload", a, patch_batch)[0],
@@ -257,7 +258,7 @@ assert updated_offline["version"] == 2
 stale_patch = dict(offline_patch)
 stale_patch["opId"] = 3
 stale_patch["data"] = {"name": "FAKE STALE DEVICE EDIT"}
-stale_batch = {"clientId": offline_client_id, "operations": [stale_patch]}
+stale_batch = {"clientId": offline_client_id, "deviceId": device_id, "operations": [stale_patch]}
 code, stale = call("POST", "/api/v1/sync/upload", a, stale_batch)
 expect(409, code, "stale PowerSync update returns a conflict")
 assert stale["conflicts"][0]["reason"] == "stale_version"
@@ -270,7 +271,7 @@ expect(409, call("POST", "/api/v1/sync/upload", a, stale_batch)[0],
 changed_replay = dict(offline_put)
 changed_replay["data"] = dict(offline_put["data"], name="FAKE ALTERED REPLAY")
 code, changed_result = call("POST", "/api/v1/sync/upload", a, {
-    "clientId": offline_client_id, "operations": [changed_replay]
+    "clientId": offline_client_id, "deviceId": device_id, "operations": [changed_replay]
 })
 expect(409, code, "PowerSync client operation ID cannot be reused with new payload")
 assert changed_result["conflicts"][0]["reason"] == "client_operation_id_reused"
@@ -279,7 +280,7 @@ assert changed_result["conflicts"][0]["reason"] == "client_operation_id_reused"
 cross_tenant_patch = dict(offline_patch)
 cross_tenant_patch["opId"] = 1
 code, cross_tenant = call("POST", "/api/v1/sync/upload", b, {
-    "clientId": str(uuid.uuid4()), "operations": [cross_tenant_patch]
+    "clientId": str(uuid.uuid4()), "deviceId": device_id_b, "operations": [cross_tenant_patch]
 })
 expect(409, code, "PowerSync upload cannot cross clinic boundaries")
 assert cross_tenant["conflicts"][0]["reason"] == "record_not_found"
@@ -288,6 +289,7 @@ assert cross_tenant["conflicts"][0]["reason"] == "record_not_found"
 # cannot be made writable by submitting arbitrary table names.
 code, rejected_table = call("POST", "/api/v1/sync/upload", a, {
     "clientId": str(uuid.uuid4()),
+    "deviceId": device_id,
     "operations": [{
         "opId": 1, "op": "PUT", "table": "medical_alerts",
         "id": str(uuid.uuid4()), "data": {}, "previousValues": None
@@ -851,5 +853,20 @@ expect(200, call("GET", "/api/v1/patients", a)[0],
 expect(409, call("POST", "/api/v1/platform/clinics/" + clinic_a_id + "/reactivate",
                  platform, {"reason": "Duplicate reactivation"})[0],
        "duplicate clinic reactivation rejected")
+
+# Device revocation blocks subsequent sync uploads, PowerSync tokens and lease renewals.
+code, revoked = call("POST", "/api/v1/devices/" + device_id + "/revoke", a)
+expect(200, code, "clinic owner revokes trusted device")
+assert revoked["active"] is False
+expect(200, call("POST", "/api/v1/devices/" + device_id + "/revoke", a)[0],
+       "device revocation is idempotent")
+expect(403, call("POST", "/api/v1/sync/token", a, {"deviceId": device_id})[0],
+       "revoked device cannot obtain another PowerSync token")
+expect(403, call("POST", "/api/v1/devices/offline-lease", a, lease_request)[0],
+       "revoked device cannot renew its offline lease")
+expect(403, call("POST", "/api/v1/sync/upload", a, sync_batch)[0],
+       "revoked device cannot upload additional clinical mutations")
+expect(200, call("POST", "/api/v1/devices/" + device_id_b + "/revoke", b)[0],
+       "clinic B owner can revoke its own device")
 
 print("All synthetic API smoke tests passed.")
