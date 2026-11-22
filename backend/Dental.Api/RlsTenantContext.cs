@@ -49,16 +49,12 @@ public static class RlsTenantContext
         string role,
         IConfiguration config)
     {
-        if (clinicId == Guid.Empty)
-            throw new ArgumentException(
-                "Clinic ID cannot be empty.", nameof(clinicId));
-
         if (string.IsNullOrWhiteSpace(role))
             throw new ArgumentException(
                 "A role is required for RLS context.", nameof(role));
 
-        // The reserved all-zero tenant is exclusively the platform control-plane
-        // identity. Prevent the API from signing an inconsistent role/tenant pair.
+        // The all-zero GUID is the reserved platform tenant, not an invalid
+        // clinic ID. It is valid only when paired with the platform-admin role.
         var isPlatformRole = string.Equals(
             role, Roles.PlatformAdmin, StringComparison.Ordinal);
 
