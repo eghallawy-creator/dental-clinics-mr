@@ -24,11 +24,11 @@ This is a single-host functional lab, **not** a highly available or fault-tolera
 
    ```dotenv
    SEAWEEDFS_IMAGE=chrislusf/seaweedfs:<PINNED_VERSION>
-   SEAWEEDFS_S3_ACCESS_KEY=<UNIQUE_RANDOM_ACCESS_KEY>
-   SEAWEEDFS_S3_SECRET_KEY=<LONG_RANDOM_SECRET>
    ```
 
-3. Start only the lab profile:
+3. Copy `infra/storage-lab/s3.json.example` to `infra/storage-lab/s3.json` and replace every placeholder with independently generated random credentials. The file is git-ignored. It defines a bootstrap identity scoped to bucket administration and a separate runtime identity scoped to read/write/list on the application bucket. Do not reuse either credential for the API JWT, database, or another environment.
+
+4. Start only the lab profile:
 
    ```bash
    docker compose --env-file infra/storage-lab/.env \
@@ -37,10 +37,10 @@ This is a single-host functional lab, **not** a highly available or fault-tolera
      -f infra/storage-lab/compose.yaml --profile storage-lab up -d
    ```
 
-4. Confirm service health and create a non-sensitive test bucket using an S3 client configured for `http://127.0.0.1:8333`.
-5. Upload, download, compare byte counts and independently compute SHA-256 before and after. Delete only synthetic test objects.
+5. Use the bootstrap identity once to create the `dental-clinic-files` bucket, then configure the .NET API with only the runtime identity. Never use the bootstrap credential in the API.
+6. Confirm service health and upload/download a non-sensitive test object using an S3 client configured for `http://127.0.0.1:8333`. Compare byte counts and independently compute SHA-256 before and after. Delete only synthetic test objects.
 
-The Compose file requires an explicit image tag and secrets. It does not publish master, volume, or filer ports to the host. Do not change the S3 binding to `0.0.0.0` or forward it from a router.
+The Compose file requires an explicit image tag and the local S3 identity file. It does not publish master, volume, or filer ports to the host. SeaweedFS zero-configuration mode can permit open access; this lab therefore loads an explicit credential file and does not rely on ambient environment credentials. Do not change the S3 binding to `0.0.0.0` or forward it from a router.
 
 ## File identity and metadata model
 
@@ -117,8 +117,8 @@ Enable only in a local Development environment until credentials and TLS are pro
 ObjectStorage__SeaweedS3__Enabled=true
 ObjectStorage__SeaweedS3__ServiceUrl=http://127.0.0.1:8333
 ObjectStorage__SeaweedS3__Region=us-east-1
-ObjectStorage__SeaweedS3__AccessKey=<local-development-key>
-ObjectStorage__SeaweedS3__SecretKey=<local-development-secret>
+ObjectStorage__SeaweedS3__AccessKey=<runtime-access-key-from-s3.json>
+ObjectStorage__SeaweedS3__SecretKey=<runtime-secret-from-s3.json>
 ObjectStorage__SeaweedS3__Bucket=dental-clinic-files
 ObjectStorage__SeaweedS3__MaxObjectBytes=104857600
 ObjectStorage__SeaweedS3__AllowInsecureHttp=true
@@ -134,4 +134,5 @@ Unit tests cover configuration validation, TLS rules, bucket-name restrictions, 
 
 - SeaweedFS official repository and Docker Compose topology: https://github.com/seaweedfs/seaweedfs
 - SeaweedFS production setup: https://github.com/seaweedfs/seaweedfs/wiki/Production-Setup
+- SeaweedFS S3 credential and IAM configuration: https://github.com/seaweedfs/seaweedfs/wiki/S3-Configuration
 - SeaweedFS REST/S3 API overview: https://github.com/seaweedfs/seaweedfs/blob/master/README.md
