@@ -47,8 +47,23 @@ ALTER TABLE "SyncOperationReceipts"
 
 CREATE UNIQUE INDEX IF NOT EXISTS "UX_SyncOperationReceipts_Clinic_Device_Client_Operation"
     ON "SyncOperationReceipts" ("ClinicId", "DeviceId", "ClientId", "ClientOperationId");
-CREATE UNIQUE INDEX IF NOT EXISTS "UX_SyncOperationReceipts_Clinic_Device_Operation"
-    ON "SyncOperationReceipts" ("ClinicId", "DeviceId", "OperationId");
+-- A stable operation UUID is clinic-global so replay from a replacement
+-- device cannot apply the same clinical mutation twice.
+DO $
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM "SyncOperationReceipts"
+        GROUP BY "ClinicId", "OperationId"
+        HAVING COUNT(*) > 1
+    ) THEN
+        RAISE EXCEPTION 'Duplicate clinic operation receipts require manual reconciliation before PowerSync migration';
+    END IF;
+END $;
+
+DROP INDEX IF EXISTS "UX_SyncOperationReceipts_Clinic_Device_Operation";
+CREATE UNIQUE INDEX IF NOT EXISTS "UX_SyncOperationReceipts_Clinic_Operation"
+    ON "SyncOperationReceipts" ("ClinicId", "OperationId");
 
 ALTER TABLE "Visits"
     ADD COLUMN IF NOT EXISTS "OperationId" uuid;
