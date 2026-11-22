@@ -8,6 +8,7 @@
 <PackageReference Include="Finbuckle.MultiTenant.EntityFrameworkCore" Version="10.2.0" />
 <PackageReference Include="AWSSDK.S3" Version="4.0.104.12" />
 <PackageReference Include="Hl7.Fhir.R4" Version="6.8.0" />
+  <PackageReference Include="tusdotnet" Version="2.12.0" />
 </ItemGroup>  <ItemGroup>
     <!-- Unwired device endpoint prototype is excluded until its model, secret protector, RLS migration and route are integrated together. -->
     <Compile Remove="DeviceEndpoints.cs" />
