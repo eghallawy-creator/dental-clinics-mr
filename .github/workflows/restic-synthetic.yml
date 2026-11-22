@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "scripts/drill_restic_synthetic.sh"
+      - "scripts/drill_restic_s3_synthetic.sh"
       - ".github/workflows/restic-synthetic.yml"
   workflow_dispatch:
 
@@ -19,8 +20,13 @@ jobs:
       - name: Check opt-in safety guard and bash syntax
         run: |
           bash -n scripts/drill_restic_synthetic.sh
+          bash -n scripts/drill_restic_s3_synthetic.sh
           if bash scripts/drill_restic_synthetic.sh 2>/dev/null; then
             echo "ERROR: synthetic backup script bypassed its opt-in safety guard"
+            exit 1
+          fi
+          if bash scripts/drill_restic_s3_synthetic.sh 2>/dev/null; then
+            echo "ERROR: remote Restic drill bypassed its opt-in safety guard"
             exit 1
           fi
 
@@ -57,6 +63,40 @@ jobs:
           DENTAL_RESTIC_DRILL_CONFIRM: SYNTHETIC_ONLY
           DENTAL_RESTIC_DRILL_REPORT: ${{ runner.temp }}/restic-drill-result.json
         run: bash scripts/drill_restic_synthetic.sh
+
+      - name: Start disposable authenticated SeaweedFS S3 service
+        run: |
+          docker run --detach --name dental-restic-seaweedfs \
+            --publish 127.0.0.1:18333:8333 \
+            --env AWS_ACCESS_KEY_ID="synthetic-restic-access-key" \
+            --env AWS_SECRET_ACCESS_KEY="synthetic-restic-secret-key-only" \
+            --env S3_BUCKET="dental-restic-synthetic" \
+            chrislusf/seaweedfs:4.00 mini -dir=/data -ip.bind=0.0.0.0 \
+              -s3.port=8333 -admin.ui=false -webdav=false -master.telemetry=false
+          ready=false
+          for attempt in $(seq 1 45); do
+            if curl -sS --max-time 2 http://127.0.0.1:18333/ -o /dev/null; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = true
+
+      - name: Rehearse encrypted remote S3 backup and byte-for-byte restore
+        env:
+          DENTAL_RESTIC_S3_DRILL_CONFIRM: SYNTHETIC_ONLY
+          DENTAL_S3_ENDPOINT: http://127.0.0.1:18333
+          DENTAL_S3_BUCKET: dental-restic-synthetic
+          DENTAL_S3_ACCESS_KEY: synthetic-restic-access-key
+          DENTAL_S3_SECRET_KEY: synthetic-restic-secret-key-only
+          DENTAL_S3_REGION: us-east-1
+          DENTAL_ALLOW_INSECURE_S3_TEST: "1"
+        run: bash scripts/drill_restic_s3_synthetic.sh
+
+      - name: Stop disposable SeaweedFS S3 service
+        if: always()
+        run: docker rm -f dental-restic-seaweedfs >/dev/null 2>&1 || true
 
       - name: Upload machine-readable Restic evidence
         if: always()
