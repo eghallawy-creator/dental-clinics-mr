@@ -4,12 +4,20 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Encodings.Web;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 namespace Dental.Api;
 
-public sealed record SyncUploadRequest(string ClientId, Guid DeviceId, List<SyncUploadOperation> Operations);
+public sealed record SyncUploadRequest(
+    string ClientId,
+    Guid DeviceId,
+    long IssuedAt,
+    string Nonce,
+    string BatchHash,
+    string Proof,
+    List<SyncUploadOperation> Operations);
 
 public sealed record SyncUploadOperation(
     int OpId,
@@ -27,6 +35,11 @@ public sealed record SyncUploadOperation(
 /// </summary>
 public static class PowerSyncSyncUploadEndpoints
 {
+    private static readonly JsonSerializerOptions CanonicalJsonOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
     private static string PayloadHash(SyncUploadOperation operation)
     {
         var canonical = JsonSerializer.Serialize(new
@@ -35,12 +48,77 @@ public static class PowerSyncSyncUploadEndpoints
             operation.Op,
             operation.Table,
             operation.Id,
-            Data = operation.Data?.OrderBy(x => x.Key)
-                .ToDictionary(x => x.Key, x => x.Value),
-            PreviousValues = operation.PreviousValues?.OrderBy(x => x.Key)
-                .ToDictionary(x => x.Key, x => x.Value)
-        });
+            Data = operation.Data?.OrderBy(x => x.Key, StringComparer.Ordinal)
+                .ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal),
+            PreviousValues = operation.PreviousValues?.OrderBy(x => x.Key, StringComparer.Ordinal)
+                .ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal)
+        }, CanonicalJsonOptions);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
+    }
+
+    private static string ComputeBatchHash(IEnumerable<SyncUploadOperation> operations)
+    {
+        var hashes = operations.Select(PayloadHash);
+        return Convert.ToHexString(SHA256.HashData(
+            Encoding.UTF8.GetBytes(string.Join("\n", hashes))));
+    }
+
+    private static string UploadProofMessage(
+        Guid clinicId,
+        Guid actorId,
+        Guid deviceId,
+        Guid clientId,
+        long issuedAt,
+        string nonce,
+        string batchHash) =>
+        $"dental-sync-upload-v1\n{clinicId:D}\n{actorId:D}\n{deviceId:D}\n{clientId:D}\n{issuedAt}\n{nonce}\n{batchHash}";
+
+    private static bool VerifyDeviceProof(
+        TrustedDevice device,
+        Guid clinicId,
+        Guid actorId,
+        Guid clientId,
+        SyncUploadRequest input,
+        IConfiguration configuration)
+    {
+        byte[]? secret = null;
+        byte[]? nonceBytes = null;
+        byte[]? suppliedProof = null;
+        byte[]? expectedProof = null;
+        byte[]? suppliedBatchHash = null;
+        byte[]? expectedBatchHash = null;
+        try
+        {
+            nonceBytes = Base64UrlEncoder.DecodeBytes(input.Nonce);
+            suppliedProof = Base64UrlEncoder.DecodeBytes(input.Proof);
+            if (nonceBytes.Length is < 16 or > 32 || suppliedProof.Length != 32)
+                return false;
+
+            suppliedBatchHash = Convert.FromHexString(input.BatchHash);
+            expectedBatchHash = Convert.FromHexString(ComputeBatchHash(input.Operations));
+            if (!CryptographicOperations.FixedTimeEquals(suppliedBatchHash, expectedBatchHash))
+                return false;
+
+            secret = DeviceSecretProtector.Unprotect(device, configuration);
+            using var hmac = new HMACSHA256(secret);
+            expectedProof = hmac.ComputeHash(Encoding.UTF8.GetBytes(UploadProofMessage(
+                clinicId, actorId, input.DeviceId, clientId,
+                input.IssuedAt, input.Nonce, input.BatchHash.ToUpperInvariant())));
+            return CryptographicOperations.FixedTimeEquals(expectedProof, suppliedProof);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+        finally
+        {
+            if (secret is not null) CryptographicOperations.ZeroMemory(secret);
+            if (nonceBytes is not null) CryptographicOperations.ZeroMemory(nonceBytes);
+            if (suppliedProof is not null) CryptographicOperations.ZeroMemory(suppliedProof);
+            if (expectedProof is not null) CryptographicOperations.ZeroMemory(expectedProof);
+            if (suppliedBatchHash is not null) CryptographicOperations.ZeroMemory(suppliedBatchHash);
+            if (expectedBatchHash is not null) CryptographicOperations.ZeroMemory(expectedBatchHash);
+        }
     }
 
     private static string? ReadString(Dictionary<string, JsonElement>? values, string key)
@@ -95,7 +173,8 @@ public static class PowerSyncSyncUploadEndpoints
             SyncUploadRequest? input,
             HttpContext context,
             ClaimsPrincipal user,
-            DentalDb db) =>
+            DentalDb db,
+            IConfiguration configuration) =>
         {
             if (!DeviceEndpoints.IsSecureTransport(context))
                 return Results.BadRequest(new { error = "sync_upload_requires_https" });
@@ -106,6 +185,10 @@ public static class PowerSyncSyncUploadEndpoints
                 !Guid.TryParse(input.ClientId, out var clientId) ||
                 clientId == Guid.Empty ||
                 input.DeviceId == Guid.Empty ||
+                input.IssuedAt <= 0 ||
+                string.IsNullOrWhiteSpace(input.Nonce) || input.Nonce.Length > 64 ||
+                string.IsNullOrWhiteSpace(input.BatchHash) || input.BatchHash.Length != 64 ||
+                string.IsNullOrWhiteSpace(input.Proof) || input.Proof.Length > 128 ||
                 input.Operations == null ||
                 input.Operations.Count is < 1 or > 100 ||
                 input.Operations.Any(x => x is null || x.OpId < 1 ||
@@ -148,12 +231,19 @@ public static class PowerSyncSyncUploadEndpoints
                 !activeClinic)
                 return Results.Forbid();
 
-            var activeDevice = await db.TrustedDevices.AsNoTracking().AnyAsync(x =>
+            var activeDevice = await db.TrustedDevices.FirstOrDefaultAsync(x =>
                 x.TenantId == clinic && x.UserId == actorId &&
                 x.DeviceId == input.DeviceId && x.Active);
-            if (!activeDevice)
+            if (activeDevice is null)
                 return Results.Json(new { error = "device_not_active" },
                     statusCode: StatusCodes.Status403Forbidden);
+
+            var nowUnixSeconds = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            if (input.IssuedAt < nowUnixSeconds - 120 ||
+                input.IssuedAt > nowUnixSeconds + 120 ||
+                !VerifyDeviceProof(activeDevice, clinicId, actorId, clientId, input, configuration))
+                return Results.Json(new { error = "device_proof_invalid" },
+                    statusCode: StatusCodes.Status401Unauthorized);
 
             var conflicts = new List<object>();
             var results = new List<object>();
