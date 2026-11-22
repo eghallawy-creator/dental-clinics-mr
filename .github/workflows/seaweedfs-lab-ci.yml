@@ -1,0 +1,80 @@
+name: SeaweedFS synthetic lab checks
+on:
+  push:
+    paths:
+      - "infra/seaweedfs-lab/**"
+      - ".github/workflows/seaweedfs-lab-ci.yml"
+  pull_request:
+    paths:
+      - "infra/seaweedfs-lab/**"
+      - ".github/workflows/seaweedfs-lab-ci.yml"
+permissions:
+  contents: read
+jobs:
+  synthetic-lab-static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit checks
+        run: python3 -m unittest discover -s infra/seaweedfs-lab -p 'test_*.py' -v
+      - name: Generate throwaway fake-only local credentials
+        run: python3 infra/seaweedfs-lab/init.py --image chrislusf/seaweedfs:4.00
+      - name: Validate Docker Compose structure (no image pull)
+        run: docker compose --env-file infra/seaweedfs-lab/.env -f infra/seaweedfs-lab/compose.yaml config -q
+      - name: Verify lab secrets are ignored by Git
+        run: git check-ignore -q infra/seaweedfs-lab/.env
+
+  seaweedfs-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate throwaway S3 credentials
+        run: python3 infra/seaweedfs-lab/init.py --image chrislusf/seaweedfs:4.00
+      - name: Start isolated SeaweedFS node
+        run: docker compose --env-file infra/seaweedfs-lab/.env -f infra/seaweedfs-lab/compose.yaml up -d
+      - name: Verify authenticated S3 bucket and object round-trip
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -a
+          source infra/seaweedfs-lab/.env
+          set +a
+          export AWS_DEFAULT_REGION=us-east-1
+          export AWS_EC2_METADATA_DISABLED=true
+          if ! command -v aws >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y awscli
+          fi
+          mkdir -p "$RUNNER_TEMP/aws"
+          cat > "$RUNNER_TEMP/aws/config" <<'EOF'
+          [default]
+          region = us-east-1
+          s3 =
+            addressing_style = path
+          EOF
+          export AWS_CONFIG_FILE="$RUNNER_TEMP/aws/config"
+          ready=false
+          for attempt in $(seq 1 45); do
+            if curl -sS http://127.0.0.1:8333/ -o /dev/null; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = true
+          aws --endpoint-url http://127.0.0.1:8333 s3api head-bucket --bucket dental-synthetic-lab
+          printf 'DENTAL_SYNTHETIC_STORAGE_SMOKE\n' > "$RUNNER_TEMP/object.txt"
+          aws --endpoint-url http://127.0.0.1:8333 s3api put-object \
+            --bucket dental-synthetic-lab --key ci/synthetic-smoke.txt \
+            --body "$RUNNER_TEMP/object.txt" --content-type text/plain
+          aws --endpoint-url http://127.0.0.1:8333 s3api get-object \
+            --bucket dental-synthetic-lab --key ci/synthetic-smoke.txt \
+            "$RUNNER_TEMP/object-readback.txt"
+          cmp "$RUNNER_TEMP/object.txt" "$RUNNER_TEMP/object-readback.txt"
+          aws --endpoint-url http://127.0.0.1:8333 s3api delete-object \
+            --bucket dental-synthetic-lab --key ci/synthetic-smoke.txt
+      - name: Stop and remove synthetic storage volume
+        if: always()
+        run: docker compose --env-file infra/seaweedfs-lab/.env -f infra/seaweedfs-lab/compose.yaml down -v

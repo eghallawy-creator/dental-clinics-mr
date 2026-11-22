@@ -1,0 +1,6 @@
+# Never commit lab secrets or clinical files.
+.env
+.env.*
+!.env.example
+.secrets/
+data/
