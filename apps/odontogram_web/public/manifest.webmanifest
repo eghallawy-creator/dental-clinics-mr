@@ -1,0 +1,22 @@
+{
+  "id": "/",
+  "name": "Dental Clinics MR — مخطط الأسنان",
+  "short_name": "Dental MR",
+  "description": "نموذج تجريبي مستقل لمخطط الأسنان التفاعلي",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f8fa",
+  "theme_color": "#0f766e",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icons/dental-mr.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
