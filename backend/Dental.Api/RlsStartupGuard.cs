@@ -69,8 +69,9 @@ public static class RlsStartupGuard
                        WHERE p.polrelid = c.oid
                          AND p.polcmd = '*'
                          AND p.polpermissive
-                         AND cardinality(p.polroles) = 1
+                         AND cardinality(p.polroles) = 2
                          AND 'dental_app'::regrole::oid = ANY (p.polroles)
+                         AND 'dental_migrator'::regrole::oid = ANY (p.polroles)
                          AND CASE c.relname
                              WHEN 'Clinics' THEN
                                  coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_current_clinic_id%'
