@@ -2,7 +2,7 @@
 
 ## Current scope
 
-The Flutter client remains the single shared Android/iOS application. This QA pipeline generates the missing native platform scaffold at build time, creates an Android debug APK, creates an unsigned iOS Simulator app, installs each build on an emulator/simulator, and runs the same Maestro UI smoke flow on both platforms.
+The Flutter client remains the single shared Android/iOS application. This QA pipeline generates the missing native platform scaffold at build time, creates an Android debug APK, creates an iOS Simulator app, installs each build on an emulator/simulator, and runs the same Maestro UI smoke flow on both platforms.
 
 - Proposed Android application ID / iOS bundle ID: `com.dentalclinics.mr`.
 - Flutter project: `apps/clinic_app`.
@@ -28,8 +28,11 @@ Generate the iOS scaffold and build for the iOS Simulator (macOS + Xcode require
 ```bash
 cd apps/clinic_app
 flutter create --platforms=ios --org=com.dentalclinics --project-name=mr --no-pub .
+cd ../..
+python3 scripts/configure_ios_keychain_entitlements.py
+cd apps/clinic_app
 flutter pub get
-flutter build ios --simulator --debug --no-codesign
+flutter build ios --simulator --debug
 ```
 
 Run the Fastlane QA lanes from the repository root after installing Fastlane 2.242.0:
@@ -57,7 +60,7 @@ The current workflow produces a **debug APK** for emulator and controlled device
 
 ### iPhone
 
-The current workflow builds and installs an **unsigned iOS Simulator app**. It does not produce an IPA and cannot be installed on a physical iPhone. Physical iPhone installation/TestFlight requires an Apple Developer team, a confirmed unique bundle ID, signing certificate, provisioning profile, and App Store Connect credentials stored as protected GitHub secrets. None are present in this repository, so no signing or upload is attempted.
+The current workflow builds and installs an **iOS Simulator app**. It does not produce a distribution-signed IPA and cannot be installed on a physical iPhone. Physical iPhone installation/TestFlight requires an Apple Developer team, a confirmed unique bundle ID, signing certificate, provisioning profile, and App Store Connect credentials stored as protected GitHub secrets. None are present in this repository, so no signing or upload is attempted.
 
 The CI-generated iOS project is patched by `scripts/configure_ios_keychain_entitlements.py` to add the Keychain Sharing entitlements required by `flutter_secure_storage`. The script fails closed if the generated Runner project does not contain the expected three build configurations.
 
