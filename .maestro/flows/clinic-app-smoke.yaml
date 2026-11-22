@@ -6,11 +6,15 @@ appId: com.dentalclinics.mr
 - assertVisible: "تسجيل الدخول"
 - assertVisible: "الدخول كمدير المنصة"
 - assertVisible: "⚠️ يمنع إدخال بيانات مرضى حقيقية في هذه النسخة."
-- assertNotVisible: ".*تعذر استعادة الجلسة المحفوظة.*"
+- assertNotVisible: "تعذر استعادة الجلسة المحفوظة"
 - tapOn: "تجربة التخزين دون إنترنت — بيانات FAKE"
 - assertVisible: "مختبر التخزين دون إنترنت"
-- assertVisible: "إضافة سجل افتراضي محلي"
-- assertVisible: "PowerSync — مختبر البيانات المحلية الوهمية"
+- assertVisible: "التخزين المحلي جاهز"
+- tapOn: "إضافة سجل افتراضي محلي"
+- assertVisible: "عدد السجلات المعروضة: 1"
+- assertVisible: "PowerSync جاهز"
+- tapOn: "إضافة حدث وهمي عبر PowerSync"
+- assertVisible: "أحداث PowerSync الوهمية: 1"
 - assertVisible: "تجربة حماية مفتاح الجهاز — بدون معلومات طبية"
 - scrollUntilVisible:
     element:

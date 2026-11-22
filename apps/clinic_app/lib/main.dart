@@ -426,11 +426,11 @@ class _DentalAppState extends State<DentalApp> {
           children: [
             const CircleAvatar(radius: 34, child: Icon(Icons.medical_services_outlined, size: 34)),
             const SizedBox(height: 16),
-            Text('منصة عيادات الأسنان', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
+            Semantics(label: 'منصة عيادات الأسنان', child: Text('منصة عيادات الأسنان', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall)),
             const SizedBox(height: 8),
             const Text('موريتانيا • تطبيق تجريبي للكمبيوتر والهاتف'),
             const SizedBox(height: 16),
-            const Text('⚠️ يمنع إدخال بيانات مرضى حقيقية في هذه النسخة.', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF9A4A00))),
+            Semantics(label: '⚠️ يمنع إدخال بيانات مرضى حقيقية في هذه النسخة.', child: const Text('⚠️ يمنع إدخال بيانات مرضى حقيقية في هذه النسخة.', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF9A4A00)))),
             const SizedBox(height: 22),
             TextField(controller: address, decoration: const InputDecoration(labelText: 'عنوان الخادم')),
             const SizedBox(height: 12),
@@ -446,7 +446,7 @@ class _DentalAppState extends State<DentalApp> {
               subtitle: const Text('إدارة العيادات فقط — دون الوصول إلى ملفات المرضى'),
             ),
             const SizedBox(height: 8),
-            if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
+            if (error != null) Semantics(label: error!.startsWith('تعذر استعادة الجلسة المحفوظة') ? 'تعذر استعادة الجلسة المحفوظة' : error!, child: Text(error!, style: const TextStyle(color: Colors.red))),
             SizedBox(width: double.infinity, child: FilledButton.icon(
               onPressed: loading ? null : login,
               icon: const Icon(Icons.login),
