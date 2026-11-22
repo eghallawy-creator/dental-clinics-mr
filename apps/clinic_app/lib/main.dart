@@ -446,9 +446,26 @@ class _DentalAppState extends State<DentalApp> {
 
   Future<void> openPatient(Map<String, dynamic> patient) async {
     try {
-      final visits = role == 'reception'
-          ? <Map<String, dynamic>>[]
-          : await api!.list('/api/v1/patients/' + patient['id'].toString() + '/visits');
+      List<Map<String, dynamic>> visits;
+      if (role == 'reception') {
+        visits = <Map<String, dynamic>>[];
+      } else {
+        try {
+          visits = await api!.list(
+            '/api/v1/patients/' + patient['id'].toString() + '/visits',
+          );
+        } catch (onlineError) {
+          final session = clinicalSession;
+          if (session == null || !session.isDatabaseOpen) rethrow;
+          await session.leaseManager.verifyStoredLease();
+          final rows = await session.database.database.getAll(
+            'SELECT tooth_fdi AS toothFdi, clinical_note AS clinicalNote '
+            'FROM visits WHERE patient_id = ? ORDER BY occurred_at DESC',
+            [patient['id'].toString()],
+          );
+          visits = rows.map((row) => Map<String, dynamic>.from(row)).toList();
+        }
+      }
       if (!mounted) return;
       await showModalBottomSheet<void>(
         context: context,
