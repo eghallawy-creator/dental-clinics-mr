@@ -284,7 +284,7 @@ public static class PowerSyncSyncUploadEndpoints
                             string.IsNullOrWhiteSpace(note) || note.Length > 4000 ||
                             (toothFdi.HasValue && !Validation.Tooth(toothFdi.Value)) ||
                             !DateTimeOffset.TryParse(occurredText, CultureInfo.InvariantCulture,
-                                DateTimeStyles.RoundtripKind, out var occurredAt))
+                                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var occurredAt))
                             return Results.UnprocessableEntity(new
                             {
                                 error = "invalid_offline_visit",
