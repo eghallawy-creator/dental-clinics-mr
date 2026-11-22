@@ -6,7 +6,7 @@ Reviewed the supplied `powersync-service(3).zip`: PowerSync Service v1.29.1,
 Apache-2.0. The lab uses the upstream image pinned to that release; it does not
 vendor the service monorepo.
 
-## What the lab now verifies
+## What the lab is designed to verify
 
 - A dedicated PostgreSQL database `powersync_fake` contains only
   `fake_events` with `clinic_id` and `owner_id` UUID columns.
@@ -21,8 +21,8 @@ vendor the service monorepo.
   `127.0.0.1:8088`, and the service is opt-in under the
   `powersync-lab` Compose profile.
 - Flutter E2E tests use `ConnectRequest.downloadOnly` and an encrypted
-  `sqlite3mc` database. They verify that two synthetic clinic/staff identities
-  receive only their own records and can still read their cache after disconnect.
+  `sqlite3mc` database. The test asserts that two synthetic clinic/staff
+  identities receive only their own records and can still read their cache after disconnect.
 
 The API database and PowerSync source database are separate. The E2E helper
 copies only the API's public JWKS and inserts synthetic rows using the
@@ -65,8 +65,9 @@ its generated `.env` and `jwks.json`.
 
 ## Security boundaries and remaining work
 
-- This proves a **synthetic read-only** PowerSync connection, not full clinical
-  synchronization. The real clinic UI is not yet connected to PowerSync.
+- This is a **synthetic read-only** PowerSync E2E test target, not full clinical
+  synchronization. Its CI run is pending runner availability; the real clinic UI
+  is not yet connected to PowerSync.
 - No patient tables, attachments, medical images or PHI are replicated.
 - No upload/mutation handler, offline write queue, conflict resolution or
   clinical Sync Stream exists yet.
