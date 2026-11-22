@@ -25,6 +25,8 @@ builder.Services.AddMultiTenant<TenantInfo>()
     .WithClaimStrategy("clinic_id")
     .WithStore<ClinicTenantStore>(ServiceLifetime.Scoped);
 builder.Services.AddDbContext<DentalDb>(o=>o.UseNpgsql(connection));
+if (PowerSyncTokenService.IsConfigured(config))
+    builder.Services.AddSingleton(new PowerSyncTokenService(config));
 builder.Services.AddSingleton<IPasswordHasher<StaffUser>,PasswordHasher<StaffUser>>();
 builder.Services.AddSingleton<IPasswordHasher<PlatformAdmin>,PasswordHasher<PlatformAdmin>>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o=>{
@@ -53,6 +55,9 @@ builder.Services.AddRateLimiter(o=>{
     o.AddPolicy("login",ctx=>RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString()??"unknown",
         _=>new FixedWindowRateLimiterOptions{PermitLimit=8,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));
+    o.AddPolicy("sync-token",ctx=>RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString()??"unknown",
+        _=>new FixedWindowRateLimiterOptions{PermitLimit=12,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));
 });
 builder.Services.AddProblemDetails();
 var app=builder.Build();
