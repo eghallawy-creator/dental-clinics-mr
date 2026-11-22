@@ -9,10 +9,10 @@ vendor the service monorepo.
 ## What the lab is designed to verify
 
 - A dedicated PostgreSQL database `powersync_fake` contains only
-  `fake_events` with `clinic_id` and `owner_id` UUID columns.
-- The only Sync Stream query filters by both signed claims:
-  `clinic_id = auth.parameter('clinic_id')` AND
-  `owner_id = auth.user_id()`.
+  `fake_patients` with a `clinic_id` UUID and synthetic demographic fields.
+- The only Sync Stream query filters by the signed clinic claim and an explicit
+  role allowlist (`owner`, `dentist`, `assistant`, `reception`). Accountants
+  are intentionally excluded from this clinical-demographics stream.
 - The PowerSync service validates short-lived RS256 tokens using the API's
   public JWKS. A small nginx sidecar serves a temporary copy of the public key;
   no private signing key enters the PowerSync container.
@@ -21,12 +21,14 @@ vendor the service monorepo.
   `127.0.0.1:8088`, and the service is opt-in under the
   `powersync-lab` Compose profile.
 - Flutter E2E tests use `ConnectRequest.downloadOnly` and an encrypted
-  `sqlite3mc` database. The test asserts that two synthetic clinic/staff
-  identities receive only their own records and can still read their cache after disconnect.
+  `sqlite3mc` database. The test asserts that owners and a dentist in clinic A
+  receive clinic A's synthetic patient summary, clinic B receives only its own,
+  and an accountant in clinic A receives no rows. Each client can still read
+  its permitted cache after disconnect.
 
 The API database and PowerSync source database are separate. The E2E helper
-copies only the API's public JWKS and inserts synthetic rows using the
-clinic/staff GUIDs returned by the authenticated API. It does not copy any
+copies only the API's public JWKS and inserts synthetic rows using the clinic
+GUIDs and role identities returned by the authenticated API. It does not copy any
 clinical records.
 
 ## Local E2E run
@@ -58,8 +60,8 @@ Prerequisites: Docker Compose, Flutter/Dart compatible with the app's
    ```
 
 The helper creates a random disposable lab password, fetches the public JWKS,
-starts the fake-only Compose stack, inserts five synthetic rows (two valid and
-three cross-user/cross-clinic decoys, including another staff member in clinic A), and waits for the PowerSync liveness probe.
+starts the fake-only Compose stack, inserts two synthetic patient summaries,
+and waits for the PowerSync liveness probe.
 The stop command removes only this lab's containers and volumes and deletes
 its generated `.env` and `jwks.json`.
 
@@ -68,7 +70,7 @@ its generated `.env` and `jwks.json`.
 - This is a **synthetic read-only** PowerSync E2E test target, not full clinical
   synchronization. Its CI run is pending runner availability; the real clinic UI
   is not yet connected to PowerSync.
-- No patient tables, attachments, medical images or PHI are replicated.
+- No production patient table, attachment, medical image or PHI is replicated.
 - No upload/mutation handler, offline write queue, conflict resolution or
   clinical Sync Stream exists yet.
 - The five-minute API token does not remotely erase an offline cache or prove
