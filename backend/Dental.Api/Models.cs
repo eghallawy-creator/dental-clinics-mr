@@ -586,11 +586,11 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<TreatmentPlanItem>().Property(x=>x.Version).IsConcurrencyToken();
 
         b.Entity<MedicationRequest>().HasKey(x=>x.Id);
-        b.Entity<MedicationRequest>().HasIndex(x=>new{x.TenantId,x.Id}).IsUnique();
-        b.Entity<MedicationRequest>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
-        b.Entity<MedicationRequest>().HasIndex(x=>new{x.TenantId,x.PatientId,x.AuthoredAt});
-        b.Entity<MedicationRequest>().HasIndex(x=>new{x.TenantId,x.Status,x.AuthoredAt});
-        b.Entity<MedicationRequest>().HasIndex(x=>new{x.TenantId,x.PrescriberId});
+        b.Entity<MedicationRequest>().HasIndex(x=>new{x.TenantId,x.Id}).HasDatabaseName("UX_MedicationRequests_ClinicId_Id").IsUnique();
+        b.Entity<MedicationRequest>().HasIndex(x=>new{x.TenantId,x.OperationId}).HasDatabaseName("UX_MedicationRequests_ClinicId_OperationId").IsUnique();
+        b.Entity<MedicationRequest>().HasIndex(x=>new{x.TenantId,x.PatientId,x.AuthoredAt}).HasDatabaseName("IX_MedicationRequests_ClinicId_PatientId_AuthoredAt");
+        b.Entity<MedicationRequest>().HasIndex(x=>new{x.TenantId,x.Status,x.AuthoredAt}).HasDatabaseName("IX_MedicationRequests_ClinicId_Status_AuthoredAt");
+        b.Entity<MedicationRequest>().HasIndex(x=>new{x.TenantId,x.PrescriberId}).HasDatabaseName("IX_MedicationRequests_ClinicId_PrescriberId");
         b.Entity<MedicationRequest>().Property(x=>x.MedicationCode).HasMaxLength(64);
         b.Entity<MedicationRequest>().Property(x=>x.MedicationName).HasMaxLength(200).IsRequired();
         b.Entity<MedicationRequest>().Property(x=>x.Strength).HasMaxLength(80).IsRequired();

@@ -24,10 +24,10 @@ public static class MedicationRequestRules
         input.RefillsAllowed is >= 0 and <= 12 &&
         (input.Instructions?.Length ?? 0) <= 1000 &&
         Priorities.Contains(input.Priority?.Trim().ToLowerInvariant()) &&
-        (input.ValidUntil is null || input.ValidUntil > now);
+        (input.ValidUntil is null || input.ValidUntil.Value > now);
 
     public static bool CanSign(MedicationRequest request, DateTimeOffset now) =>
-        request.Status == "draft" && (request.ValidUntil is null || request.ValidUntil > now);
+        request.Status == "draft" && (request.ValidUntil is null || request.ValidUntil.Value > now);
     public static bool CanCancel(string status) => status is "draft" or "active" or "on_hold";
     public static bool Matches(MedicationRequest stored, MedicationRequestInput input) =>
         stored.OperationId == input.OperationId &&
