@@ -68,6 +68,9 @@ class ClinicalSyncSession {
       api: api,
       powerSyncEndpoint: powerSyncEndpoint,
       deviceId: leaseManager.deviceId,
+      clinicId: clinicId,
+      userId: userId,
+      loadDeviceSecret: keyVault.loadOrCreateDeviceSecret,
       onDeviceRejected: () async {
         await leaseManager.clear();
         api.onUnauthorized?.call();
