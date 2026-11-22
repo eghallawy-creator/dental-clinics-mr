@@ -35,6 +35,9 @@ set -a
 . "$ENV_FILE"
 set +a
 RESTIC_IMAGE="${RESTIC_IMAGE:-restic/restic:0.20.0}"
+# Compose reads the root token from the protected .env file. Do not pass it to
+# the restore-fixture process or unrelated child processes.
+unset OPENBAO_ROOT_TOKEN
 
 if ! docker volume inspect "$VOLUME_NAME" >/dev/null 2>&1; then
   echo "Expected synthetic Compose volume $VOLUME_NAME does not exist." >&2
