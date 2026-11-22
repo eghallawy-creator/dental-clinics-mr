@@ -21,6 +21,15 @@ repo1-cipher-type=aes-256-cbc
 repo1-retention-full=4
 repo1-retention-diff=14
 
+# Keep WAL archiving asynchronous; persist this spool on the PostgreSQL host.
+# Do not place it on tmpfs or in an ephemeral container layer.
+archive-async=y
+spool-path=/var/spool/pgbackrest
+lock-path=/var/lock/pgbackrest
+log-path=/var/log/pgbackrest
+log-level-console=info
+log-level-file=detail
+
 process-max=4
 start-fast=y
 log-level-console=info
