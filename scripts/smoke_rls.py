@@ -46,12 +46,30 @@ assert clinic_a != clinic_b, "CI fixture clinics must be distinct"
 
 role = run_psql(app_url, """
 SELECT current_user || '|' ||
-       rolsuper::text || '|' || rolbypassrls::text || '|' ||
-       has_schema_privilege(current_user, 'public', 'CREATE')::text
+       rolsuper::text || '|' ||
+       rolbypassrls::text || '|' ||
+       rolcreatedb::text || '|' ||
+       rolcreaterole::text || '|' ||
+       rolreplication::text || '|' ||
+       has_schema_privilege(current_user, 'public', 'CREATE')::text || '|' ||
+       pg_has_role(current_user, 'dental_migrator', 'MEMBER')::text || '|' ||
+       pg_has_role(current_user, 'dental_auth_definer', 'MEMBER')::text || '|' ||
+       pg_has_role(current_user, 'pg_read_all_data', 'MEMBER')::text || '|' ||
+       pg_has_role(current_user, 'pg_write_all_data', 'MEMBER')::text || '|' ||
+       pg_has_role(current_user, 'pg_execute_server_program', 'MEMBER')::text || '|' ||
+       pg_has_role(current_user, 'pg_read_server_files', 'MEMBER')::text || '|' ||
+       pg_has_role(current_user, 'pg_write_server_files', 'MEMBER')::text || '|' ||
+       pg_has_role(current_user, 'pg_signal_backend', 'MEMBER')::text || '|' ||
+       pg_has_role(current_user, 'pg_monitor', 'MEMBER')::text || '|' ||
+       pg_has_role(current_user, 'pg_maintain', 'MEMBER')::text || '|' ||
+       pg_has_role(current_user,
+           (SELECT datdba FROM pg_database WHERE datname = current_database()),
+           'MEMBER')::text
 FROM pg_roles WHERE rolname = current_user
 """)
-assert role == "dental_app|false|false|false", role
-print("PASS: API connects with least-privilege dental_app role")
+role_fields = role.split("|")
+assert role_fields[0] == "dental_app" and all(value == "false" for value in role_fields[1:]), role
+print("PASS: API role has no elevated attributes, database ownership or privileged role memberships")
 
 protected_policy_shape = run_psql(admin_url, """
 SELECT count(*)
@@ -576,5 +594,61 @@ VALUES
 COMMIT;
 """, expect_success=False)
 print("PASS: subscription plans and assignments are visible/writable only to signed platform admins")
+
+# Audit and synchronization evidence is append-only even for a valid tenant/admin.
+for operation in ("UPDATE", "DELETE"):
+    if operation == "UPDATE":
+        audit_sql = f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+UPDATE public."Audit" SET "Action" = 'RLS-TAMPER-ATTEMPT'
+WHERE "ClinicId" = '{clinic_a}';
+COMMIT;
+"""
+    else:
+        audit_sql = f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+DELETE FROM public."Audit" WHERE "ClinicId" = '{clinic_a}';
+COMMIT;
+"""
+    run_psql(app_url, audit_sql, expect_success=False)
+print("PASS: clinic audit rows cannot be updated or deleted by dental_app")
+
+for operation in ("UPDATE", "DELETE"):
+    if operation == "UPDATE":
+        platform_audit_sql = f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{platform_signature}', true);
+UPDATE public."PlatformAuditEvents" SET "Reason" = 'RLS-TAMPER-ATTEMPT';
+COMMIT;
+"""
+    else:
+        platform_audit_sql = f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{platform_signature}', true);
+DELETE FROM public."PlatformAuditEvents";
+COMMIT;
+"""
+    run_psql(app_url, platform_audit_sql, expect_success=False)
+print("PASS: platform audit events cannot be updated or deleted by dental_app")
+
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+DELETE FROM public."SyncOperationReceipts" WHERE "Id" = '{receipt_a}';
+COMMIT;
+""", expect_success=False)
+print("PASS: sync operation receipts cannot be deleted by dental_app")
 
 print("All direct PostgreSQL RLS smoke tests passed.")
