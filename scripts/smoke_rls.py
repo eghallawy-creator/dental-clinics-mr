@@ -120,6 +120,55 @@ COMMIT;
 """, expect_success=False)
 print("PASS: WITH CHECK rejects a row stamped with another clinic ID")
 
+medical_file_id = str(uuid.uuid4())
+medical_operation_id = str(uuid.uuid4())
+medical_object_key = "medical-files/rls-" + uuid.uuid4().hex
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+INSERT INTO public."MedicalFiles"
+    ("Id", "ClinicId", "PatientId", "UploadedById", "OperationId", "ObjectKey",
+     "OriginalFileName", "ContentType", "Sha256Hex", "ByteLength", "CreatedAt")
+VALUES
+    ('{medical_file_id}', '{clinic_a}', '{patient_a}', '{staff_a}', '{medical_operation_id}',
+     '{medical_object_key}', 'synthetic.png', 'image/png', '{'a' * 64}', 68, now());
+COMMIT;
+""")
+assert run_psql(app_url, 'SELECT count(*) FROM public."MedicalFiles"') == "0"
+print("PASS: MedicalFiles fails closed without tenant context")
+file_visibility = run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+SELECT (SELECT count(*) FROM public."MedicalFiles" WHERE "Id" = '{medical_file_id}')
+       || '|' || (SELECT count(*) FROM public.\"MedicalFiles\" WHERE \"ClinicId\" = '{clinic_b}');
+COMMIT;
+SELECT count(*) FROM public."MedicalFiles";
+""").splitlines()
+assert "1|0" in file_visibility and file_visibility[-1] == "0", file_visibility
+print("PASS: MedicalFiles RLS isolates object metadata to its clinic")
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+INSERT INTO public."MedicalFiles"
+    ("Id", "ClinicId", "PatientId", "UploadedById", "OperationId", "ObjectKey",
+     "OriginalFileName", "ContentType", "Sha256Hex", "ByteLength", "CreatedAt")
+VALUES
+    ('{uuid.uuid4()}', '{clinic_a}', '{patient_b}', '{staff_a}', '{uuid.uuid4()}',
+     'medical-files/forbidden-' || '{uuid.uuid4().hex}', 'foreign.png', 'image/png', '{'b' * 64}', 68, now());
+COMMIT;
+""", expect_success=False)
+print("PASS: composite foreign key prevents a clinic attaching another clinic patient file")
+run_psql(app_url, 'ALTER TABLE public."MedicalFiles" DISABLE ROW LEVEL SECURITY', expect_success=False)
+print("PASS: API role cannot disable MedicalFiles RLS")
+assert run_psql(migrator_url, 'SELECT count(*) FROM public."MedicalFiles"') == "0"
+print("PASS: FORCE RLS also applies to the migrator table owner without tenant context")
+
 visit_id = str(uuid.uuid4())
 run_psql(app_url, f"""
 BEGIN;
