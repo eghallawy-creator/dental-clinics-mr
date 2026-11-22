@@ -27,7 +27,11 @@ jobs:
       DENTAL_JWT_SECRET: This_is_only_a_synthetic_CI_test_key_Change_Me_987654321
       DENTAL_JWT_ISSUER: dental-mr
       DENTAL_JWT_AUDIENCE: dental-app
-      DENTAL_POWERSYNC_JWT_SECRET: Synthetic_PowerSync_CI_Secret_Only_0123456789_ABCDEF
+      DENTAL_SYNC_RSA_PRIVATE_KEY_PATH: /tmp/dental-secrets/powersync-private.pem
+      DENTAL_SYNC_KEY_ID: dental-powersync-ci-v1
+      DENTAL_SYNC_ISSUER: dental-mr-sync
+      DENTAL_SYNC_AUDIENCE: dental-powersync
+      DENTAL_POWERSYNC_ENDPOINT: https://powersync.example.invalid
       DENTAL_DEVICE_SECRET_ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY
       DENTAL_DEMO_SCHEMA: 'true'
       DENTAL_BOOTSTRAP_PASSWORD: 'TestPasswordForCIOnly_1234'
@@ -39,6 +43,12 @@ jobs:
       DENTAL_TEST_BASE: http://127.0.0.1:5000
     steps:
       - uses: actions/checkout@v4
+      - name: Generate synthetic RSA signing key for API smoke tests
+        run: |
+          install -d -m 700 /tmp/dental-secrets
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 \\
+            -out /tmp/dental-secrets/powersync-private.pem
+          chmod 600 /tmp/dental-secrets/powersync-private.pem
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
@@ -50,7 +60,7 @@ jobs:
           DENTAL_BOOTSTRAP_EMAIL=clinic-b@example.invalid dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-demo
           dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-platform-admin
       - name: Install PostgreSQL stream-test dependencies
-        run: python3 -m pip install "psycopg[binary]" PyYAML
+        run: python3 -m pip install "psycopg[binary]" PyYAML cryptography==45.0.7
       - name: Start API and execute isolation smoke checks
         run: |
           dotnet run --project backend/Dental.Api --configuration Release --no-build > /tmp/dental-api.log 2>&1 &
