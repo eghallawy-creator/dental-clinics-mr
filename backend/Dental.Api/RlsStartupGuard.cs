@@ -315,7 +315,7 @@ public static class RlsStartupGuard
             var definition = (string?)await platformContextCommand.ExecuteScalarAsync(cancellationToken);
             if (definition is null ||
                 !definition.Contains(Security.PlatformTenantId, StringComparison.Ordinal) ||
-                !definition.Contains("platform_admin", StringComparison.Ordinal) ||
+                !definition.Contains("app.clinic_id", StringComparison.Ordinal) ||
                 !definition.Contains("app.actor_role", StringComparison.Ordinal) ||
                 !definition.Contains("platform_admin", StringComparison.Ordinal) ||
                 !definition.Contains("dental_context_is_valid", StringComparison.Ordinal))
