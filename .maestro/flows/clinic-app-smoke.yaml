@@ -1,0 +1,13 @@
+appId: com.dentalclinics.mr
+---
+- launchApp:
+    clearState: true
+- assertVisible: "منصة عيادات الأسنان"
+- assertVisible: "تسجيل الدخول"
+- assertVisible: "الدخول كمدير المنصة"
+- assertVisible: "⚠️ يمنع إدخال بيانات مرضى حقيقية في هذه النسخة."
+- tapOn: "تجربة التخزين دون إنترنت — بيانات FAKE"
+- assertVisible: "مختبر التخزين دون إنترنت"
+- assertVisible: "إضافة سجل افتراضي محلي"
+- assertVisible: "PowerSync — مختبر البيانات المحلية الوهمية"
+- assertVisible: "تجربة حماية مفتاح الجهاز — بدون معلومات طبية"
