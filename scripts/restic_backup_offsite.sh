@@ -32,7 +32,7 @@ source_dir="$(realpath -e -- "$DENTAL_BACKUP_SOURCE_DIR")"
 [[ -d "$source_dir" && "$source_dir" != "/" ]] ||
   fail "Backup source must be an existing non-root directory."
 case "$source_dir" in
-  /var/lib/postgresql|/var/lib/postgresql/*|/var/lib/docker/volumes/*)
+  /var/lib/postgresql|/var/lib/postgresql/*|/var/lib/pgbackrest|/var/lib/pgbackrest/*|/var/lib/docker|/var/lib/docker/*|/proc|/proc/*|/sys|/sys/*|/dev|/dev/*|/run|/run/*)
     fail "Do not back up live database or Docker volume directories with Restic; use pgBackRest for PostgreSQL."
     ;;
 esac
