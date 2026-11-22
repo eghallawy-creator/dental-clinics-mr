@@ -94,13 +94,15 @@ app.Use(async (context, next) => {
             var active = await db.Staff.AsNoTracking().AnyAsync(u =>
                 u.Id == actorId && u.TenantId == clinicId.ToString("D") && u.Active && u.Role == role);
             if (!active) {
-                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await context.Response.WriteAsJsonAsync(new { error = "staff_access_revoked" });
                 return;
             }
             var clinicActive = await db.Clinics.AsNoTracking().AnyAsync(c =>
                 c.Id == clinicId && c.Status == ClinicStatuses.Active);
             if (!clinicActive) {
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await context.Response.WriteAsJsonAsync(new { error = "clinic_suspended" });
                 return;
             }
         }
