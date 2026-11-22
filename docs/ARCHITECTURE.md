@@ -15,7 +15,8 @@ Mauritanian dental-clinic management platform planned for approximately 200 inde
 - Device-enrolled secure session, MFA and server-side revocation checks.
 - Encrypted per-device SQLite/SQLCipher, durable outbox, conflict review and acknowledgements.
 - Optional small LAN gateway for in-clinic operations during internet outage.
-- Separate encrypted object storage for x-rays/documents; scoped and expiring access.
+- Development prototype: ASP.NET Core medical-file endpoints store opaque S3 objects in SeaweedFS; metadata is clinic-scoped in PostgreSQL `MedicalFiles` with FORCE RLS. Upload/download require a live clinician JWT; clients never receive S3 credentials or object keys.
+- S3 uploads request SSE-S3 AES256; local lab persists KEK and wrapping passphrase outside the SeaweedFS data volume. Production key management, TLS, malware scanning, retention, orphan reconciliation, encrypted offline cache and verified object+database backups remain incomplete.
 - Patient consent and identity verification before inter-clinic transfer.
 - Audited authorization on every medical record access.
 - Verified backups, restore rehearsals, migration scripts, monitoring and legal clearance.
