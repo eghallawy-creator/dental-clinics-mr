@@ -13,6 +13,10 @@ command -v docker >/dev/null || {
   printf '%s\n' 'Docker is required for this synthetic backup drill.' >&2
   exit 3
 }
+command -v python3 >/dev/null || {
+  printf '%s\n' 'Python 3 is required to validate machine-readable pgBackRest metadata.' >&2
+  exit 3
+}
 
 : "${DENTAL_DB_PASSWORD:?Set a synthetic DENTAL_DB_PASSWORD for the drill}"
 : "${PGBACKREST_REPO1_CIPHER_PASS:?Set a synthetic pgBackRest encryption passphrase for the drill}"
@@ -111,11 +115,11 @@ if [[ "$archived" != "1" ]]; then
 fi
 
 "${compose[@]}" exec -T -u postgres postgres pgbackrest --stanza=dental check
-backup_info="$("${compose[@]}" exec -T -u postgres postgres pgbackrest --stanza=dental info)"
 for backup_type in full diff incr; do
-  if ! grep -Eq "^[[:space:]]*${backup_type} backup:" <<< "$backup_info"; then
-    printf 'FAIL: expected %s backup in pgBackRest info output.\n' "$backup_type" >&2
-    printf '%s\n' "$backup_info" >&2
+  backup_info="$("${compose[@]}" exec -T -u postgres postgres pgbackrest \
+    --stanza=dental --type="$backup_type" --output=json info)"
+  if ! python3 -c 'import json,sys; data=json.load(sys.stdin); assert data and any(item.get("backup") for item in data), "no matching backup found"' <<< "$backup_info"; then
+    printf 'FAIL: expected a %s backup in pgBackRest JSON metadata.\n' "$backup_type" >&2
     exit 1
   fi
 done
