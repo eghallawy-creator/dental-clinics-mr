@@ -115,6 +115,7 @@ public static class DeviceEndpoints
 
                 existing.DeviceName = input.DeviceName.Trim();
                 existing.LastSeenAt = DateTimeOffset.UtcNow;
+                existing.Version++;
                 Security.Audit(db, user, "device.registration.refreshed", "device", existing.Id);
                 await db.SaveChangesAsync();
                 return Results.Ok(new
@@ -216,6 +217,10 @@ public static class DeviceEndpoints
                 x.TenantId == clinic && x.DeviceId == input.DeviceId &&
                 x.UserId == actorId && x.Active);
             if (device == null) return Results.Forbid();
+            // A proof timestamp can be consumed only once. Monotonic versioning
+            // prevents two concurrent requests from both receiving a lease.
+            if (input.IssuedAt <= device.LastLeaseIssuedAtUnixSeconds)
+                return Results.Unauthorized();
 
             byte[] deviceSecret;
             try
@@ -279,8 +284,17 @@ public static class DeviceEndpoints
             CryptographicOperations.ZeroMemory(deviceSecret);
 
             device.LastSeenAt = now;
+            device.LastLeaseIssuedAtUnixSeconds = input.IssuedAt;
+            device.Version++;
             Security.Audit(db, user, "offline_lease.issued", "device", device.Id);
-            await db.SaveChangesAsync();
+            try
+            {
+                await db.SaveChangesAsync();
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return Results.Conflict(new { error = "offline_lease_proof_already_consumed" });
+            }
 
             return Results.Ok(new
             {
@@ -328,6 +342,7 @@ public static class DeviceEndpoints
 
             device.Active = false;
             device.RevokedAt = DateTimeOffset.UtcNow;
+            device.Version++;
             Security.Audit(db, user, "device.revoked", "device", device.Id);
             await db.SaveChangesAsync();
             return Results.Ok(new { device.DeviceId, device.Active, repeated = false });
