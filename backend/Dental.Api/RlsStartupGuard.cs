@@ -367,14 +367,38 @@ public static class RlsStartupGuard
 
         await using (var secretCommand = new NpgsqlCommand("""
             SELECT NOT has_table_privilege(current_user, 'public."DentalRlsSecrets"', 'SELECT')
+               AND NOT has_any_column_privilege(current_user, 'public."DentalRlsSecrets"', 'SELECT')
                AND has_table_privilege('dental_auth_definer', 'public."DentalRlsSecrets"', 'SELECT')
+               AND NOT has_table_privilege('dental_auth_definer', 'public."DentalRlsSecrets"', 'INSERT')
+               AND NOT has_table_privilege('dental_auth_definer', 'public."DentalRlsSecrets"', 'UPDATE')
+               AND NOT has_any_column_privilege('dental_auth_definer', 'public."DentalRlsSecrets"', 'INSERT')
+               AND NOT has_any_column_privilege('dental_auth_definer', 'public."DentalRlsSecrets"', 'UPDATE')
+               AND NOT has_table_privilege('dental_auth_definer', 'public."DentalRlsSecrets"', 'DELETE')
+               AND NOT has_table_privilege('dental_auth_definer', 'public."DentalRlsSecrets"', 'TRUNCATE')
+               AND NOT has_table_privilege('dental_auth_definer', 'public."DentalRlsSecrets"', 'REFERENCES')
+               AND NOT has_any_column_privilege('dental_auth_definer', 'public."DentalRlsSecrets"', 'REFERENCES')
+               AND NOT has_table_privilege('dental_auth_definer', 'public."DentalRlsSecrets"', 'TRIGGER')
+               AND NOT has_table_privilege('dental_auth_definer', 'public."DentalRlsSecrets"', 'MAINTAIN')
+               AND (SELECT relowner = 'dental_migrator'::regrole
+                    FROM pg_class
+                    WHERE oid = 'public."DentalRlsSecrets"'::regclass)
+               AND NOT EXISTS (
+                   SELECT 1
+                   FROM pg_roles r
+                   WHERE r.rolname NOT IN ('dental_migrator', 'dental_auth_definer')
+                     AND NOT r.rolsuper
+                     AND (
+                         has_table_privilege(r.rolname, 'public."DentalRlsSecrets"', 'SELECT')
+                         OR has_any_column_privilege(r.rolname, 'public."DentalRlsSecrets"', 'SELECT')
+                     )
+               )
                AND public.dental_rls_secret_is_configured()
             """, connection))
         {
             var safe = await secretCommand.ExecuteScalarAsync(cancellationToken);
             if (safe is not true)
                 throw new InvalidOperationException(
-                    "RLS signing secret is missing, malformed, or readable by dental_app.");
+                    "RLS signing secret is missing, not owned by dental_migrator, readable by an untrusted role, or over-privileged for dental_auth_definer.");
         }
 
         await using (var definerCommand = new NpgsqlCommand("""
