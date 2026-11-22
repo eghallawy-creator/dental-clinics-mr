@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 class DentalApi {
   final String baseUrl;
@@ -29,6 +30,40 @@ class DentalApi {
         throw Exception('HTTP ' + response.statusCode.toString() + ': ' + raw);
       }
       return raw.isEmpty ? null : jsonDecode(raw);
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<Uint8List> downloadBytes(String path) async {
+    final token = accessToken;
+    if (token == null || token.isEmpty) {
+      throw StateError('انتهت جلسة الدخول؛ سجّل الدخول ثم أعد المحاولة.');
+    }
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final request = await client.openUrl('GET', Uri.parse(baseUrl + path));
+      request.headers.set('Accept', 'application/octet-stream');
+      request.headers.set('Authorization', 'Bearer $token');
+      final response = await request.close().timeout(const Duration(seconds: 30));
+      if (response.statusCode == 401) {
+        accessToken = null;
+        onUnauthorized?.call();
+      }
+      if (response.statusCode >= 400) {
+        await response.drain<void>();
+        throw HttpException('تعذر تنزيل الملف الطبي (HTTP ${response.statusCode}).');
+      }
+      final output = BytesBuilder(copy: false);
+      var total = 0;
+      await for (final chunk in response.timeout(const Duration(seconds: 30))) {
+        total += chunk.length;
+        if (total > 64 * 1024 * 1024) {
+          throw StateError('تجاوز الملف حد التنزيل المسموح.');
+        }
+        output.add(chunk);
+      }
+      return output.takeBytes();
     } finally {
       client.close(force: true);
     }
