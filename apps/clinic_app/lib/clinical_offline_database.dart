@@ -178,8 +178,13 @@ class ClinicalOfflineDatabase {
     await authorizeOpen();
     final file = File(path);
     await file.parent.create(recursive: true);
-    final exists = await file.exists();
-    final keys = await keyVault.loadOrCreate(databaseFileExists: exists);
+    final databaseArtifactsExist = await file.exists() ||
+        await File('$path-wal').exists() ||
+        await File('$path-shm').exists() ||
+        await File('$path-journal').exists();
+    final keys = await keyVault.loadOrCreate(
+      databaseFileExists: databaseArtifactsExist,
+    );
 
     final db = ps.PowerSyncDatabase(
       schema: schema,
