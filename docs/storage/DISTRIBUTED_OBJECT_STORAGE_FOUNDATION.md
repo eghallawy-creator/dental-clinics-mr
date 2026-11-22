@@ -101,9 +101,11 @@ Do not merge as a production-ready storage feature and do not upload real patien
 
 ## .NET S3 adapter — first integration slice
 
-The review branch now includes `backend/Dental.Api/Storage/SeaweedS3ObjectStore.cs`:
+The review branch now includes `backend/Dental.Api/Storage/SeaweedS3ObjectStore.cs` and an explicit SeaweedFS S3 identity file template:
 
 - AWS SDK for .NET S3 client (AWSSDK.S3 4.1.2) with path-style addressing required by SeaweedFS.
+- `infra/storage-lab/s3.json.example` separates a bucket-scoped bootstrap administrator from a runtime identity limited to bucket read/write/list; `s3.json` is ignored by Git and mounted read-only into the S3 gateway.
+- The API runtime must use only the runtime credential, never the bootstrap identity.
 - Explicit endpoint, region, access key, secret, bucket, and maximum single-object size configuration.
 - HTTPS required for non-loopback endpoints. Plain HTTP can be enabled only by an explicit development setting and only when the host environment is Development.
 - Object keys are constructed by the server as `clinics/{clinic UUID}/objects/{file UUID}`; callers cannot submit arbitrary object keys.
