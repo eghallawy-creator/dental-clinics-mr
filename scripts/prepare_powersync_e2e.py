@@ -147,12 +147,19 @@ def stop() -> None:
         (LAB / "jwks.json").unlink(missing_ok=True)
 
 
+def logs() -> None:
+    if (LAB / ".env").exists():
+        compose("logs", "--no-color")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("start", "stop"))
+    parser.add_argument("action", choices=("start", "stop", "logs"))
     args = parser.parse_args()
     if args.action == "start":
         start()
+    elif args.action == "logs":
+        logs()
     else:
         stop()
 
