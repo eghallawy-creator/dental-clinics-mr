@@ -338,6 +338,47 @@ COMMIT;
 """).splitlines()
 assert platform_subscription_visibility[-2] == "1|1", platform_subscription_visibility
 
+# Database constraints protect subscription invariants even if an API validation
+# path is bypassed or a future writer is added.
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{platform_signature}', true);
+INSERT INTO public."SubscriptionPlans"
+    ("Id", "Code", "Name", "MonthlyPriceMru", "MaxUsers", "Active", "CreatedAt", "UpdatedAt")
+VALUES
+    ('{uuid.uuid4()}', 'bad--plan', 'Invalid slug', 1.00, 1, true, now(), now());
+COMMIT;
+""", expect_success=False)
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{platform_signature}', true);
+INSERT INTO public."ClinicSubscriptions"
+    ("Id", "ClinicId", "PlanId", "Status", "MonthlyPriceMru", "MaxUsers",
+     "StartsAt", "IsCurrent", "CreatedAt", "UpdatedAt")
+VALUES
+    ('{uuid.uuid4()}', '{clinic_b}', '{plan_id}', 'trial', 1.00, 1,
+     now(), true, now(), now());
+COMMIT;
+""", expect_success=False)
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{platform_signature}', true);
+INSERT INTO public."ClinicSubscriptions"
+    ("Id", "ClinicId", "PlanId", "Status", "MonthlyPriceMru", "MaxUsers",
+     "StartsAt", "TrialEndsAt", "EndsAt", "IsCurrent", "CreatedAt", "UpdatedAt")
+VALUES
+    ('{uuid.uuid4()}', '{clinic_b}', '{plan_id}', 'trial', 1.00, 1,
+     now(), now() + interval '14 days', now() + interval '7 days', true, now(), now());
+COMMIT;
+""", expect_success=False)
+print("PASS: database constraints reject malformed plan codes and invalid trial windows")
+
 # A valid HMAC and platform_admin role are insufficient unless the reserved
 # all-zero platform tenant ID is also used.
 wrong_platform_signature = rls_signature(clinic_a, "platform_admin")
