@@ -160,6 +160,9 @@ class ClinicalOfflineDatabase {
       ps.Column.text('created_at'),
       ps.Column.text('resolved_at'),
     ]),
+    ps.Table.localOnly('sync_metadata', [
+      ps.Column.text('value'),
+    ]),
   ]);
 
   bool get isOpen => _database != null;
@@ -239,6 +242,20 @@ class ClinicalOfflineDatabase {
     await db.close();
     _database = null;
     _deviceKeys = null;
+  }
+
+  Future<bool> isOfflineReady() async {
+    final rows = await database.getAll(
+      "SELECT value FROM sync_metadata WHERE id = 'offline_ready' LIMIT 1",
+    );
+    return rows.isNotEmpty && rows.first['value'] == 'true';
+  }
+
+  Future<void> markOfflineReady() async {
+    await database.execute(
+      'INSERT OR REPLACE INTO sync_metadata (id, value) VALUES (?, ?)',
+      ['offline_ready', 'true'],
+    );
   }
 
   Future<int> pendingUploadCount() async =>
