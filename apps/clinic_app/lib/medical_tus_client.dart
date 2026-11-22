@@ -109,6 +109,7 @@ class MedicalTusClient {
             rethrow;
           }
           if (alreadyFinalized != null) {
+            _verifyServerHash(alreadyFinalized, sha256Hex);
             await _storage.delete(stateKey);
             onProgress?.call(size, size);
             return alreadyFinalized;
@@ -260,11 +261,19 @@ class MedicalTusClient {
         await _storage.delete(stateKey);
         throw StateError('انتهت جلسة الرفع قبل حفظ الملف؛ أعد المحاولة.');
       }
+      _verifyServerHash(result, sha256Hex);
       await _storage.delete(stateKey);
       onProgress?.call(size, size);
       return result;
     } finally {
       client.close(force: true);
+    }
+  }
+
+  void _verifyServerHash(Map<String, dynamic> result, String expectedHash) {
+    final actual = result['sha256Hex']?.toString().toLowerCase();
+    if (actual == null || actual != expectedHash.toLowerCase()) {
+      throw StateError('بصمة الملف المحفوظ لا تطابق الملف المختار؛ أوقفنا اعتماد الرفع.');
     }
   }
 
