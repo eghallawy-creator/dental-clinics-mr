@@ -266,13 +266,53 @@ public static class RlsStartupGuard
         }
 
         await using (var definerRole = new NpgsqlCommand("""
-            SELECT NOT rolcanlogin AND rolbypassrls
-            FROM pg_roles WHERE rolname = 'dental_auth_definer'
+            SELECT NOT rolcanlogin
+               AND NOT rolsuper
+               AND NOT rolcreatedb
+               AND NOT rolcreaterole
+               AND NOT rolreplication
+               AND rolbypassrls
+               AND NOT rolinherit
+               AND NOT EXISTS (
+                   SELECT 1
+                   FROM pg_roles candidate
+                   WHERE candidate.rolname <> 'dental_auth_definer'
+                     AND pg_has_role('dental_auth_definer', candidate.oid, 'MEMBER')
+               )
+            FROM pg_roles
+            WHERE rolname = 'dental_auth_definer'
             """, connection))
         {
             var safe = await definerRole.ExecuteScalarAsync(cancellationToken);
             if (safe is not true)
-                throw new InvalidOperationException("dental_auth_definer must be NOLOGIN and BYPASSRLS.");
+                throw new InvalidOperationException(
+                    "dental_auth_definer must be NOLOGIN, NOINHERIT, BYPASSRLS-only, and have no role memberships.");
+        }
+
+        await using (var migratorRole = new NpgsqlCommand("""
+            SELECT NOT r.rolsuper
+               AND NOT r.rolbypassrls
+               AND NOT r.rolcreatedb
+               AND NOT r.rolcreaterole
+               AND NOT r.rolreplication
+               AND r.rolcanlogin
+               AND NOT r.rolinherit
+               AND pg_has_role('dental_migrator', 'dental_auth_definer', 'SET')
+               AND NOT pg_has_role('dental_migrator', 'dental_auth_definer', 'USAGE')
+               AND NOT EXISTS (
+                   SELECT 1
+                   FROM pg_roles candidate
+                   WHERE candidate.rolname NOT IN ('dental_migrator', 'dental_auth_definer')
+                     AND pg_has_role('dental_migrator', candidate.oid, 'MEMBER')
+               )
+            FROM pg_roles r
+            WHERE r.rolname = 'dental_migrator'
+            """, connection))
+        {
+            var safe = await migratorRole.ExecuteScalarAsync(cancellationToken);
+            if (safe is not true)
+                throw new InvalidOperationException(
+                    "dental_migrator must be a NOINHERIT, non-elevated login with SET-only membership in dental_auth_definer.");
         }
 
         await using (var secretCommand = new NpgsqlCommand("""
