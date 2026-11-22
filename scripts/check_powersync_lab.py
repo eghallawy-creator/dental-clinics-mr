@@ -60,7 +60,7 @@ def check() -> None:
     assert "Table.localOnly('fake_events'" in flutter, (
         "Existing standalone Flutter FAKE lab must stay local-only"
     )
-    print("PASS: synthetic PowerSync stream is scoped by signed clinic and role claims")
+    print("PASS: synthetic PowerSync stream is scoped by signed clinic, scope and role claims")
 
 
 if __name__ == "__main__":
