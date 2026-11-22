@@ -33,6 +33,7 @@ jobs:
       - name: Check script syntax and opt-in safety guard
         run: |
           bash -n scripts/drill_pgbackrest_synthetic.sh
+          bash -n scripts/drill_pgbackrest_s3_synthetic.sh
           if DENTAL_BACKUP_DRILL_CONFIRM= bash scripts/drill_pgbackrest_synthetic.sh 2>/dev/null; then
             echo "ERROR: synthetic backup drill bypassed its opt-in safety guard"
             exit 1
@@ -47,9 +48,19 @@ jobs:
       - name: Run encrypted remote SeaweedFS S3 backup and PITR restore with fake rows only
         env:
           DENTAL_BACKUP_S3_LAB_CONFIRM: SYNTHETIC_ONLY
+          DENTAL_BACKUP_S3_DRILL_REPORT: ${{ runner.temp }}/pgbackrest-s3-drill-result.json
         run: bash scripts/drill_pgbackrest_s3_synthetic.sh
 
-      - name: Upload machine-readable PITR evidence
+      - name: Upload machine-readable remote S3 PITR evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pgbackrest-s3-pitr-evidence
+          path: ${{ runner.temp }}/pgbackrest-s3-drill-result.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload machine-readable local PITR evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
