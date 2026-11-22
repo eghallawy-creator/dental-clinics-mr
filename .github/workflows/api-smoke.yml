@@ -114,7 +114,9 @@ jobs:
           PGPASSWORD: ${{ env.DENTAL_DB_MIGRATOR_PASSWORD }}
         run: |
           psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
-            -f infra/migrations/20261122_audit_append_only.sql
+            -f infra/migrations/20261122_audit_append_only.sql \
+          psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
+            -f infra/migrations/20261122_phase6_medication_requests.sql
       - name: Verify role bootstrap and security migrations are idempotent
         run: |
           PGPASSWORD="$DENTAL_DB_ADMIN_PASSWORD" sh infra/postgres/init/01-roles.sh
@@ -124,7 +126,8 @@ jobs:
             infra/migrations/20261121_postgres_rls_tenant_isolation.sql \
             infra/migrations/20261122_platform_subscription_rls.sql \
             infra/migrations/20261122_powersync_device_security.sql \
-            infra/migrations/20261122_audit_append_only.sql; do
+            infra/migrations/20261122_audit_append_only.sql \
+            infra/migrations/20261122_phase6_medication_requests.sql; do
             echo "Reapplying $migration"
             PGPASSWORD="$DENTAL_DB_MIGRATOR_PASSWORD" psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
               -f "$migration" | tee -a artifacts/security/migration-idempotence.log
