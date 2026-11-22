@@ -45,10 +45,13 @@ staff and clinic provisioning, subscription assignment/cancellation, appointment
   attributes; its only outbound membership is SET-only access to
   `dental_auth_definer` for reviewed function ownership changes, and no
   non-superuser role may assume the migrator login.
-- `dental_auth_definer`: NOLOGIN, NOINHERIT, BYPASSRLS; column-level reads and seven
-  fixed-search-path SECURITY DEFINER functions for HMAC context validation,
+- `dental_auth_definer`: NOLOGIN, NOINHERIT, BYPASSRLS; it owns no tables or
+  sequences, has table-level SELECT only on `DentalRlsSecrets`, and has only the
+  exact required SELECT columns on `Staff`, `Clinics` and `PlatformAdmins`.
+  It has no other table, column or sequence privileges. Seven fixed-search-path
+  SECURITY DEFINER functions use this role for HMAC context validation,
   secret-presence checks, exact-email login lookup, platform-only grouped staff
-  counts and a boolean-only platform duplicate-email check. Their search path pins `pg_temp` last.
+  counts and boolean-only provisioning checks. Their search path pins `pg_temp` last.
 
 The API startup guard checks role flags and both inbound and outbound role
 memberships, database/schema creation rights, object ownership, the exact
@@ -62,13 +65,18 @@ REFERENCES, TRIGGER and MAINTAIN on every protected relation; in particular,
 TRUNCATE bypasses row-level security and is never granted to the API.
 
 CI additionally runs the pinned pgrls auditor against the disposable PostgreSQL
-17 database. It lints the live catalog and runs Z3 anonymous-read, cross-tenant
-SELECT/write and view-reachability proofs using
-`public.dental_current_clinic_id` as the project auth helper.
-The direct HMAC-aware PostgreSQL smoke tests remain authoritative for the
-application's custom transaction context. CI reapplies the complete ordered
-security migration set to the same PostgreSQL 17 database to prove idempotence,
-then retains the smoke-test and pgrls reports as downloadable artifacts.
+17 database. It lints the live catalog, runs Z3 anonymous-read, cross-tenant
+SELECT/write and view-reachability proofs, probes the live PostgreSQL policies,
+and retains a role-access matrix for `dental_app` and `dental_migrator`.
+The proof gate requires all 20 protected tables to be present, rejects every
+LEAK, and permits UNVERIFIED results only for the explicitly reviewed
+platform-admin-only policies and the signed first-owner Staff write exception;
+any new unverified tenant table fails CI. Escalation and view reachability run
+in strict mode. The direct HMAC-aware PostgreSQL smoke tests remain authoritative
+for the application's custom transaction context. CI reapplies the complete
+ordered security migration set to the same PostgreSQL 17 database to prove
+idempotence, then retains smoke-test, Z3, probe and role-matrix reports as
+downloadable artifacts.
 
 ## Still required before clinical use
 
