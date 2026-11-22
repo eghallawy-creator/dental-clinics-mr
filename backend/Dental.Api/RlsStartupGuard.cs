@@ -16,7 +16,7 @@ public static class RlsStartupGuard
         "Staff", "Patients", "Visits", "DentalChairs", "Appointments",
         "Invoices", "Payments", "Audit", "MedicalAlerts", "ToothFindings",
         "TreatmentPlanItems", "LabCases", "SyntheticPatientImages",
-        "TrustedDevices", "SyncOperationReceipts"
+        "TrustedDevices", "SyncOperationReceipts", "MedicationRequests"
     ];
 
     private static readonly string[] ApprovedDefinerFunctions =
@@ -263,6 +263,79 @@ public static class RlsStartupGuard
             if (count != 2)
                 throw new InvalidOperationException(
                     "ClinicSubscriptions must have validated restrictive foreign keys to Clinics and SubscriptionPlans.");
+        }
+
+        await using (var medicationForeignKeys = new NpgsqlCommand("""
+            SELECT count(*)
+            FROM pg_constraint
+            WHERE conrelid = 'public."MedicationRequests"'::regclass
+              AND contype = 'f'
+              AND convalidated
+              AND (
+                  (conname = 'FK_MedicationRequests_Clinics_ClinicId'
+                   AND confrelid = 'public."Clinics"'::regclass)
+                  OR
+                  (conname = 'FK_MedicationRequests_Patients_ClinicId_PatientId'
+                   AND confrelid = 'public."Patients"'::regclass)
+                  OR
+                  (conname = 'FK_MedicationRequests_Staff_ClinicId_PrescriberId'
+                   AND confrelid = 'public."Staff"'::regclass)
+              )
+            """, connection))
+        {
+            var count = Convert.ToInt32(
+                await medicationForeignKeys.ExecuteScalarAsync(cancellationToken));
+            if (count != 3)
+                throw new InvalidOperationException(
+                    "MedicationRequests must have validated restrictive foreign keys to Clinics, Patients and Staff in the same clinic.");
+        }
+
+        await using (var medicationChecks = new NpgsqlCommand("""
+            SELECT count(*)
+            FROM pg_constraint
+            WHERE conrelid = 'public."MedicationRequests"'::regclass
+              AND contype = 'c'
+              AND convalidated
+              AND conname::text = ANY (ARRAY[
+                  'CK_MedicationRequests_ClinicId',
+                  'CK_MedicationRequests_Intent',
+                  'CK_MedicationRequests_RequiredText',
+                  'CK_MedicationRequests_Status',
+                  'CK_MedicationRequests_DurationDays',
+                  'CK_MedicationRequests_Quantity',
+                  'CK_MedicationRequests_RefillsAllowed',
+                  'CK_MedicationRequests_Priority',
+                  'CK_MedicationRequests_ValidUntil',
+                  'CK_MedicationRequests_SignatureState',
+                  'CK_MedicationRequests_Version'
+              ])
+            """, connection))
+        {
+            var count = Convert.ToInt32(
+                await medicationChecks.ExecuteScalarAsync(cancellationToken));
+            if (count != 11)
+                throw new InvalidOperationException(
+                    "MedicationRequests is missing one or more required validated data-integrity constraints.");
+        }
+
+        await using (var medicationPermissions = new NpgsqlCommand("""
+            SELECT has_table_privilege(current_user, 'public."MedicationRequests"', 'SELECT')
+               AND has_table_privilege(current_user, 'public."MedicationRequests"', 'INSERT')
+               AND has_column_privilege(current_user, 'public."MedicationRequests"', 'Status', 'UPDATE')
+               AND has_column_privilege(current_user, 'public."MedicationRequests"', 'StatusReason', 'UPDATE')
+               AND has_column_privilege(current_user, 'public."MedicationRequests"', 'SignedAt', 'UPDATE')
+               AND has_column_privilege(current_user, 'public."MedicationRequests"', 'Version', 'UPDATE')
+               AND has_column_privilege(current_user, 'public."MedicationRequests"', 'UpdatedAt', 'UPDATE')
+               AND NOT has_column_privilege(current_user, 'public."MedicationRequests"', 'MedicationName', 'UPDATE')
+               AND NOT has_table_privilege(current_user, 'public."MedicationRequests"', 'DELETE')
+               AND NOT has_table_privilege(current_user, 'public."MedicationRequests"', 'TRUNCATE')
+            """, connection))
+        {
+            var allowed = Convert.ToBoolean(
+                await medicationPermissions.ExecuteScalarAsync(cancellationToken));
+            if (!allowed)
+                throw new InvalidOperationException(
+                    "dental_app must have SELECT/INSERT and only lifecycle-column UPDATE on MedicationRequests; content UPDATE, DELETE and TRUNCATE are forbidden.");
         }
 
         await using (var unknownTenantTableCommand = new NpgsqlCommand("""
