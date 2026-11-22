@@ -53,14 +53,14 @@ jobs:
       OPENBAO_ADDR: http://127.0.0.1:8200
       S3_ENDPOINT: http://127.0.0.1:8333
       S3_BUCKET: dental-synthetic-lab
-      DENTAL_RESTORE_MANIFEST: ${{ runner.temp }}/dental-medical-restore.json
+      DENTAL_RESTORE_MANIFEST: /tmp/dental-medical-restore.json
       MedicalStorage__Enabled: 'true'
       MedicalStorage__Endpoint: http://127.0.0.1:8333
       MedicalStorage__Region: us-east-1
       MedicalStorage__Bucket: dental-synthetic-lab
       MedicalStorage__EncryptionMode: SSE-KMS
       MedicalStorage__KmsKeyId: dental-medical-files
-      MedicalStorage__TusStagingPath: ${{ runner.temp }}/dental-medical-tus-staging
+      MedicalStorage__TusStagingPath: /tmp/dental-medical-tus-staging
       MedicalStorage__TusStagingVolumeEncrypted: 'false'
       MedicalFileScanner__Host: 127.0.0.1
       MedicalFileScanner__Port: 3310
