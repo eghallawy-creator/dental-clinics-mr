@@ -19,6 +19,10 @@ if [[ "${1:-}" == "version" ]]; then
   printf '%s\n' 'restic 0.20.0 compiled with go1.24.0'
   exit 0
 fi
+if [[ -n "${AWS_PROFILE:-}" || -n "${AWS_DEFAULT_PROFILE:-}" || -n "${AWS_ENDPOINT_URL:-}" || -n "${AWS_ENDPOINT_URL_S3:-}" ]]; then
+  printf '%s\n' 'ambient AWS profile/endpoint leaked into Restic process' >&2
+  exit 10
+fi
 printf '%s\n' "$*" >> "$RESTIC_TEST_LOG"
 MOCK
 chmod 0755 "$work/bin/restic"
@@ -29,6 +33,8 @@ export RESTIC_PASSWORD_FILE="$work/password"
 export RESTIC_SOURCE_PATHS_FILE="$work/paths.txt"
 export RESTIC_CACHE_DIR="$work/cache"
 export RESTIC_TEST_LOG="$work/restic.log"
+export AWS_PROFILE="must-be-ignored"
+export AWS_ENDPOINT_URL="http://attacker.invalid"
 
 bash "$script"
 grep -F "backup --quiet --one-file-system" "$RESTIC_TEST_LOG" >/dev/null
@@ -43,6 +49,18 @@ if bash "$script" >/dev/null 2>&1; then
 fi
 export RESTIC_REPOSITORY="s3:https://backup.example.invalid/dental-synthetic/restic"
 
+RESTIC_REPOSITORY="s3:https://user:pass@backup.example.invalid/dental-synthetic/restic"
+if bash "$script" >/dev/null 2>&1; then
+  printf '%s\n' 'FAIL: embedded S3 credentials were accepted.' >&2
+  exit 1
+fi
+RESTIC_REPOSITORY="s3:https://127.0.0.1:9000/dental-synthetic/restic"
+if bash "$script" >/dev/null 2>&1; then
+  printf '%s\n' 'FAIL: loopback S3 endpoint was accepted as off-site.' >&2
+  exit 1
+fi
+export RESTIC_REPOSITORY="s3:https://backup.example.invalid/dental-synthetic/restic"
+
 printf '%s\n' '/' > "$work/paths.txt"
 if bash "$script" >/dev/null 2>&1; then
   printf '%s\n' 'FAIL: root path was accepted as a Restic source.' >&2
@@ -52,6 +70,11 @@ fi
 printf '%s\n' '/proc' > "$work/paths.txt"
 if bash "$script" >/dev/null 2>&1; then
   printf '%s\n' 'FAIL: protected system path was accepted as a Restic source.' >&2
+  exit 1
+fi
+printf '%s\n' '/var/lib/pgbackrest' > "$work/paths.txt"
+if bash "$script" >/dev/null 2>&1; then
+  printf '%s\n' 'FAIL: pgBackRest repository path was accepted as a Restic source.' >&2
   exit 1
 fi
 
@@ -71,5 +94,15 @@ if bash "$script" >/dev/null 2>&1; then
   printf '%s\n' 'FAIL: symlinked Restic password file was accepted.' >&2
   exit 1
 fi
+RESTIC_PASSWORD_FILE="$work/password"
+export RESTIC_PASSWORD_FILE
 
-printf '%s\n' 'PASS: Restic HTTPS repository, source allow-list and secret-file guards.'
+ln -s "$work/cache" "$work/cache-link"
+RESTIC_CACHE_DIR="$work/cache-link"
+export RESTIC_CACHE_DIR
+if bash "$script" >/dev/null 2>&1; then
+  printf '%s\n' 'FAIL: symlinked Restic cache directory was accepted.' >&2
+  exit 1
+fi
+
+printf '%s\n' 'PASS: Restic HTTPS repository, source allow-list, AWS environment, cache and secret-file guards.'
