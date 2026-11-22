@@ -11,6 +11,7 @@ import 'staff_management_page.dart';
 import 'lab_cases_page.dart';
 import 'synthetic_images_page.dart';
 import 'platform_admin_page.dart';
+import 'appointment_waitlist_page.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -545,6 +546,20 @@ class _DentalAppState extends State<DentalApp> {
   Widget appointmentsPage() => Column(children: [
     sectionHeader('المواعيد', appointments.length.toString() + ' موعد',
       role == 'owner' || role == 'dentist' || role == 'reception' ? newAppointment : null),
+    if (role == 'owner' || role == 'dentist' || role == 'reception')
+      Align(
+        alignment: Alignment.centerRight,
+        child: OutlinedButton.icon(
+          onPressed: () async {
+            await appNavigator.currentState?.push(MaterialPageRoute(
+              builder: (_) => AppointmentWaitlistPage(api: api!),
+            ));
+            await refresh();
+          },
+          icon: const Icon(Icons.hourglass_empty_outlined),
+          label: const Text('إدارة قائمة الانتظار'),
+        ),
+      ),
     if (role == 'owner') Align(
       alignment: Alignment.centerRight,
       child: OutlinedButton.icon(
