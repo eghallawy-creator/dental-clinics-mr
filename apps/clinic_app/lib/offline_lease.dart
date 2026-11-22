@@ -171,7 +171,7 @@ class OfflineLeaseManager {
 
   final DentalApi api;
   final ClinicalDeviceKeyVault keyVault;
-  final String deviceId;
+  String deviceId;
   final String userId;
   final String clinicId;
   final String role;
@@ -206,12 +206,32 @@ class OfflineLeaseManager {
 
   Future<void> registerDevice(String deviceName) async {
     _requireSecureTransport();
-    final secret = await keyVault.loadOrCreateDeviceSecret();
-    await api.call('POST', '/api/v1/devices/register', {
-      'deviceId': deviceId,
-      'deviceName': deviceName.trim(),
-      'deviceSecret': secret,
-    });
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final secret = await keyVault.loadOrCreateDeviceSecret();
+      try {
+        await api.call('POST', '/api/v1/devices/register', {
+          'deviceId': deviceId,
+          'deviceName': deviceName.trim(),
+          'deviceSecret': secret,
+        });
+        return;
+      } on DentalApiException catch (exception) {
+        final body = exception.body is Map
+            ? Map<String, dynamic>.from(exception.body as Map)
+            : <String, dynamic>{};
+        final recoverableIdentityConflict = exception.statusCode == 409 &&
+            {'device_id_reserved_or_revoked', 'device_secret_mismatch'}
+                .contains(body['error']);
+        if (attempt == 0 && recoverableIdentityConflict) {
+          final rotated = await keyVault.rotateDeviceIdentity();
+          deviceId = rotated.deviceId;
+          continue;
+        }
+        if (recoverableIdentityConflict) await clear();
+        rethrow;
+      }
+    }
+    throw StateError('Trusted device registration could not be completed.');
   }
 
   Future<OfflineLeaseClaims> issueOfflineLease({
