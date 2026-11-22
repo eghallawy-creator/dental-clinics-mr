@@ -364,6 +364,30 @@ expect(403, call("POST", "/api/v1/sync/upload", a, wrong_key_batch)[0],
        "device proof rejects an unregistered signing key")
 expect(404, call("GET", "/api/v1/patients/" + wrong_key_patient_id, a)[0],
        "wrong device proof creates no patient")
+
+# Operation UUID idempotency is clinic-global, not scoped to the original
+# device. Reusing an existing UUID from a second enrolled device with a
+# different payload must conflict instead of creating a second patient.
+cross_device_patient_id = str(uuid.uuid4())
+cross_device_operation = dict(offline_put)
+cross_device_operation["opId"] = 82
+cross_device_operation["id"] = cross_device_patient_id
+cross_device_operation["data"] = dict(
+    offline_put["data"],
+    operation_id=str(uuid.uuid4()),
+    name="FAKE CROSS-DEVICE REPLAY",
+)
+cross_device_batch = signed_sync_batch(
+    me_a, str(uuid.uuid4()), sync_device_id_a, sync_device_secret_a,
+    [cross_device_operation]
+)
+code, cross_device_result = call(
+    "POST", "/api/v1/sync/upload", a, cross_device_batch
+)
+expect(409, code, "operation UUID replay from another enrolled device conflicts")
+assert cross_device_result["conflicts"][0]["reason"] == "operation_id_reused"
+expect(404, call("GET", "/api/v1/patients/" + cross_device_patient_id, a)[0],
+       "cross-device operation UUID reuse creates no duplicate patient")
 # Replaying the same stable UUID from a different local queue cursor must not
 # apply the domain mutation twice.
 replayed_batch = signed_sync_batch(
