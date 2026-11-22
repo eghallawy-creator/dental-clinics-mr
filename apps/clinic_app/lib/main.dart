@@ -87,7 +87,13 @@ class _DentalAppState extends State<DentalApp> {
   Future<void> login() async {
     setState(() { loading = true; error = null; });
     try {
-      final baseUrl = address.text.trim().replaceAll(RegExp(r'/+
+      final baseUrl = address.text.trim().replaceAll(RegExp(r'/+$'), '');
+      if (!DentalSessionStore.isAllowedApiBaseUrl(baseUrl)) {
+        throw const FormatException(
+          'عنوان الخادم غير آمن. استخدم HTTPS؛ HTTP مسموح فقط لعناوين localhost أثناء التطوير.',
+        );
+      }
+      final client = DentalApi(baseUrl);
       final result = await client.call('POST', platformLogin
           ? '/api/v1/platform/auth/login' : '/api/v1/auth/login', {
         'email': email.text.trim(), 'password': password.text,
