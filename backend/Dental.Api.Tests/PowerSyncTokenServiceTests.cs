@@ -176,6 +176,10 @@ public sealed class SyncDeviceRulesTests
         Assert.True(SyncDeviceRules.CanRevoke(device, clinic, otherStaff, true));
         Assert.False(SyncDeviceRules.CanRevoke(device, clinic, otherStaff, false));
         Assert.False(SyncDeviceRules.CanRevoke(device, Guid.NewGuid(), otherStaff, true));
+        Assert.True(SyncDeviceRules.CanView(device, clinic, staff, false));
+        Assert.True(SyncDeviceRules.CanView(device, clinic, otherStaff, true));
+        Assert.False(SyncDeviceRules.CanView(device, clinic, otherStaff, false));
+        Assert.False(SyncDeviceRules.CanView(device, Guid.NewGuid(), otherStaff, true));
     }
 
     [Theory]
