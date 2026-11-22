@@ -187,12 +187,11 @@ jobs:
             echo "Unreviewed EF query-filter/raw-SQL bypass detected"
             exit 1
           fi
-      - name: API log on failure
-        if: failure()
+      - name: Capture API log
+        if: always()
         run: |
           if [ -f /tmp/dental-api.log ]; then
             cp /tmp/dental-api.log artifacts/security/api.log
-            cat /tmp/dental-api.log
           fi
       - name: Upload security test evidence
         if: always()
