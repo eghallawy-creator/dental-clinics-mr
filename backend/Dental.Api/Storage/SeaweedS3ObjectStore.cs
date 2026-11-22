@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
@@ -15,12 +14,15 @@ public sealed class SeaweedS3Options
     public string SecretKey { get; set; } = "";
     public string Bucket { get; set; } = "";
     public long MaxObjectBytes { get; set; } = 100L * 1024 * 1024;
+    public bool AllowInsecureHttp { get; set; }
 
     public bool IsValid(out string error)
     {
         if (!Uri.TryCreate(ServiceUrl, UriKind.Absolute, out var endpoint) ||
             (endpoint.Scheme != Uri.UriSchemeHttps &&
-             !(endpoint.Scheme == Uri.UriSchemeHttp && endpoint.IsLoopback)))
+             !(endpoint.Scheme == Uri.UriSchemeHttp && (endpoint.IsLoopback || AllowInsecureHttp))) ||
+            !string.IsNullOrEmpty(endpoint.UserInfo) || !string.IsNullOrEmpty(endpoint.Query) ||
+            !string.IsNullOrEmpty(endpoint.Fragment))
         {
             error = "ObjectStorage:SeaweedS3:ServiceUrl must be HTTPS; HTTP is allowed only for loopback development.";
             return false;
@@ -148,11 +150,16 @@ public static class SeaweedS3Registration
         services.AddOptions<SeaweedS3Options>()
             .Bind(section)
             .Validate(x => x.IsValid(out _), "Invalid SeaweedFS S3 configuration.")
+            .Validate((x, sp) => !x.AllowInsecureHttp ||
+                sp.GetRequiredService<IHostEnvironment>().IsDevelopment(),
+                "Insecure SeaweedFS HTTP is permitted only in Development.")
             .ValidateOnStart();
 
         services.AddSingleton<IAmazonS3>(sp =>
         {
             var settings = sp.GetRequiredService<IOptions<SeaweedS3Options>>().Value;
+            if (settings.AllowInsecureHttp && !sp.GetRequiredService<IHostEnvironment>().IsDevelopment())
+                throw new InvalidOperationException("Insecure SeaweedFS HTTP is Development-only.");
             if (!settings.IsValid(out var error)) throw new InvalidOperationException(error);
             var credentials = new BasicAWSCredentials(settings.AccessKey, settings.SecretKey);
             var config = new AmazonS3Config
