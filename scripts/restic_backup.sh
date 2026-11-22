@@ -84,13 +84,14 @@ done < "$RESTIC_SOURCE_PATHS_FILE"
 
 (( ${#paths[@]} > 0 )) || fail "No approved backup source paths were configured."
 
-cache_dir="${RESTIC_CACHE_DIR:-/var/cache/restic}"
-[[ "$cache_dir" == /* && ! -L "$cache_dir" ]] || fail "RESTIC_CACHE_DIR must be an absolute non-symlink path."
-mkdir -p "$cache_dir"
-[[ -d "$cache_dir" && ! -L "$cache_dir" ]] || fail "RESTIC_CACHE_DIR must resolve to a real directory."
-chmod 700 "$cache_dir"
+RESTIC_CACHE_DIR="${RESTIC_CACHE_DIR:-/var/cache/restic}"
+[[ "$RESTIC_CACHE_DIR" == /* && ! -L "$RESTIC_CACHE_DIR" ]] || fail "RESTIC_CACHE_DIR must be an absolute non-symlink path."
+mkdir -p "$RESTIC_CACHE_DIR"
+[[ -d "$RESTIC_CACHE_DIR" && ! -L "$RESTIC_CACHE_DIR" ]] || fail "RESTIC_CACHE_DIR must resolve to a real directory."
+chmod 700 "$RESTIC_CACHE_DIR"
+export RESTIC_CACHE_DIR
 
-# Prefer explicit credentials or the host's instance role, not ambient profiles/endpoints.
+# Use only the explicit backup identity; never fall back to ambient profiles/endpoints/metadata roles.
 unset AWS_PROFILE AWS_DEFAULT_PROFILE AWS_SHARED_CREDENTIALS_FILE AWS_CONFIG_FILE \
   AWS_ENDPOINT_URL AWS_ENDPOINT_URL_S3 AWS_WEB_IDENTITY_TOKEN_FILE AWS_ROLE_ARN \
   AWS_CONTAINER_CREDENTIALS_RELATIVE_URI AWS_CONTAINER_CREDENTIALS_FULL_URI AWS_SESSION_TOKEN || true
