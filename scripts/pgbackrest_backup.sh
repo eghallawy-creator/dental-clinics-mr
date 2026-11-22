@@ -15,7 +15,7 @@ case "$backup_type" in
 esac
 
 : "${PGBACKREST_REPO1_CIPHER_PASS:?Set PGBACKREST_REPO1_CIPHER_PASS from a secret manager}"
-(( ${#PGBACKREST_REPO1_CIPHER_PASS} >= 32 )) || { printf '%s\\n' 'Local pgBackRest cipher passphrase must be at least 32 characters.' >&2; exit 2; }
+(( ${#PGBACKREST_REPO1_CIPHER_PASS} >= 32 )) || { printf '%s\n' 'Local pgBackRest cipher passphrase must be at least 32 characters.' >&2; exit 2; }
 
 compose=(
   docker compose
@@ -35,12 +35,12 @@ case "${DENTAL_BACKUP_S3:-0}" in
     PGBACKREST_S3_PORT="${PGBACKREST_S3_PORT:-443}"
     PGBACKREST_S3_URI_STYLE="${PGBACKREST_S3_URI_STYLE:-path}"
     PGBACKREST_S3_VERIFY_TLS="${PGBACKREST_S3_VERIFY_TLS:-y}"
-    [[ "$PGBACKREST_S3_ENDPOINT" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || { printf '%s\\n' 'S3 endpoint must be a hostname only.' >&2; exit 2; }
-    [[ "$PGBACKREST_S3_BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]] || { printf '%s\\n' 'S3 bucket name is invalid.' >&2; exit 2; }
-    [[ "$PGBACKREST_S3_PORT" =~ ^[0-9]+$ ]] && (( PGBACKREST_S3_PORT >= 1 && PGBACKREST_S3_PORT <= 65535 )) || { printf '%s\\n' 'S3 port is invalid.' >&2; exit 2; }
-    [[ "$PGBACKREST_S3_VERIFY_TLS" == "y" ]] || { printf '%s\\n' 'Remote S3 backups require TLS verification.' >&2; exit 2; }
-    [[ "$PGBACKREST_S3_URI_STYLE" == "path" || "$PGBACKREST_S3_URI_STYLE" == "host" ]] || { printf '%s\\n' 'S3 URI style must be path or host.' >&2; exit 2; }
-    (( ${#PGBACKREST_S3_CIPHER_PASS} >= 32 )) || { printf '%s\\n' 'Remote S3 cipher passphrase must be at least 32 characters.' >&2; exit 2; }
+    [[ "$PGBACKREST_S3_ENDPOINT" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || { printf '%s\n' 'S3 endpoint must be a hostname only.' >&2; exit 2; }
+    [[ "$PGBACKREST_S3_BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]] || { printf '%s\n' 'S3 bucket name is invalid.' >&2; exit 2; }
+    [[ "$PGBACKREST_S3_PORT" =~ ^[0-9]+$ ]] && (( PGBACKREST_S3_PORT >= 1 && PGBACKREST_S3_PORT <= 65535 )) || { printf '%s\n' 'S3 port is invalid.' >&2; exit 2; }
+    [[ "$PGBACKREST_S3_VERIFY_TLS" == "y" ]] || { printf '%s\n' 'Remote S3 backups require TLS verification.' >&2; exit 2; }
+    [[ "$PGBACKREST_S3_URI_STYLE" == "path" || "$PGBACKREST_S3_URI_STYLE" == "host" ]] || { printf '%s\n' 'S3 URI style must be path or host.' >&2; exit 2; }
+    (( ${#PGBACKREST_S3_CIPHER_PASS} >= 32 )) || { printf '%s\n' 'Remote S3 cipher passphrase must be at least 32 characters.' >&2; exit 2; }
     export PGBACKREST_S3_PORT PGBACKREST_S3_URI_STYLE PGBACKREST_S3_VERIFY_TLS
     compose+=(-f "$repo_root/infra/backup/compose.s3.yaml")
     repositories+=(2)
@@ -67,7 +67,7 @@ for _ in $(seq 1 60); do
 done
 if [[ "$ready" != "1" ]]; then
   "${compose[@]}" logs postgres >&2 || true
-  printf '%s\\n' 'PostgreSQL did not become ready for the scheduled backup.' >&2
+  printf '%s\n' 'PostgreSQL did not become ready for the scheduled backup.' >&2
   exit 1
 fi
 
