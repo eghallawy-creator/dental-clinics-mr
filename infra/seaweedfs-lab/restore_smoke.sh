@@ -6,7 +6,15 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 ENV_FILE="$ROOT/infra/seaweedfs-lab/.env"
 COMPOSE_FILE="$ROOT/infra/seaweedfs-lab/compose.yaml"
-VOLUME_NAME="${SEAWEEDFS_DATA_VOLUME:-dental-seaweedfs-data}"
+VOLUME_NAME="dental-seaweedfs-data"
+if [[ "${DENTAL_SEAWEEDFS_RESTORE_CONFIRM:-}" != "SYNTHETIC_ONLY" ]]; then
+  echo "Refusing destructive volume replacement. Set DENTAL_SEAWEEDFS_RESTORE_CONFIRM=SYNTHETIC_ONLY for the disposable lab only." >&2
+  exit 2
+fi
+if [[ "${SEAWEEDFS_DATA_VOLUME:-$VOLUME_NAME}" != "$VOLUME_NAME" ]]; then
+  echo "Refusing a non-lab volume name; this drill only accepts $VOLUME_NAME." >&2
+  exit 2
+fi
 RESTORE_DIR="$(mktemp -d)"
 export RESTORE_FIXTURE_MANIFEST="$RESTORE_DIR/fixture.json"
 export RESTIC_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
@@ -21,6 +29,17 @@ set -a
 . "$ENV_FILE"
 set +a
 RESTIC_IMAGE="${RESTIC_IMAGE:-restic/restic:0.20.0}"
+
+if ! docker volume inspect "$VOLUME_NAME" >/dev/null 2>&1; then
+  echo "Expected synthetic Compose volume $VOLUME_NAME does not exist." >&2
+  exit 2
+fi
+volume_project="$(docker volume inspect "$VOLUME_NAME" --format '{{ index .Labels "com.docker.compose.project" }}')"
+volume_key="$(docker volume inspect "$VOLUME_NAME" --format '{{ index .Labels "com.docker.compose.volume" }}')"
+if [[ "$volume_project" != "dental-seaweedfs-lab" || "$volume_key" != "seaweed_data" ]]; then
+  echo "Refusing to replace a volume not labelled as dental-seaweedfs-lab/seaweed_data." >&2
+  exit 2
+fi
 
 cleanup() {
   rm -rf "$RESTORE_DIR"
@@ -50,7 +69,10 @@ docker run --rm \
   "$RESTIC_IMAGE" check
 
 docker volume rm "$VOLUME_NAME"
-docker volume create "$VOLUME_NAME" >/dev/null
+docker volume create \
+  --label com.docker.compose.project=dental-seaweedfs-lab \
+  --label com.docker.compose.volume=seaweed_data \
+  "$VOLUME_NAME" >/dev/null
 
 docker run --rm \
   -v "$VOLUME_NAME:/data" \
