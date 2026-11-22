@@ -123,7 +123,8 @@ jobs:
           docker compose --env-file infra/seaweedfs-lab/.env -f infra/seaweedfs-lab/compose.yaml up -d seaweedfs clamav
           for i in $(seq 1 90); do
             s3_code=$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8333/ || true)
-            clam_ready=$(timeout 2 bash -c '</dev/tcp/127.0.0.1/3310' 2>/dev/null && echo yes || echo no)
+            # Require a clamd protocol PONG, not merely an open TCP port.
+            clam_ready=$(python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",3310),2); s.settimeout(2); s.sendall(b"zPING\\0"); r=s.recv(64); s.close(); print("yes" if r.rstrip(b"\\0")==b"PONG" else "no")' 2>/dev/null || echo no)
             bao_ready=$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8200/v1/sys/health || true)
             if [ "$s3_code" != "000" ] && [ "$clam_ready" = yes ] && [ "$bao_ready" != "000" ]; then exit 0; fi
             sleep 2
