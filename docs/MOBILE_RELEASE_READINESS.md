@@ -68,7 +68,7 @@ Android protected configuration:
 - API_BASE_URL
 - CONFIRM_PLAY_UPLOAD
 
-Preferred Google Play authentication is Workload Identity Federation. Configure repository variables GCP_WORKLOAD_IDENTITY_PROVIDER and GCP_SERVICE_ACCOUNT; restrict the provider to this repository and refs/heads/main. The Android job alone receives id-token: write and uses the pinned google-github-actions/auth v3 action. Grant the federated identity access only to the dedicated Play upload service account and grant that account only Internal-testing upload permissions.
+Preferred Google Play authentication is Workload Identity Federation. Configure repository variables GCP_WORKLOAD_IDENTITY_PROVIDER and GCP_SERVICE_ACCOUNT; restrict the provider to this repository, refs/heads/main, workflow_dispatch events, and the exact .github/workflows/mobile-app-release.yml workflow_ref. The Android job alone receives id-token: write and uses the pinned google-github-actions/auth v3 action. Grant the federated identity access only to the dedicated Play upload service account and grant that account only Internal-testing upload permissions.
 
 PLAY_STORE_JSON_KEY remains an optional legacy fallback only. It is a long-lived credential and should be avoided where WIF is available. If used, store it only as a protected secret, restrict permissions and rotate/revoke it.
 
