@@ -82,6 +82,9 @@ jobs:
       - name: Verify encrypted two-clinic PowerSync download-only sync
         working-directory: apps/clinic_app
         run: flutter test --dart-define=POWERSYNC_E2E=true test/powersync_synthetic_e2e_test.dart
+      - name: PowerSync container logs on failure
+        if: failure()
+        run: python3 scripts/prepare_powersync_e2e.py logs || true
       - name: Stop and remove synthetic PowerSync lab
         if: always()
         run: python3 scripts/prepare_powersync_e2e.py stop
