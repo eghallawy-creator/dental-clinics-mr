@@ -50,12 +50,26 @@ public static class MedicalFileEndpoints
         return name;
     }
 
+    private static bool IsSecureTransport(HttpContext context, IWebHostEnvironment environment)
+    {
+        if (context.Request.IsHttps) return true;
+        var host = context.Request.Host.Host;
+        return environment.IsDevelopment() &&
+            (host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+             host.Equals("127.0.0.1", StringComparison.Ordinal) ||
+             host.Equals("::1", StringComparison.Ordinal));
+    }
+
     public static IEndpointRouteBuilder MapMedicalFiles(this IEndpointRouteBuilder api)
     {
         api.MapGet("/patients/{patientId:guid}/medical-files", async (
             Guid patientId, ClaimsPrincipal user, DentalDb db, IMedicalObjectStore store,
+            HttpContext context, IWebHostEnvironment environment,
             CancellationToken cancellationToken) =>
         {
+            if (!IsSecureTransport(context, environment))
+                return Results.BadRequest(new { error = "medical_files_requires_https" });
+
             if (!store.IsConfigured)
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
 
@@ -82,13 +96,18 @@ public static class MedicalFileEndpoints
 
         api.MapPost("/patients/{patientId:guid}/medical-files", async (
             Guid patientId, ClaimsPrincipal user, DentalDb db, IMedicalObjectStore store,
-            IMedicalFileScanner scanner, HttpContext context, ILogger<MedicalFileEndpoints> logger) =>
+            IMedicalFileScanner scanner, HttpContext context, IWebHostEnvironment environment,
+            ILogger<MedicalFileEndpoints> logger) =>
         {
+            if (!IsSecureTransport(context, environment))
+                return Results.BadRequest(new { error = "medical_file_upload_requires_https" });
+
             if (!store.IsConfigured)
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
 
             if (!await TransferSlots.WaitAsync(TimeSpan.FromSeconds(2), context.RequestAborted))
                 return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+            byte[]? sensitiveUploadBuffer = null;
             try
             {
             var bodySizeFeature = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
@@ -116,6 +135,7 @@ public static class MedicalFileEndpoints
                 return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
 
             var bytes = new byte[(int)context.Request.ContentLength.Value];
+            sensitiveUploadBuffer = bytes;
             var offset = 0;
             while (offset < bytes.Length)
             {
@@ -219,14 +239,20 @@ public static class MedicalFileEndpoints
             }
             finally
             {
+                if (sensitiveUploadBuffer is not null)
+                    CryptographicOperations.ZeroMemory(sensitiveUploadBuffer);
                 TransferSlots.Release();
             }
         }).RequireAuthorization("medical_write");
 
         api.MapGet("/patients/{patientId:guid}/medical-files/{fileId:guid}", async (
             Guid patientId, Guid fileId, ClaimsPrincipal user, DentalDb db,
-            IMedicalObjectStore store, HttpContext context, ILogger<MedicalFileEndpoints> logger) =>
+            IMedicalObjectStore store, HttpContext context, IWebHostEnvironment environment,
+            ILogger<MedicalFileEndpoints> logger) =>
         {
+            if (!IsSecureTransport(context, environment))
+                return Results.BadRequest(new { error = "medical_file_download_requires_https" });
+
             if (!store.IsConfigured)
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
 
