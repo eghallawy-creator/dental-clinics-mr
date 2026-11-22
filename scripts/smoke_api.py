@@ -46,6 +46,12 @@ expect(401, call("POST", "/api/v1/auth/login", data={
 a = login("clinic-a@example.invalid")
 b = login("clinic-b@example.invalid")
 assert call("GET", "/api/v1/me", a)[1]["clinicId"] != call("GET", "/api/v1/me", b)[1]["clinicId"]
+expect(409, call("POST", "/api/v1/staff", b, {
+    "name": "Cross-clinic duplicate email",
+    "email": "clinic-a@example.invalid",
+    "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"],
+    "role": "assistant",
+})[0], "global staff email uniqueness returns conflict without exposing cross-clinic Staff rows")
 
 op_id = str(uuid.uuid4())
 data = {"operationId": op_id, "name": "Synthetic Patient A", "phone": "0000"}
