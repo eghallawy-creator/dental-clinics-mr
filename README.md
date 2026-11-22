@@ -38,7 +38,8 @@ Development setup (with the API running on a reachable test-only network):
 
 - `.github/workflows/backend-ci.yml`: .NET 10 build.
 - `.github/workflows/flutter-ci.yml`: Flutter static analysis and widget/unit tests.
-- `.github/workflows/api-smoke.yml`: synthetic PostgreSQL integration tests for two clinics, record isolation, financial idempotency, conflict detection, and five-user limit.
+- `.github/workflows/api-smoke.yml`: synthetic PostgreSQL/RLS and SeaweedFS S3 integration tests, including two-clinic medical-file upload/list/download isolation and SSE-S3.
+- `.github/workflows/seaweedfs-lab-ci.yml`: SeaweedFS synthetic S3 encrypted put/head/get/delete round-trip.
 
 See `docs/API.md`, `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, and `docs/ROADMAP.md`.
 
@@ -86,3 +87,8 @@ All of these components remain research/development modules, NOT a clinical depl
 
 ## Platform control plane — review branch
 A separate platform-admin role can list clinic metadata, inspect aggregate active-account counts, suspend/reactivate clinics with a reason, and review platform audit events. It cannot access patient, visit, diagnosis, radiograph or invoice records. The current Flutter prototype includes a separate platform-admin login mode and clinic-control screen. Provisioning is Development-only; the schema SQL is a draft and production migrations/security review remain required. See `docs/KULVAR_PLATFORM_ADMIN_ADAPTATION.md`.
+
+
+## Medical file storage — development prototype only
+
+The stacked review branch adds backend-only SeaweedFS S3 storage for synthetic files. `POST /api/v1/patients/{patientId}/medical-files` accepts a raw PNG/JPEG/PDF/DICOM body with `X-Operation-Id` and `X-File-Name`; `GET` lists metadata and downloads by file ID. The API stores opaque S3 keys server-side, requests SSE-S3 AES256, protects metadata with the `MedicalFiles` PostgreSQL RLS policy, and requires a fail-closed ClamAV scan before persistence. Apply migrations in order: `20261121_postgres_rls_tenant_isolation.sql`, `20261122_powersync_device_security.sql`, then `20261122_medical_files_rls.sql`. Maximum upload: 64 MiB. The synthetic API test includes the harmless EICAR signature; runtime CI has not executed because GitHub Actions runners are not being allocated. **Do not use real patient files** until runtime tests pass and production KMS/key rotation, HTTPS, object+database backups, retention/deletion, orphan recovery and independent security/privacy review are complete. See `docs/SEAWEEDFS_MEDICAL_STORAGE.md`.

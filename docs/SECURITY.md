@@ -50,6 +50,21 @@ write proofs using `public.dental_current_clinic_id` as the project auth helper.
 The direct HMAC-aware PostgreSQL smoke tests remain authoritative for the
 application's custom transaction context.
 
+## Medical file storage prototype
+
+The stacked review branch adds a development-only SeaweedFS S3 path:
+
+- S3 credentials are backend-only; mobile/web clients never receive object keys or presigned URLs.
+- `MedicalFiles` metadata is clinic-scoped, protected by Finbuckle filters, composite patient/staff foreign keys, PostgreSQL FORCE RLS and the startup policy guard.
+- The API checks a signed clinic identity, current staff status, patient membership, file signature and a 64 MiB maximum; it stores random opaque object keys and metadata-only audit events.
+- Before S3 persistence, the backend sends each upload to ClamAV over the clamd INSTREAM protocol. Only an explicit `OK` verdict is accepted; `FOUND` returns 422 and scanner outage, timeout or malformed responses fail closed with 503. CI includes a harmless EICAR test fixture, but runtime execution is pending because GitHub Actions runners are not currently allocated.
+- ClamAV is configured with an 80 MiB stream/file limit, 128 MiB scan limit, 5-second connection deadline and separate 180-second scan deadline. The local lab disables concurrent signature reload to reduce peak memory; scans may pause briefly during reload and the API fails closed. The development TCP port is loopback-only. ClamAV TCP is unencrypted; production must use a private service network or protected local socket/proxy, never a public or untrusted network.
+- S3 writes request SSE-S3 AES256, and the API rejects write/read operations unless SeaweedFS confirms AES256 in the response. The lab injects a persistent KEK and wrapping passphrase from an ignored local file; production must use managed secret/KMS custody and a tested key-recovery/rotation plan.
+- Medical-file list/upload/download require HTTPS except Development requests whose Host and remote peer are both loopback. List/upload/download metadata responses are no-store. Upload buffers are zeroed on all return paths; download buffers and transfer slots are retained only until response completion and then released/zeroed.
+- Downloads are authorized through metadata before object reads and verified against stored size and SHA-256. Upload compensation is registered before S3 PUT. It runs for definite pre-commit failures and known PostgreSQL serialization/deadlock aborts. If a generic connection/commit failure leaves the database commit outcome ambiguous, the object is deliberately retained rather than risk deleting a committed medical file; durable orphan reconciliation is still required.
+
+This is not production security: magic-byte checks plus antivirus do not provide deep file parsing, safe PDF sanitization or EXIF/DICOM de-identification; production TLS S3 deployment, restricted service-account policy, durable orphan reconciliation, retention/deletion, object+database backup drills and encrypted offline cache are not complete. Do not use real patient files.
+
 ## Still required before clinical use
 
 - Production EF migration baseline, schema-drift control and reviewed rollout/rollback.

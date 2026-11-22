@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Black-box API smoke test with synthetic data only (no external packages)."""
 import json
+import base64
 import os
 import uuid
 import urllib.error
@@ -25,6 +26,21 @@ def call(method, path, token=None, data=None):
     except urllib.error.HTTPError as e:
         payload = e.read()
         return e.code, json.loads(payload) if payload else None
+
+def call_bytes(method, path, token=None, raw=None, content_type=None, extra_headers=None):
+    headers = {"Accept": "*/*"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    if content_type:
+        headers["Content-Type"] = content_type
+    if extra_headers:
+        headers.update(extra_headers)
+    request = urllib.request.Request(base + path, data=raw, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.status, response.read(), dict(response.headers)
+    except urllib.error.HTTPError as error:
+        return error.code, error.read(), dict(error.headers)
 
 def expect(code, actual, label):
     assert code == actual, f"{label}: expected {code}, got {actual}"
@@ -76,6 +92,8 @@ assert len(call("GET", "/api/v1/patients", b)[1]) == 1
 synthetic_png = (
     "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAOElEQVR4nGN49OoLVRDDCDFIrn8BHH3aHwlHuMRHokHEaEYWH4kGDb5YG3wGUYKGsUEAHA0bzE4TNDUAAAAASUVORK5CYII="
 )
+synthetic_png_bytes = base64.b64decode(synthetic_png)
+
 images_a = "/api/v1/demo/patients/" + patient_a + "/images"
 image_input = {
     "operationId": str(uuid.uuid4()), "mimeType": "image/png",
@@ -138,6 +156,86 @@ expect(200, code, "authenticated FHIR R4 patient preview")
 assert fhir["resourceType"] == "Patient" and fhir["id"] == patient_a
 expect(404, call("GET", "/api/v1/patients/" + patient_a + "/fhir-preview", b)[0],
        "cross-clinic FHIR preview denied")
+
+# Private object storage API: real SeaweedFS S3 round-trip with SSE-S3 enabled in CI.
+medical_path_a = "/api/v1/patients/" + patient_a + "/medical-files"
+medical_operation = str(uuid.uuid4())
+medical_headers = {
+    "X-Operation-Id": medical_operation,
+    "X-File-Name": "folder\\synthetic-xray.png",
+}
+code, upload_body, upload_headers = call_bytes("POST", medical_path_a, a, synthetic_png_bytes, "image/png", medical_headers)
+expect(201, code, "clinic A uploads a synthetic PNG to private SeaweedFS storage")
+medical_record = json.loads(upload_body)
+medical_file_id = medical_record["id"]
+assert "no-store" in upload_headers.get("Cache-Control", "")
+assert medical_record["sha256Hex"] and len(medical_record["sha256Hex"]) == 64
+code, retry_body, _ = call_bytes("POST", medical_path_a, a, synthetic_png_bytes, "image/png", medical_headers)
+expect(200, code, "medical file upload is idempotent")
+assert json.loads(retry_body)["id"] == medical_file_id
+code, _, _ = call_bytes("POST", medical_path_a, a, synthetic_png_bytes, "image/png", {
+    "X-Operation-Id": medical_operation, "X-File-Name": "changed-name.png"
+})
+expect(409, code, "medical file retry cannot change the original filename")
+changed_png_bytes = b"\x89PNG\r\n\x1a\n" + b"DIFFERENT SYNTHETIC CONTENT"
+code, _, _ = call_bytes("POST", medical_path_a, a, changed_png_bytes, "image/png", medical_headers)
+expect(409, code, "medical file retry cannot change the original file bytes")
+code, _, _ = call_bytes("POST", medical_path_a, a, synthetic_png_bytes, "image/svg+xml", {
+    "X-Operation-Id": str(uuid.uuid4()), "X-File-Name": "unsafe.svg"
+})
+expect(415, code, "medical file MIME must match its detected signature")
+code, _, _ = call_bytes("POST", medical_path_a, a, b"not an image", "image/png", {
+    "X-Operation-Id": str(uuid.uuid4()), "X-File-Name": "bad.png"
+})
+expect(400, code, "medical file content signature is validated")
+
+# The standard EICAR antivirus test signature is harmless test data. Embed it
+# after a PNG signature so format detection passes and ClamAV must reject it.
+eicar_test_bytes = (
+    b"\x89PNG\r\n\x1a\n"
+    + b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
+)
+code, eicar_body, _ = call_bytes("POST", medical_path_a, a, eicar_test_bytes, "image/png", {
+    "X-Operation-Id": str(uuid.uuid4()), "X-File-Name": "synthetic-eicar-test.png"
+})
+expect(422, code, "ClamAV rejects the harmless EICAR test signature before object persistence")
+assert b"medical_file_rejected_by_antivirus" in eicar_body
+code, medical_list_body, medical_list_headers = call_bytes("GET", medical_path_a, a)
+expect(200, code, "clinic A lists its medical file metadata")
+medical_list = json.loads(medical_list_body)
+assert "no-store" in medical_list_headers.get("Cache-Control", "")
+assert len(medical_list) == 1 and medical_list[0]["id"] == medical_file_id
+assert medical_list[0]["originalFileName"] == "synthetic-xray.png"
+assert "objectKey" not in medical_list[0] and "storageKey" not in medical_list[0]
+code, medical_bytes, medical_response_headers = call_bytes(
+    "GET", medical_path_a + "/" + medical_file_id, a)
+expect(200, code, "clinic A downloads its medical file through the API")
+assert medical_bytes == synthetic_png_bytes
+assert medical_response_headers.get("X-Content-Type-Options") == "nosniff"
+assert "no-store" in medical_response_headers.get("Cache-Control", "")
+assert medical_response_headers.get("Pragma") == "no-cache"
+expect(401, call_bytes("GET", medical_path_a + "/" + medical_file_id)[0],
+       "anonymous medical file download denied")
+expect(404, call("GET", medical_path_a, b)[0],
+       "clinic B cannot list clinic A medical files")
+expect(404, call_bytes("GET", medical_path_a + "/" + medical_file_id, b)[0],
+       "clinic B cannot download clinic A medical files")
+expect(404, call_bytes("POST", medical_path_a, b, synthetic_png_bytes, "image/png", {
+    "X-Operation-Id": str(uuid.uuid4()), "X-File-Name": "foreign.png"
+})[0], "clinic B cannot upload to clinic A patient")
+medical_path_b = "/api/v1/patients/" + patient_b + "/medical-files"
+code, own_b_body, _ = call_bytes("POST", medical_path_b, b, synthetic_png_bytes, "image/png", {
+    "X-Operation-Id": str(uuid.uuid4()), "X-File-Name": "clinic-b-synthetic.png"
+})
+expect(201, code, "clinic B can upload only to its own patient")
+code, medical_list_b = call("GET", medical_path_b, b)
+expect(200, code, "clinic B lists its own medical file")
+assert len(medical_list_b) == 1
+code, medical_audit = call("GET", "/api/v1/audit/events?limit=100", a)
+expect(200, code, "clinic A can audit medical file access")
+assert any(e["action"] == "medical_file.created" and e["subjectId"] == medical_file_id for e in medical_audit)
+assert any(e["action"] == "medical_file.read" and e["subjectId"] == medical_file_id for e in medical_audit)
+assert all("objectKey" not in event and "storageKey" not in event for event in medical_audit)
 
 # Clinical safety alerts: allergies/medications must be visible only to clinical users.
 alerts_path = "/api/v1/patients/" + patient_a + "/medical-alerts"

@@ -31,3 +31,15 @@ Appointments require patientId, startsAt, endsAt (ISO timestamps), and optional 
 See docs/DENTALERP_WORKFLOW_ADAPTATION.md for scope and tests.
 
 Inter-clinic records, consent and device sync endpoints are NOT implemented.
+
+## Medical file storage (development prototype)
+
+These endpoints are clinic- and patient-scoped. The backend alone talks to SeaweedFS; clients never receive S3 credentials, bucket names, object keys or presigned URLs.
+
+- `POST /api/v1/patients/{patientId}/medical-files` — raw binary request body; required headers: `X-Operation-Id` (GUID) and `X-File-Name`. The `Content-Type` must match the detected file signature. Maximum size is 64 MiB. Allowed formats: PNG, JPEG, PDF and DICOM.
+- `GET /api/v1/patients/{patientId}/medical-files` — returns up to 100 metadata records; never returns the object key.
+- `GET /api/v1/patients/{patientId}/medical-files/{fileId}` — downloads a file only after clinic/patient authorization and stored length/SHA-256 verification.
+
+Uploads are scanned by ClamAV before S3 persistence. An infected file returns `422`; scanner timeout, invalid verdict or service outage returns `503`. The API requests and verifies SSE-S3 AES256 for object writes and reads. List/upload/download responses use `no-store`; file downloads also use `nosniff`.
+
+HTTPS is required outside Development. Development HTTP is accepted only when both the Host and remote peer are loopback. This API is a synthetic-data prototype; do not upload real patient files until the production gates in `docs/SEAWEEDFS_MEDICAL_STORAGE.md` are closed.

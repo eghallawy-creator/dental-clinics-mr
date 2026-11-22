@@ -32,10 +32,12 @@ with the root or migration login. Use distinct roles:
    `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261121_postgres_rls_tenant_isolation.sql`.
 7. Apply the tenant-isolated trusted-device and sync-receipt migration:
    `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_powersync_device_security.sql`.
-8. Bootstrap synthetic clinic owners and the platform operator:
+8. Apply the MedicalFiles metadata/RLS migration after the base tenant and PowerSync migrations, even when object storage is disabled. The EF model and startup RLS guard include this table:
+   `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_medical_files_rls.sql`.
+9. Bootstrap synthetic clinic owners and the platform operator:
    `dotnet run --project backend/Dental.Api -- --bootstrap-demo`, then
    `dotnet run --project backend/Dental.Api -- --bootstrap-platform-admin`.
-9. Start the API using only `ConnectionStrings__Default` (dental_app).
+10. Start the API using only `ConnectionStrings__Default` (dental_app).
 
 The Development bootstrap command is not a production migration runner. It is
 available only with `ASPNETCORE_ENVIRONMENT=Development` and
@@ -65,7 +67,7 @@ Before applying this migration to any database with data:
 
 The migration uses `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY`
 on every clinic-owned table, including trusted-device and sync-operation receipt
-tables, the clinic directory, and platform identity/audit tables. Each protected relation receives a PERMISSIVE policy scoped to
+tables, the clinic directory, platform identity/audit tables, and the MedicalFiles table. Each protected relation receives a PERMISSIVE policy scoped to
 `dental_app` and a RESTRICTIVE floor scoped to `PUBLIC`; both enforce the same
 tenant predicate (or platform-admin predicate). Policies use transaction-local
 `app.clinic_id` and `app.actor_role`; application requests must set them inside

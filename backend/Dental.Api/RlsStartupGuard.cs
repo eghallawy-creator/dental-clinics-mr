@@ -15,7 +15,7 @@ public static class RlsStartupGuard
         "Staff", "Patients", "Visits", "DentalChairs", "Appointments",
         "Invoices", "Payments", "Audit", "MedicalAlerts", "ToothFindings",
         "TreatmentPlanItems", "LabCases", "SyntheticPatientImages",
-        "TrustedDevices", "SyncOperationReceipts"
+        "TrustedDevices", "SyncOperationReceipts", "MedicalFiles"
     ];
 
     private static readonly string[] ApprovedDefinerFunctions =
@@ -160,6 +160,40 @@ public static class RlsStartupGuard
             if (!string.IsNullOrWhiteSpace(unknown))
                 throw new InvalidOperationException(
                     "RLS guard found clinic-owned tables missing from the protected-table registry: " + unknown);
+        }
+
+        await using (var medicalFileIntegrityCommand = new NpgsqlCommand("""
+            SELECT
+                (SELECT a.attnotnull
+                 FROM pg_attribute a
+                 WHERE a.attrelid = 'public."MedicalFiles"'::regclass
+                   AND a.attname = 'ClinicId'
+                   AND NOT a.attisdropped)
+                AND
+                (SELECT count(*) = 3
+                 FROM pg_constraint c
+                 WHERE c.conrelid = 'public."MedicalFiles"'::regclass
+                   AND c.contype = 'f'
+                   AND c.convalidated
+                   AND c.conname IN (
+                       'FK_MedicalFiles_Clinics_ClinicId',
+                       'FK_MedicalFiles_Patients_ClinicId_PatientId',
+                       'FK_MedicalFiles_Staff_ClinicId_UploadedById'))
+                AND
+                (SELECT count(*) = 4
+                 FROM pg_constraint c
+                 WHERE c.conrelid = 'public."MedicalFiles"'::regclass
+                   AND c.contype = 'c'
+                   AND c.convalidated
+                   AND c.conname IN (
+                       'CK_MedicalFiles_ByteLength',
+                       'CK_MedicalFiles_ContentType',
+                       'CK_MedicalFiles_ObjectKey',
+                       'CK_MedicalFiles_Sha256Hex'));
+            """, connection))
+        {
+            if ((bool?)await medicalFileIntegrityCommand.ExecuteScalarAsync(cancellationToken) != true)
+                throw new InvalidOperationException("MedicalFiles clinic ownership, foreign keys or file metadata constraints are incomplete.");
         }
 
         await using (var definerRole = new NpgsqlCommand("""

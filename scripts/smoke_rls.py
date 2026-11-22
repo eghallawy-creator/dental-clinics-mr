@@ -61,8 +61,9 @@ FROM (
            count(p.oid) FILTER (
                WHERE p.polcmd = '*'
                  AND p.polpermissive
-                 AND cardinality(p.polroles) = 1
+                 AND cardinality(p.polroles) = 2
                  AND 'dental_app'::regrole::oid = ANY (p.polroles)
+                 AND 'dental_migrator'::regrole::oid = ANY (p.polroles)
            ) AS app_permissive,
            count(p.oid) FILTER (
                WHERE p.polcmd = '*'
@@ -70,7 +71,7 @@ FROM (
                  AND cardinality(p.polroles) = 1
                  AND 0::oid = ANY (p.polroles)
            ) AS public_restrictive
-    FROM unnest(ARRAY['Clinics', 'PlatformAdmins', 'PlatformAuditEvents', 'Staff', 'Patients', 'Visits', 'DentalChairs', 'Appointments', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts', 'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages', 'TrustedDevices', 'SyncOperationReceipts']::text[]) AS expected(name)
+    FROM unnest(ARRAY['Clinics', 'PlatformAdmins', 'PlatformAuditEvents', 'Staff', 'Patients', 'Visits', 'DentalChairs', 'Appointments', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts', 'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages', 'TrustedDevices', 'SyncOperationReceipts', 'MedicalFiles']::text[]) AS expected(name)
     LEFT JOIN pg_class c
       ON c.relname = expected.name
      AND c.relnamespace = 'public'::regnamespace
@@ -150,6 +151,80 @@ VALUES
 COMMIT;
 """, expect_success=False)
 print("PASS: WITH CHECK rejects a row stamped with another clinic ID")
+
+medical_file_id = str(uuid.uuid4())
+medical_operation_id = str(uuid.uuid4())
+medical_object_key = "medical-files/" + uuid.uuid4().hex
+medical_sha = "A" * 64
+foreign_sha = "B" * 64
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+INSERT INTO public."MedicalFiles"
+    ("Id", "ClinicId", "PatientId", "UploadedById", "OperationId", "ObjectKey",
+     "OriginalFileName", "ContentType", "Sha256Hex", "ByteLength", "CreatedAt")
+VALUES
+    ('{medical_file_id}', '{clinic_a}', '{patient_a}', '{staff_a}', '{medical_operation_id}',
+     '{medical_object_key}', 'synthetic.png', 'image/png', '{medical_sha}', 68, now());
+COMMIT;
+""")
+assert run_psql(app_url, 'SELECT count(*) FROM public."MedicalFiles"') == "0"
+print("PASS: MedicalFiles fails closed without tenant context")
+
+medical_policy_shape = run_psql(admin_url, """
+SELECT count(*)
+FROM pg_policy p
+WHERE p.polrelid = 'public."MedicalFiles"'::regclass
+  AND p.polcmd = '*'
+  AND (
+      (p.polname = 'clinic_isolation'
+       AND p.polpermissive
+       AND cardinality(p.polroles) = 1
+       AND 'dental_app'::regrole::oid = ANY (p.polroles)
+       AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_current_clinic_id%'
+       AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_current_clinic_id%')
+      OR
+      (p.polname = 'clinic_isolation_floor'
+       AND NOT p.polpermissive
+       AND p.polroles = ARRAY[0::oid]
+       AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_current_clinic_id%'
+       AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_current_clinic_id%')
+  )
+""")
+assert medical_policy_shape == "2", medical_policy_shape
+print("PASS: MedicalFiles has the permissive dental_app policy and restrictive PUBLIC tenant floor")
+file_visibility = run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+SELECT (SELECT count(*) FROM public."MedicalFiles" WHERE "Id" = '{medical_file_id}')
+       || '|' || (SELECT count(*) FROM public.\"MedicalFiles\" WHERE \"ClinicId\" = '{clinic_b}');
+COMMIT;
+SELECT count(*) FROM public."MedicalFiles";
+""").splitlines()
+assert "1|0" in file_visibility and file_visibility[-1] == "0", file_visibility
+print("PASS: MedicalFiles RLS isolates object metadata to its clinic")
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+INSERT INTO public."MedicalFiles"
+    ("Id", "ClinicId", "PatientId", "UploadedById", "OperationId", "ObjectKey",
+     "OriginalFileName", "ContentType", "Sha256Hex", "ByteLength", "CreatedAt")
+VALUES
+    ('{uuid.uuid4()}', '{clinic_a}', '{patient_b}', '{staff_a}', '{uuid.uuid4()}',
+     'medical-files/' || '{uuid.uuid4().hex}', 'foreign.png', 'image/png', '{foreign_sha}', 68, now());
+COMMIT;
+""", expect_success=False)
+print("PASS: composite foreign key prevents a clinic attaching another clinic patient file")
+run_psql(app_url, 'ALTER TABLE public."MedicalFiles" DISABLE ROW LEVEL SECURITY', expect_success=False)
+print("PASS: API role cannot disable MedicalFiles RLS")
+assert run_psql(migrator_url, 'SELECT count(*) FROM public."MedicalFiles"') == "0"
+print("PASS: FORCE RLS also applies to the migrator table owner without tenant context")
 
 visit_id = str(uuid.uuid4())
 run_psql(app_url, f"""

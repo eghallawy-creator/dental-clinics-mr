@@ -39,6 +39,17 @@ builder.Services.AddDbContext<DentalDb>(o=>{
     o.AddInterceptors(new TenantCommandGuardInterceptor());
 });
 builder.Services.AddScoped<ClinicRlsTransactionFilter>();
+builder.Services.AddSingleton<IMedicalObjectStore>(sp => MedicalObjectStoreFactory.Create(
+    sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IHostEnvironment>()));
+builder.Services.AddOptions<MedicalFileScannerOptions>()
+    .Bind(config.GetSection("MedicalFileScanner"))
+    .Validate(o => !string.IsNullOrWhiteSpace(o.Host) &&
+        o.Port is >= 1 and <= 65535 &&
+        o.ConnectTimeoutSeconds is >= 1 and <= 30 &&
+        o.ScanTimeoutSeconds is >= 10 and <= 600,
+        "MedicalFileScanner host, port or timeout settings are invalid.")
+    .ValidateOnStart();
+builder.Services.AddSingleton<IMedicalFileScanner, ClamAvMedicalFileScanner>();
 builder.Services.AddSingleton<IPasswordHasher<StaffUser>,PasswordHasher<StaffUser>>();
 builder.Services.AddSingleton<IPasswordHasher<PlatformAdmin>,PasswordHasher<PlatformAdmin>>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o=>{
@@ -429,6 +440,7 @@ api.MapPost("/payments",async(CreatePayment input,ClaimsPrincipal user,DentalDb 
 
 api.MapStaffRoutes();
 api.MapSchedulingResources();
+api.MapMedicalFiles();
 api.MapAppointmentWorkflow();
 api.MapBillingDetails();
 api.MapLabCases();
@@ -438,6 +450,8 @@ api.MapAuditEvents();
 api.MapMedicalAlerts();
 api.MapPlatformAdminRoutes();
 api.MapFhirPreview();
+// Validate enabled storage configuration only for the serving API, not one-time bootstrap commands.
+_ = app.Services.GetRequiredService<IMedicalObjectStore>();
 await RlsStartupGuard.VerifyAsync(connection,app.Logger);
 app.Run();
 public sealed record Login(string Email,string Password);
