@@ -157,12 +157,12 @@ public sealed class SeaweedS3ObjectStore(
             throw new InvalidDataException("Stored medical object was not encrypted with the configured managed KMS key.");
     }
 
-    public Task PutAsync(
+    public async Task PutAsync(
         string objectKey, byte[] content, string contentType, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(content);
-        return PutStreamAsync(objectKey, new MemoryStream(content, writable: false),
-            content.LongLength, contentType, cancellationToken);
+        await using var stream = new MemoryStream(content, writable: false);
+        await PutStreamAsync(objectKey, stream, content.LongLength, contentType, cancellationToken);
     }
 
     public async Task PutStreamAsync(
