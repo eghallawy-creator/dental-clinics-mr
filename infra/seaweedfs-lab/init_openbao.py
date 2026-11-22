@@ -63,7 +63,9 @@ def configure() -> None:
     address = os.environ["OPENBAO_ADDR"]
 
     ensure_mount("transit", "transit")
-    ensure_mount("auth/approle", "approle")
+    auth_methods = api("GET", "sys/auth").get("data", {})
+    if "approle/" not in auth_methods:
+        api("POST", "sys/auth/approle", {"type": "approle"})
 
     try:
         api("GET", f"transit/keys/{key_name}")
@@ -85,7 +87,7 @@ path "transit/keys/{key_name}" {{
   capabilities = ["read"]
 }}
 '''
-    api("PUT", "sys/policies/acl/seaweedfs-kms", {"policy": policy})
+    api("POST", "sys/policies/acl/seaweedfs-kms", {"policy": policy})
     api("POST", "auth/approle/role/seaweedfs-kms", {
         "token_policies": ["seaweedfs-kms"],
         "token_ttl": "1h",
