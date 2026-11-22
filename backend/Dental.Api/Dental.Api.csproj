@@ -8,4 +8,8 @@
 <PackageReference Include="Finbuckle.MultiTenant.EntityFrameworkCore" Version="10.2.0" />
 <PackageReference Include="Hl7.Fhir.R4" Version="6.8.0" />
 <PackageReference Include="AWSSDK.S3" Version="4.0.104.12" />
-</ItemGroup></Project>
+</ItemGroup>  <ItemGroup>
+    <!-- Prototype endpoint remains disabled until its device schema and auth flow are integrated. -->
+    <Compile Remove="DeviceEndpoints.cs" />
+  </ItemGroup>
+</Project>
