@@ -50,6 +50,7 @@ builder.Services.AddOptions<MedicalFileScannerOptions>()
         "MedicalFileScanner host, port or timeout settings are invalid.")
     .ValidateOnStart();
 builder.Services.AddSingleton<IMedicalFileScanner, ClamAvMedicalFileScanner>();
+builder.Services.AddHostedService<MedicalTusStagingCleanupService>();
 builder.Services.AddSingleton<IPasswordHasher<StaffUser>,PasswordHasher<StaffUser>>();
 builder.Services.AddSingleton<IPasswordHasher<PlatformAdmin>,PasswordHasher<PlatformAdmin>>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o=>{
@@ -79,6 +80,8 @@ builder.Services.AddRateLimiter(o=>{
 });
 builder.Services.AddProblemDetails();
 var app=builder.Build();
+MedicalTusUploadEndpoints.ValidateStagingConfiguration(
+    app.Configuration, app.Services.GetRequiredService<IWebHostEnvironment>());
 if(!app.Environment.IsDevelopment())app.UseHsts();
 app.UseExceptionHandler();
 app.UseRateLimiter();
@@ -441,6 +444,7 @@ api.MapPost("/payments",async(CreatePayment input,ClaimsPrincipal user,DentalDb 
 api.MapStaffRoutes();
 api.MapSchedulingResources();
 api.MapMedicalFiles();
+app.MapMedicalTusUploads();
 api.MapAppointmentWorkflow();
 api.MapBillingDetails();
 api.MapLabCases();
