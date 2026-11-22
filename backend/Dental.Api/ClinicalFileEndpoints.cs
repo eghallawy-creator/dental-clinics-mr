@@ -188,6 +188,11 @@ public static class ClinicalFileEndpoints
                     }
 
                     await store.PromoteAsync(clinicId, file.Id, cancellationToken);
+                    var objectVerified = await store.VerifyAsync(
+                        clinicId, file.Id, copied, sha256, cancellationToken);
+                    if (!objectVerified)
+                        throw new IOException("Stored clinical object failed post-promotion length/SHA-256 verification.");
+
                     file.State = "available";
                     file.VerifiedAt = DateTimeOffset.UtcNow;
                     file.Version++;
