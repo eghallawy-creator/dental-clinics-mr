@@ -62,13 +62,13 @@ LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $
+AS $$
     SELECT EXISTS (
         SELECT 1
         FROM public."DentalRlsSecrets"
         WHERE "Id" = 1 AND octet_length("Secret") = 32
     )
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION public.dental_current_clinic_id()
 RETURNS uuid
