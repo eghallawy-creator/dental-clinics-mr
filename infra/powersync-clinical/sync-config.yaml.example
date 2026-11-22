@@ -80,7 +80,7 @@ streams:
         "Name" AS name
       FROM "Patients"
       WHERE "ClinicId" = auth.parameter('clinic_id')
-        AND auth.parameter('role') IN ('owner', 'accountant', 'reception')
+        AND auth.parameter('role') = 'accountant'
 
   clinic_invoices:
     auto_subscribe: true
