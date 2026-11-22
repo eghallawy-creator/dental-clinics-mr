@@ -15,6 +15,8 @@ and clinic are active on every request.
 | Method | Path | Access | Purpose |
 | --- | --- | --- | --- |
 | GET | `/api/v1/sync/jwks` | Public; exposes public key only | PowerSync verifies RS256 tokens |
+| GET | `/api/v1/sync/devices` | Staff; owner sees clinic devices, other staff see their own | List enrolled devices |
+| GET | `/api/v1/sync/devices/{deviceId}` | Same clinic; owner or device owner | Read device metadata |
 | POST | `/api/v1/sync/devices` | Staff | Register or idempotently re-confirm this staff member's device |
 | DELETE | `/api/v1/sync/devices/{deviceId}` | Staff; owner can revoke clinic devices | Revoke one enrolled device |
 | POST | `/api/v1/sync/token` | Staff + active enrolled device | Issue a five-minute PowerSync token |
