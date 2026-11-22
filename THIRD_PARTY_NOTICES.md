@@ -134,6 +134,7 @@ Apexo, OpenEMR, and ERPNext were studied as references, but no substantial GPL-3
 - License: GPL-2.0-or-later. ClamAV source and binaries are not vendored into this repository; the container is pulled from the upstream image registry. If redistributing the image or a modified ClamAV build, provide the corresponding source and comply with the applicable GPL terms.
 - TCP is unencrypted and must remain on loopback for local development or a private service network in production; never expose clamd publicly.
 
+
 ## PowerSync Flutter SDK v2.6.2
 - Source: https://github.com/powersync-ja/powersync.dart/tree/main/packages/powersync
 - Role: apps/clinic_app/lib/powersync_lab.dart
