@@ -97,3 +97,16 @@ No production signing secrets, store records, Apple Developer team, Play service
 - Python syntax checks: passed for the Android manifest/API 36 configurator, Android ephemeral-signing configurator, and Windows product-metadata configurator.
 - Synthetic fixture tests: Android API 36 patch is idempotent; Android release signing patch is idempotent for Kotlin DSL and Groovy Gradle templates and correctly escapes property values; Windows branding patch is idempotent.
 - Full Flutter/Dart tests and platform builds were not run locally: Flutter, Dart, Fastlane, Maestro, Xcode and MSBuild are not installed in this execution environment. GitHub Actions could not allocate a hosted runner (runner_id=0), so no substitute build result is claimed.
+
+
+## Manual store-release workflow prepared
+
+A separate workflow, .github/workflows/mobile-app-release.yml, now supports workflow_dispatch only:
+- choose android-internal, ios-testflight or both;
+- provide a unique positive build number;
+- explicitly set confirm_upload=true;
+- use protected android-release and ios-release GitHub Environments.
+
+Before using it, an administrator must create both Environments, restrict deployments to the approved release branch, add required reviewers, and configure the documented secrets. Android uploads only a signed AAB as a draft to Play Internal; iOS uploads only a signed IPA to TestFlight. No public production rollout is automated.
+
+GitHub only allows workflow_dispatch for a workflow present on the default branch. Because PR #47 is deliberately Draft and not merged, this release workflow cannot be dispatched from the PR branch yet. Keep it unmerged until the owner reviews and approves the release gates.
