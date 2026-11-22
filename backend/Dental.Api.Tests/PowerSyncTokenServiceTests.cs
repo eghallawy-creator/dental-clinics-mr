@@ -71,6 +71,26 @@ public sealed class PowerSyncTokenServiceTests
     }
 
     [Fact]
+    public void RefusesToIssueSyncTokensForPlatformOrUnknownRoles()
+    {
+        using var generated = RSA.Create(2048);
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".pem");
+        File.WriteAllText(path, generated.ExportPkcs8PrivateKeyPem());
+        try
+        {
+            var service = new PowerSyncTokenService(Configuration(path));
+            Assert.Throws<ArgumentException>(() => service.Issue(
+                Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Roles.PlatformAdmin));
+            Assert.Throws<ArgumentException>(() => service.Issue(
+                Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "unknown"));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void PublishesOnlyPublicRsaParametersInJwks()
     {
         using var generated = RSA.Create(2048);
