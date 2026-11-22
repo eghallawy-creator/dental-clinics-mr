@@ -88,6 +88,7 @@ This document is a preparation checklist, not evidence that the application has 
 - [ ] If using MSIX for Microsoft Store, ensure the package version's fourth/revision component is 0, as required by Microsoft's versioning rules.
 - [ ] For direct distribution, obtain a trusted Authenticode code-signing certificate and sign the installer and binaries.
 - [ ] Add app icon, file/product version metadata, publisher metadata and installer/uninstaller.
+- [ ] Replace the generated Dental Clinics MR CompanyName/LegalCopyright placeholder with the registered legal publisher name if it differs.
 - [ ] Validate the complete Release directory including all DLLs, data files and VC++ runtime dependencies.
 - [ ] Test fresh install, upgrade, uninstall, persistent data directory, firewall/loopback access, offline behavior and recovery.
 - [ ] Run Windows App Certification Kit for Store packages.
