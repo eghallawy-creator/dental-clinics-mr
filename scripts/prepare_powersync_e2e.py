@@ -49,14 +49,14 @@ def compose(*args: str) -> None:
     subprocess.run(command, cwd=ROOT, env=env, check=True)
 
 
-def clinic_identity(email: str, password: str) -> tuple[str, str]:
+def clinic_identity(email: str, password: str) -> tuple[str, str, str]:
     login = api_call("POST", "/api/v1/auth/login", data={
         "email": email, "password": password,
     })
     me = api_call("GET", "/api/v1/me", login["accessToken"])
     clinic_id = str(uuid.UUID(me["clinicId"]))
     staff_id = str(uuid.UUID(me["id"]))
-    return clinic_id, staff_id
+    return clinic_id, staff_id, str(me["role"])
 
 
 def start() -> None:
@@ -75,13 +75,24 @@ def start() -> None:
     (LAB / "jwks.json").write_text(json.dumps(jwks, separators=(",", ":")), encoding="utf-8")
     os.chmod(LAB / "jwks.json", 0o644)
 
-    clinic_a, staff_a = clinic_identity("clinic-a@example.invalid", password)
-    clinic_b, staff_b = clinic_identity("clinic-b@example.invalid", password)
-    clinic_a_dentist, staff_a_dentist = clinic_identity("staff-0@example.invalid", password)
+    clinic_a, staff_a, role_a = clinic_identity("clinic-a@example.invalid", password)
+    clinic_b, staff_b, role_b = clinic_identity("clinic-b@example.invalid", password)
+    clinic_a_dentist, staff_a_dentist, role_dentist = clinic_identity(
+        "staff-0@example.invalid", password
+    )
+    clinic_a_accountant, staff_a_accountant, role_accountant = clinic_identity(
+        "staff-3@example.invalid", password
+    )
     if clinic_a == clinic_b or staff_a == staff_b:
         raise RuntimeError("Synthetic clinics and staff must have distinct IDs")
-    if clinic_a_dentist != clinic_a or staff_a_dentist == staff_a:
-        raise RuntimeError("The synthetic dentist must be a different staff member in clinic A")
+    if role_a != "owner" or role_b != "owner":
+        raise RuntimeError("Both synthetic clinic accounts must be owners")
+    if clinic_a_dentist != clinic_a or role_dentist != "dentist":
+        raise RuntimeError("The synthetic dentist must belong to clinic A")
+    if clinic_a_accountant != clinic_a or role_accountant != "accountant":
+        raise RuntimeError("The synthetic accountant must belong to clinic A")
+    if staff_a_dentist == staff_a or staff_a_accountant == staff_a_dentist:
+        raise RuntimeError("Synthetic staff identities must be distinct")
 
     lab_password = secrets.token_urlsafe(32)
     pg_uri = (
@@ -111,19 +122,16 @@ def start() -> None:
             raise RuntimeError("PowerSync synthetic service did not become live")
 
         rows = [
-            (str(uuid.uuid4()), clinic_a, staff_a, "FAKE-CLINIC-A-ONLY"),
-            (str(uuid.uuid4()), clinic_b, staff_b, "FAKE-CLINIC-B-ONLY"),
-            (str(uuid.uuid4()), clinic_a, staff_a_dentist, "FAKE-CLINIC-A-OTHER-STAFF-DECOY"),
-            (str(uuid.uuid4()), clinic_a, staff_b, "FAKE-CROSS-CLINIC-STAFF-DECOY"),
-            (str(uuid.uuid4()), clinic_b, staff_a, "FAKE-CROSS-CLINIC-DECOY"),
+            (str(uuid.uuid4()), clinic_a, "FAKE-CLINIC-A-PATIENT", "FAKE-5550001"),
+            (str(uuid.uuid4()), clinic_b, "FAKE-CLINIC-B-PATIENT", "FAKE-5550002"),
         ]
         values = ",\n".join(
-            "('" + row_id + "','" + clinic_id + "','" + staff_id + "','" + label + "')"
-            for row_id, clinic_id, staff_id, label in rows
+            "('" + row_id + "','" + clinic_id + "','" + name + "','" + phone + "')"
+            for row_id, clinic_id, name, phone in rows
         )
         sql = (
-            "TRUNCATE TABLE public.fake_events; "
-            "INSERT INTO public.fake_events (id, clinic_id, owner_id, fake_label) VALUES "
+            "TRUNCATE TABLE public.fake_patients; "
+            "INSERT INTO public.fake_patients (id, clinic_id, fake_name, fake_phone) VALUES "
             + values + ";"
         )
         compose(
