@@ -112,15 +112,16 @@ Future<void> _verifyStaff({
       ps.Column.text('created_at'),
     ]),
   ]);
-  var databaseOpen = true;
-
-  final database = await vault.withExistingDemoKey((key) async => ps.PowerSyncDatabase(
-    schema: schema,
-    path: path,
-    encryption: ps.EncryptionOptions(key: key),
-  ));
+  late final ps.PowerSyncDatabase database;
+  var databaseOpen = false;
 
   try {
+    database = await vault.withExistingDemoKey((key) async => ps.PowerSyncDatabase(
+      schema: schema,
+      path: path,
+      encryption: ps.EncryptionOptions(key: key),
+    ));
+    databaseOpen = true;
     await database.initialize();
     await auth.connectReadOnly(database);
     await database.waitForFirstSync().timeout(const Duration(seconds: 60));
