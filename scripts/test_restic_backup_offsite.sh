@@ -50,6 +50,7 @@ export RESTIC_HOST="synthetic-host"
 export RESTIC_KEEP_DAILY=3
 export RESTIC_KEEP_WEEKLY=2
 export RESTIC_KEEP_MONTHLY=1
+export RESTIC_PRUNE_ENABLED=1
 
 bash "$script"
 grep -F -- "--one-file-system" "$RESTIC_TEST_LOG" >/dev/null || {
@@ -67,6 +68,13 @@ grep -F "check --read-data-subset=5%" "$RESTIC_TEST_LOG" >/dev/null || {
 DENTAL_RESTIC_VERIFY_FULL=1 bash "$script"
 grep -F "check --read-data" "$RESTIC_TEST_LOG" >/dev/null || {
   printf '%s\n' 'FAIL: full Restic verification opt-in was ignored.' >&2
+  exit 1
+}
+before_forget_count="$(grep -c '^forget ' "$RESTIC_TEST_LOG" || true)"
+RESTIC_PRUNE_ENABLED=0 bash "$script"
+after_forget_count="$(grep -c '^forget ' "$RESTIC_TEST_LOG" || true)"
+[[ "$before_forget_count" == "$after_forget_count" ]] || {
+  printf '%s\n' 'FAIL: Restic pruning ran while RESTIC_PRUNE_ENABLED=0.' >&2
   exit 1
 }
 
