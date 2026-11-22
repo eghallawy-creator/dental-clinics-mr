@@ -38,7 +38,7 @@ for index, match in enumerate(table_matches):
     end = table_matches[index + 1].start() if index + 1 < len(table_matches) else len(schema_text)
     table_block = schema_text[match.start():end]
     columns = {"id"} | set(re.findall(
-        r"ps\.Column\.(?:text|integer)\('([a-z][a-z0-9_]*)'\\)",
+        r"ps\.Column\.(?:text|integer)\('([a-z][a-z0-9_]*)'\)",
         table_block,
     ))
     local_tables[table_name] = columns
