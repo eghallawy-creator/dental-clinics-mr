@@ -1,6 +1,7 @@
 name: PowerSync synthetic-only safeguards
 on:
   push:
+    branches: [main]
     paths:
       - 'infra/powersync-lab/**'
       - 'scripts/check_powersync_lab.py'
