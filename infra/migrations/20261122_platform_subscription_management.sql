@@ -75,8 +75,11 @@ BEGIN
         ALTER TABLE public."SubscriptionPlans"
             ADD CONSTRAINT "CK_SubscriptionPlans_Code_Format"
             CHECK (
-                "Code" ~ '^[a-z][a-z0-9]*(-[a-z0-9]+)*$'
-                AND char_length("Code") BETWEEN 2 AND 32
+                char_length("Code") BETWEEN 2 AND 32
+                AND left("Code", 1) ~ '^[a-z]'
+                AND regexp_replace("Code", '[a-z0-9-]', '', 'g') = ''
+                AND "Code" NOT LIKE '%--%'
+                AND "Code" NOT LIKE '%-'
             );
     END IF;
     IF NOT EXISTS (
