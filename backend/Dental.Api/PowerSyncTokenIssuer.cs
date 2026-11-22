@@ -27,7 +27,8 @@ public static class PowerSyncTokenIssuer
     public static string Issue(
         ClaimsPrincipal principal,
         IConfiguration configuration,
-        DateTimeOffset? issuedAt = null)
+        DateTimeOffset? issuedAt = null,
+        Guid? deviceId = null)
     {
         var actorId = Security.Actor(principal);
         var clinicId = Security.Clinic(principal);
@@ -50,14 +51,19 @@ public static class PowerSyncTokenIssuer
         var now = (issuedAt ?? DateTimeOffset.UtcNow).ToUniversalTime();
         var expires = now.AddSeconds(LifetimeSeconds);
 
-        var claims = new[]
+        if (deviceId == Guid.Empty)
+            throw new UnauthorizedAccessException("A valid device ID is required.");
+
+        var claims = new List<Claim>
         {
-            new Claim(JwtRegisteredClaimNames.Sub, actorId.ToString("D")),
-            new Claim("clinic_id", clinicId.ToString("D")),
-            new Claim("role", role),
-            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("D")),
-            new Claim("scope", "clinic_sync:read")
+            new(JwtRegisteredClaimNames.Sub, actorId.ToString("D")),
+            new("clinic_id", clinicId.ToString("D")),
+            new("role", role),
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("D")),
+            new("scope", "clinic_sync:read")
         };
+        if (deviceId.HasValue)
+            claims.Add(new Claim("device_id", deviceId.Value.ToString("D")));
 
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret))
         {
@@ -76,11 +82,14 @@ public static class PowerSyncTokenIssuer
             expires: expires.UtcDateTime,
             issuedAt: now.UtcDateTime);
 
-        payload["parameters"] = new Dictionary<string, object>
+        var parameters = new Dictionary<string, object>
         {
             ["clinic_id"] = clinicId.ToString("D"),
             ["role"] = role
         };
+        if (deviceId.HasValue)
+            parameters["device_id"] = deviceId.Value.ToString("D");
+        payload["parameters"] = parameters;
 
         var token = new JwtSecurityToken(new JwtHeader(credentials), payload);
         return new JwtSecurityTokenHandler().WriteToken(token);
