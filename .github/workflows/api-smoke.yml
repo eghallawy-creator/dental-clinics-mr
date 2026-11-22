@@ -1,13 +1,16 @@
-name: API smoke and tenant isolation
+name: PostgreSQL API smoke and tenant isolation
 on:
-  pull_request:
-  push:
-    branches: [main, "feat/**"]
+  workflow_call:
+  workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   smoke:
+    name: PostgreSQL 17 API tenant-isolation smoke
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     services:
       postgres:
         image: postgres:17
@@ -23,8 +26,8 @@ jobs:
           --health-timeout 3s
           --health-retries 15
     env:
-      ConnectionStrings__Default: Host=127.0.0.1;Port=5432;Database=dental_demo;Username=dental_dev;Password=ci_only_password
-      DENTAL_JWT_SECRET: This_is_only_a_synthetic_CI_test_key_Change_Me_987654321
+      ConnectionStrings__Default: "Host=127.0.0.1;Port=5432;Database=dental_demo;Username=dental_dev;Password=ci_only_password"
+      DENTAL_JWT_SECRET: "This_is_only_a_synthetic_CI_test_key_Change_Me_987654321"
       DENTAL_JWT_ISSUER: dental-mr
       DENTAL_JWT_AUDIENCE: dental-app
       DENTAL_DEMO_SCHEMA: 'true'
@@ -33,33 +36,70 @@ jobs:
       DENTAL_PLATFORM_ADMIN_PASSWORD: 'PlatformAdminForCIOnly_1234'
       DENTAL_PLATFORM_ADMIN_NAME: 'Synthetic Platform Admin'
       ASPNETCORE_ENVIRONMENT: Development
-      ASPNETCORE_URLS: http://127.0.0.1:5000
-      DENTAL_TEST_BASE: http://127.0.0.1:5000
+      ASPNETCORE_URLS: "http://127.0.0.1:5000"
+      DENTAL_TEST_BASE: "http://127.0.0.1:5000"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Prepare evidence directory
+        run: mkdir -p artifacts/postgres
+      - name: Record runtime versions
+        run: |
+          dotnet --info > artifacts/postgres/dotnet-info.txt
+          docker version > artifacts/postgres/docker-version.txt
       - name: Build .NET API
-        run: dotnet build backend/Dental.Api -c Release
-      - name: Bootstrap synthetic test clinics
+        shell: bash
         run: |
-          DENTAL_BOOTSTRAP_EMAIL=clinic-a@example.invalid dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-demo
-          DENTAL_BOOTSTRAP_EMAIL=clinic-b@example.invalid dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-demo
-          dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-platform-admin
-      - name: Start API and execute isolation smoke checks
+          set -euo pipefail
+          dotnet build backend/Dental.Api/Dental.Api.csproj -c Release --verbosity minimal 2>&1 | tee artifacts/postgres/api-build.log
+      - name: Bootstrap two synthetic clinics and platform operator
+        shell: bash
         run: |
-          dotnet run --project backend/Dental.Api --configuration Release --no-build > /tmp/dental-api.log 2>&1 &
-          echo $! > /tmp/dental-api.pid
-          for i in $(seq 1 35); do
-            if curl -fsS http://127.0.0.1:5000/health >/dev/null; then break; fi
+          set -euo pipefail
+          DENTAL_BOOTSTRAP_EMAIL=clinic-a@example.invalid dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-demo 2>&1 | tee artifacts/postgres/bootstrap-clinic-a.log
+          DENTAL_BOOTSTRAP_EMAIL=clinic-b@example.invalid dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-demo 2>&1 | tee artifacts/postgres/bootstrap-clinic-b.log
+          dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-platform-admin 2>&1 | tee artifacts/postgres/bootstrap-platform-admin.log
+      - name: Start API and wait for health endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet run --project backend/Dental.Api --configuration Release --no-build > artifacts/postgres/api.log 2>&1 &
+          echo $! > artifacts/postgres/api.pid
+          for i in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:5000/health >/dev/null; then
+              echo "API became healthy after attempt $i"
+              exit 0
+            fi
             sleep 2
           done
-          if ! curl -fsS http://127.0.0.1:5000/health >/dev/null; then
-            cat /tmp/dental-api.log
-            exit 1
+          cat artifacts/postgres/api.log
+          echo "::error::API health endpoint did not become ready."
+          exit 1
+      - name: Execute API and tenant-isolation smoke suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/smoke_api.py 2>&1 | tee artifacts/postgres/smoke.log
+      - name: Collect API and PostgreSQL diagnostics
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p artifacts/postgres
+          docker ps -a > artifacts/postgres/docker-containers.txt 2>&1 || true
+          container_id="$(docker ps -q --filter ancestor=postgres:17 | head -n 1)"
+          if [ -n "$container_id" ]; then
+            docker logs "$container_id" > artifacts/postgres/postgres.log 2>&1 || true
           fi
-          python3 scripts/smoke_api.py
-      - name: API log on failure
-        if: failure()
-        run: cat /tmp/dental-api.log || true
+          if [ -f artifacts/postgres/api.pid ]; then
+            kill "$(cat artifacts/postgres/api.pid)" 2>/dev/null || true
+          fi
+      - name: Upload PostgreSQL and API smoke evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: postgres-api-smoke-${{ github.run_id }}
+          path: artifacts/postgres/**
+          if-no-files-found: warn
+          retention-days: 14
