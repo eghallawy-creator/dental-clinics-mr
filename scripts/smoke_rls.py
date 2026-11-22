@@ -71,7 +71,7 @@ FROM (
                  AND cardinality(p.polroles) = 1
                  AND 0::oid = ANY (p.polroles)
            ) AS public_restrictive
-    FROM unnest(ARRAY['Clinics', 'PlatformAdmins', 'PlatformAuditEvents', 'SubscriptionPlans', 'ClinicSubscriptions', 'Staff', 'Patients', 'Visits', 'DentalChairs', 'Appointments', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts', 'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages', 'TrustedDevices', 'SyncOperationReceipts']::text[]) AS expected(name)
+    FROM unnest(ARRAY['Clinics', 'PlatformAdmins', 'PlatformAuditEvents', 'SubscriptionPlans', 'ClinicSubscriptions', 'Staff', 'Patients', 'Visits', 'DentalChairs', 'Appointments', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts', 'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages', 'TrustedDevices', 'SyncOperationReceipts', 'MedicalFiles', 'AppointmentWaitlist', 'PaymentRefunds']::text[]) AS expected(name)
     LEFT JOIN pg_class c
       ON c.relname = expected.name
      AND c.relnamespace = 'public'::regnamespace
@@ -576,5 +576,57 @@ VALUES
 COMMIT;
 """, expect_success=False)
 print("PASS: subscription plans and assignments are visible/writable only to signed platform admins")
+
+# New medical-file, queue and financial tables must prove the same boundary with
+# actual rows, independently of EF global filters or HTTP handlers.
+extra_rows = {}
+for clinic, staff, patient in [(clinic_a, staff_a, patient_a), (clinic_b, staff_b, patient_b)]:
+    file_id, wait_id, invoice_id, payment_id, refund_id = [str(uuid.uuid4()) for _ in range(5)]
+    extra_rows[clinic] = (file_id, wait_id, payment_id, refund_id)
+    run_psql(admin_url, f"""
+INSERT INTO public."MedicalFiles" ("Id","ClinicId","PatientId","UploadedById","OperationId",
+    "ObjectKey","OriginalFileName","ContentType","Sha256Hex","ByteLength","CreatedAt")
+VALUES ('{file_id}','{clinic}','{patient}','{staff}','{uuid.uuid4()}',
+    'medical-files/{uuid.uuid4().hex}','FAKE.png','image/png','{'A'*64}',1,now());
+INSERT INTO public."AppointmentWaitlist" ("Id","ClinicId","PatientId","OperationId","PreferredDays",
+    "PreferredTime","ProcedureName","Notes","Status","Version","CreatedAt")
+VALUES ('{wait_id}','{clinic}','{patient}','{uuid.uuid4()}',ARRAY[]::text[],
+    'any','SYNTHETIC','','active',1,now());
+INSERT INTO public."Invoices" ("Id","ClinicId","PatientId","OperationId","TotalMru","Description")
+VALUES ('{invoice_id}','{clinic}','{patient}','{uuid.uuid4()}',10,'SYNTHETIC');
+INSERT INTO public."Payments" ("Id","ClinicId","InvoiceId","OperationId","AmountMru","Method","CreatedAt")
+VALUES ('{payment_id}','{clinic}','{invoice_id}','{uuid.uuid4()}',10,'cash',now());
+INSERT INTO public."PaymentRefunds" ("Id","ClinicId","PaymentId","OperationId","AmountMru","ReasonCode","ActorId","CreatedAt")
+VALUES ('{refund_id}','{clinic}','{payment_id}','{uuid.uuid4()}',1,'billing_correction','{staff}',now());
+""")
+
+for table, index in [("MedicalFiles",0),("AppointmentWaitlist",1),("Payments",2),("PaymentRefunds",3)]:
+    own_id = extra_rows[clinic_a][index]
+    foreign_id = extra_rows[clinic_b][index]
+    rows = run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id','{clinic_a}',true);
+SELECT set_config('app.actor_role','owner',true);
+SELECT set_config('app.clinic_signature','{signature_a}',true);
+SELECT count(*) FROM public."{table}" WHERE "Id" IN ('{own_id}','{foreign_id}');
+COMMIT;
+""").splitlines()
+    assert rows[-2] == "1", (table, rows)
+    assert run_psql(app_url, f'SELECT count(*) FROM public."{table}"') == "0"
+
+for table, field in [("MedicalFiles","OriginalFileName"),("Payments","Method"),("PaymentRefunds","ReasonCode")]:
+    run_psql(app_url, f'UPDATE public."{table}" SET "{field}" = "{field}"', expect_success=False)
+    run_psql(app_url, f'DELETE FROM public."{table}"', expect_success=False)
+foreign_payment = extra_rows[clinic_b][2]
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id','{clinic_a}',true);
+SELECT set_config('app.actor_role','owner',true);
+SELECT set_config('app.clinic_signature','{signature_a}',true);
+INSERT INTO public."PaymentRefunds" ("Id","ClinicId","PaymentId","OperationId","AmountMru","ReasonCode","ActorId","CreatedAt")
+VALUES ('{uuid.uuid4()}','{clinic_a}','{foreign_payment}','{uuid.uuid4()}',1,'billing_correction','{staff_a}',now());
+COMMIT;
+""", expect_success=False)
+print("PASS: medical files, waitlist, payments and refunds isolate real synthetic rows; financial/file records reject edits and cross-clinic refunds")
 
 print("All direct PostgreSQL RLS smoke tests passed.")

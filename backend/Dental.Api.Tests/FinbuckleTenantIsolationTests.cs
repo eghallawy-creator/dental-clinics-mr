@@ -71,7 +71,7 @@ public sealed class FinbuckleTenantIsolationTests
     }
 
     [Fact]
-    public void TrackingStampsTenantIdAndRejectsCrossClinicWrites()
+    public void CompositeKeysRequireAnExplicitTenantAndRejectCrossClinicWrites()
     {
         var options = NewOptions();
         var clinicA = Guid.NewGuid();
@@ -80,12 +80,19 @@ public sealed class FinbuckleTenantIsolationTests
         using (var a = OpenTenant(options, clinicA))
         {
             var patient = new Patient {
-                OperationId = Guid.NewGuid(), Name = "FAKE-AUTO-STAMP"
+                ClinicId = clinicA, OperationId = Guid.NewGuid(), Name = "FAKE-EXPLICIT-TENANT"
             };
             a.Patients.Add(patient);
             a.SaveChanges();
             Assert.Equal(clinicA.ToString("D"), patient.TenantId);
         }
+
+        // A tenant is part of the database identity. New rows must declare it before
+        // EF attaches them; omitting it fails closed before any SQL is generated.
+        using (var missing = OpenTenant(options, clinicA))
+            Assert.Throws<InvalidOperationException>(() => missing.Patients.Add(new Patient {
+                OperationId = Guid.NewGuid(), Name = "FAKE-MISSING-TENANT"
+            }));
 
         using (var a = OpenTenant(options, clinicA))
         {

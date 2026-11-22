@@ -163,12 +163,6 @@ GRANT SELECT ("Id", "DisplayName", "EmailNormalized", "PasswordHash", "Active")
     ON public."PlatformAdmins" TO dental_auth_definer;
 
 GRANT CREATE ON SCHEMA public TO dental_auth_definer;
-ALTER FUNCTION public.dental_context_is_valid() OWNER TO dental_auth_definer;
-ALTER FUNCTION public.dental_rls_secret_is_configured() OWNER TO dental_auth_definer;
-ALTER FUNCTION public.dental_lookup_staff_for_login(text) OWNER TO dental_auth_definer;
-ALTER FUNCTION public.dental_lookup_platform_admin_for_login(text) OWNER TO dental_auth_definer;
-ALTER FUNCTION public.dental_platform_clinic_staff_counts() OWNER TO dental_auth_definer;
-REVOKE CREATE ON SCHEMA public FROM dental_auth_definer;
 
 REVOKE ALL ON FUNCTION public.dental_context_is_valid() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.dental_rls_secret_is_configured() FROM PUBLIC;
@@ -185,6 +179,13 @@ GRANT EXECUTE ON FUNCTION public.dental_is_platform_admin() TO dental_app, denta
 GRANT EXECUTE ON FUNCTION public.dental_lookup_staff_for_login(text) TO dental_app, dental_migrator;
 GRANT EXECUTE ON FUNCTION public.dental_lookup_platform_admin_for_login(text) TO dental_app, dental_migrator;
 GRANT EXECUTE ON FUNCTION public.dental_platform_clinic_staff_counts() TO dental_app, dental_migrator;
+
+ALTER FUNCTION public.dental_context_is_valid() OWNER TO dental_auth_definer;
+ALTER FUNCTION public.dental_rls_secret_is_configured() OWNER TO dental_auth_definer;
+ALTER FUNCTION public.dental_lookup_staff_for_login(text) OWNER TO dental_auth_definer;
+ALTER FUNCTION public.dental_lookup_platform_admin_for_login(text) OWNER TO dental_auth_definer;
+ALTER FUNCTION public.dental_platform_clinic_staff_counts() OWNER TO dental_auth_definer;
+REVOKE CREATE ON SCHEMA public FROM dental_auth_definer;
 
 -- Composite unique keys make tenant ownership part of every important relationship.
 -- UUID primary keys remain unchanged.

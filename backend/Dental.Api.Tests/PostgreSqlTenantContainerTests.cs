@@ -53,6 +53,7 @@ public sealed class PostgreSqlTenantContainerTests
             a.Patients.Add(new Patient
             {
                 Id = patientAId,
+                ClinicId = clinicA,
                 OperationId = Guid.NewGuid(),
                 Name = "SYNTHETIC PATIENT A"
             });
@@ -65,6 +66,7 @@ public sealed class PostgreSqlTenantContainerTests
             b.Patients.Add(new Patient
             {
                 Id = patientBId,
+                ClinicId = clinicB,
                 OperationId = Guid.NewGuid(),
                 Name = "SYNTHETIC PATIENT B"
             });

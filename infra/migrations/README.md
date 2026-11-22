@@ -1,88 +1,58 @@
-# PostgreSQL roles and migrations
+# Production schema and isolation migrations
 
-The API now requires PostgreSQL row-level security (RLS). Do not start the API
-with the root or migration login. Use distinct roles:
+The EF Core migrations in `backend/Dental.Api/Migrations` replace `EnsureCreated`
+for a new persistent database. They contain a generated schema baseline and a frozen,
+reviewable SQL security migration. The latter enables **FORCE RLS on 23 relations**,
+with one application/migrator policy and one restrictive PUBLIC floor per relation.
+The earlier count of 18 excluded device receipts, medical files, waitlist and refunds.
 
-- `dental_root`: PostgreSQL provisioning only; never configured in the API.
-- `dental_migrator`: owns schema objects and applies reviewed migrations.
-- `dental_app`: runtime API login; no SUPERUSER, BYPASSRLS, table ownership,
-  schema CREATE, or membership in either privileged role.
-- `dental_auth_definer`: NOLOGIN BYPASSRLS role. It owns seven reviewed SECURITY DEFINER functions and has column-level SELECT on
-  authentication fields, normalized staff email and the RLS signing secret
-  needed by those functions.
+Run migrations from the reviewed application binary during a maintenance window;
+the serving API never applies them at startup. Keep all credentials in the secret
+manager and use synthetic fixtures for rehearsal. The migration account and API
+account are deliberately separate.
 
-## Local synthetic environment
+1. As the PostgreSQL bootstrap administrator, run `infra/postgres/init/01-roles.sh`.
+   It creates `dental_migrator`, `dental_app`, and a NOLOGIN definer role, installs
+   pgcrypto, and removes public schema creation rights.
+2. Set `ConnectionStrings__Migrator` to the `dental_migrator` connection. Apply the
+   structural baseline: `dotnet Dental.Api.dll --migrate-db InitialSchema`.
+3. Run `infra/postgres/provision-rls-secret.sh` as the bootstrap administrator. Set
+   a randomly generated 32-byte `DENTAL_RLS_HMAC_KEY` in the database and API secret
+   manager. Existing keys cannot be implicitly overwritten by this script.
+4. Apply isolation: `dotnet Dental.Api.dll --migrate-db`.
+5. Start the API with **only** the `dental_app` runtime connection, then require
+   `/health/ready`, direct SQL isolation tests, HTTP role/tenant tests and backup
+   restoration evidence to pass before release. The startup guard rejects missing
+   tables, missing RLS, unsafe API ownership/roles and unapproved definer entry points.
 
-1. Copy `.env.example` to `.env`; replace all passwords and JWT secrets, and
-   generate a separate 256-bit hexadecimal RLS key with
-   `openssl rand -hex 32` for `DENTAL_RLS_HMAC_KEY`.
-2. Start PostgreSQL: `docker compose --env-file .env -f infra/compose.yaml up -d`.
-   The init script creates roles and installs pgcrypto on a new data volume. On
-   an existing volume, run `sh infra/postgres/init/01-roles.sh` as the PostgreSQL root user.
-3. Export the `.env` variables into the shell used for `dotnet` and the
-   provisioning script.
-4. Create the synthetic demo schema as the migrator:
-   `dotnet run --project backend/Dental.Api -- --ensure-demo-schema`.
-5. Only after the application tables exist, provision the database-held RLS
-   signing secret as the PostgreSQL root user:
-   `sh infra/postgres/provision-rls-secret.sh`.
-   This ordering is mandatory: the role bootstrap must not create a table before
-   EF Core `EnsureCreated`, or EF Core will skip creating the application schema.
-6. Apply the additive plan/subscription schema migration as `dental_migrator`:
-   `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_platform_subscription_management.sql`.
-7. Apply core tenant RLS as `dental_migrator`:
-   `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261121_postgres_rls_tenant_isolation.sql`.
-8. Apply platform subscription RLS and the restricted first-owner provisioning policy:
-   `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_platform_subscription_rls.sql`.
-9. Apply tenant-isolated trusted-device and append-only sync-receipt tables:
-   `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_powersync_device_security.sql`.
-10. Bootstrap synthetic clinic owners and the platform operator:
-   `dotnet run --project backend/Dental.Api -- --bootstrap-demo`, then
-   `dotnet run --project backend/Dental.Api -- --bootstrap-platform-admin`.
-11. Start the API using only `ConnectionStrings__Default` (dental_app).
+No real credentials, signing keys or patient data are embedded in migration files.
+EF CLI schema generation uses `DesignTimeDentalDbFactory` and the migrator connection;
+it does not initialize HTTP services or require a JWT signing key.
 
-The Development bootstrap command is not a production migration runner. It is
-available only with `ASPNETCORE_ENVIRONMENT=Development` and
-`DENTAL_DEMO_SCHEMA=true`.
+## Rollback and existing databases
 
-## Controlled deployment
+`--migrate-db InitialSchema --allow-destructive-rollback` removes runtime grants and
+security entry points while **retaining FORCE RLS without policies**. Clinical rows
+remain in place and the API cannot read them. Reapply the latest migration to resume
+service. This intentional fail-closed downgrade requires an outage.
 
-Before applying this migration to any database with data:
+`--migrate-db 0 --allow-destructive-rollback` drops application tables and their data.
+Rehearse this only on an expendable database, or perform a separately approved restore
+from a verified backup. The externally provisioned RLS key table is retained. Migration
+history, database roles, HMAC secret provisioning and backup retention are separate
+operational responsibilities.
 
-1. Take a consistent PostgreSQL backup and verify a restore into an isolated database.
-2. Provision the roles as a database administrator. Run the role script only
-   after reviewing existing ownership; it transfers public-schema tables and
-   sequences to `dental_migrator`.
-3. Review the current schema and data for null ClinicId values, orphaned rows,
-   and cross-clinic references. Back up and rehearse restore before changes.
-4. Provision the 256-bit database-held RLS secret with
-   `infra/postgres/provision-rls-secret.sh` after the application schema exists.
-   The API key and database-held key must match; never overwrite an existing
-   key implicitly. Use a separately approved key-rotation procedure.
-5. Apply the additive plan/subscription schema migration, if not already deployed.
-6. Apply the core tenant RLS migration as `dental_migrator`.
-7. Apply the platform subscription RLS migration as `dental_migrator`; it creates the two-policy platform-only floor and the restricted Staff INSERT exception for clinic provisioning.
-8. Apply the PowerSync trusted-device and sync-receipt migration as `dental_migrator`; it requires the signed tenant-context helpers from the core RLS migration.
-9. Configure the API with `dental_app` only. Do not inject migrator or root
-   credentials into the API deployment.
-9. Confirm startup RLS guard success, direct SQL isolation tests, API tests,
-   backup/restore, and independent security review before clinical use.
+Databases originally created with `EnsureCreated` have no EF history. Do not run the
+baseline against them and do not stamp a migration as applied without a schema review.
+Restore a copy into a rehearsal environment, compare schema/constraints/indexes and
+perform a reviewed data migration into the new baseline. No existing production schema
+or medical records were available in this task to validate that conversion.
 
-The migrations use `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY` on every clinic-owned table, including trusted-device and sync-operation receipt records, the clinic directory, platform identity/audit, and platform plan/subscription tables. Each protected relation receives a PERMISSIVE policy scoped exactly to
-`dental_app` and the trusted `dental_migrator` bootstrap/migration role, plus
-a RESTRICTIVE floor scoped to `PUBLIC`; both enforce the same tenant predicate
-(or platform-admin predicate). The API connects only as `dental_app`. Policies use transaction-local
-`app.clinic_id` and `app.actor_role`; application requests must set them inside
-a transaction. This is compatible with transaction-pooling connection reuse.
+`sh scripts/drill_migrations.sh` creates a temporary synthetic database, verifies
+missing-key rejection is atomic, applies both migrations, checks all 46 policies,
+downgrades without exposing data, verifies fixture preservation, exercises a full
+schema rollback, and reapplies from zero. It deletes only its generated drill database.
 
-The SECURITY DEFINER functions pin `search_path = pg_catalog, public, pg_temp`
-so temporary objects cannot shadow unqualified relations or types.
-
-If foreign-key validation fails, the transaction rolls back. Do not disable
-constraints or bypass RLS to force the migration through. Identify and repair
-legacy data under an approved maintenance plan, then retry.
-
-This remains an engineering prototype. No real patient data, clinical rollout,
-or public deployment is approved by this migration.
-
-The subscription schema migration repairs both validated `ClinicSubscriptions` foreign keys when the table already exists; `CREATE TABLE IF NOT EXISTS` alone does not add missing constraints. The trusted-device migration adds composite clinic/user and clinic/device references, encrypted-secret envelope constraints, RLS floors and append-only receipt permissions. The Development bootstrap, EF model, startup guard and direct PostgreSQL smoke test verify these boundaries.
+Historical SQL files remain available for review and older development environments.
+The EF security migration freezes their reviewed contents; future changes require a
+new EF migration rather than silently changing an applied migration.

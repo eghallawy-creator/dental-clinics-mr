@@ -136,6 +136,29 @@ public sealed class DentalChair {
     public string Name {get;set;}="";
     public bool Active {get;set;}=true;
 }
+public sealed class AppointmentWaitlistEntry {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    [JsonIgnore]
+    public string? TenantId {get;set;}
+    [NotMapped]
+    public Guid ClinicId {
+        get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
+        set=>TenantId=value==Guid.Empty?string.Empty:value.ToString("D");
+    }
+    public Guid PatientId {get;set;}
+    public Guid OperationId {get;set;}
+    public Guid? DentistId {get;set;}
+    public string[] PreferredDays {get;set;}=[];
+    public string PreferredTime {get;set;}="any";
+    public string ProcedureName {get;set;}="";
+    public string Notes {get;set;}="";
+    public string Status {get;set;}="active";
+    public DateTimeOffset? NotifiedAt {get;set;}
+    public DateTimeOffset? BookedAt {get;set;}
+    public Guid? BookedAppointmentId {get;set;}
+    public int Version {get;set;}=1;
+    public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
+}
 public sealed class Appointment {
     public Guid Id {get;set;}=Guid.NewGuid();
     [JsonIgnore]
@@ -154,6 +177,8 @@ public sealed class Appointment {
     public string Reason {get;set;}="";
     public string Status {get;set;}="scheduled";
     public int Version {get;set;}=1;
+    public DateTimeOffset? CheckedInAt {get;set;}
+    public DateTimeOffset? CheckedOutAt {get;set;}
     public DateTimeOffset? CancelledAt {get;set;}
 }
 public sealed class Invoice {
@@ -183,6 +208,7 @@ public sealed class Payment {
     public Guid OperationId {get;set;}
     public decimal AmountMru {get;set;}
     public string Method {get;set;}="cash";
+    public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
 }
 public sealed class AuditEvent {
     public Guid Id {get;set;}=Guid.NewGuid();
@@ -234,6 +260,8 @@ public sealed class TreatmentPlanItem {
     public string ProcedureName {get;set;}="";
     public decimal FeeMru {get;set;}
     public string Status {get;set;}="planned";
+    public Guid? InvoiceId {get;set;}
+    public DateTimeOffset? BilledAt {get;set;}
     public int Version {get;set;}=1;
     public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAt {get;set;}=DateTimeOffset.UtcNow;
@@ -313,7 +341,28 @@ public sealed class SyntheticPatientImage {
     public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
 }
 
-public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAccessor, DbContextOptions<DentalDb> options):MultiTenantDbContext(multiTenantContextAccessor,options) {
+public sealed class MedicalFile {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    [JsonIgnore]
+    public string? TenantId {get;set;}
+    [NotMapped]
+    public Guid ClinicId {
+        get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
+        set=>TenantId=value==Guid.Empty?string.Empty:value.ToString("D");
+    }
+    public Guid PatientId {get;set;}
+    public Guid UploadedById {get;set;}
+    public Guid OperationId {get;set;}
+    [JsonIgnore]
+    public string ObjectKey {get;set;}="";
+    public string OriginalFileName {get;set;}="";
+    public string ContentType {get;set;}="";
+    public string Sha256Hex {get;set;}="";
+    public long ByteLength {get;set;}
+    public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
+}
+
+public sealed partial class DentalDb(IMultiTenantContextAccessor multiTenantContextAccessor, DbContextOptions<DentalDb> options):MultiTenantDbContext(multiTenantContextAccessor,options) {
     private static readonly ValueConverter<string, Guid> ClinicIdValueConverter = new(
         value => Guid.Parse(value), value => value.ToString("D"));
     public DbSet<Clinic> Clinics=>Set<Clinic>();
@@ -326,7 +375,10 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
     public DbSet<Visit> Visits=>Set<Visit>();
     public DbSet<LabCase> LabCases=>Set<LabCase>();
     public DbSet<SyntheticPatientImage> SyntheticPatientImages=>Set<SyntheticPatientImage>();
+    public DbSet<MedicalFile> MedicalFiles=>Set<MedicalFile>();
+    public DbSet<PaymentRefund> PaymentRefunds=>Set<PaymentRefund>();
     public DbSet<Appointment> Appointments=>Set<Appointment>();
+    public DbSet<AppointmentWaitlistEntry> AppointmentWaitlist=>Set<AppointmentWaitlistEntry>();
     public DbSet<DentalChair> DentalChairs=>Set<DentalChair>();
     public DbSet<Invoice> Invoices=>Set<Invoice>();
     public DbSet<Payment> Payments=>Set<Payment>();
@@ -361,109 +413,7 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<SubscriptionPlan>().ToTable(t =>
         {
             t.HasCheckConstraint("CK_SubscriptionPlans_Code_Format",
-                "\"Code\" ~ '^[a-z][a-z0-9]*(-[a-z0-9]+)*
-
-        // Keep the established PostgreSQL column name (ClinicId) while Finbuckle
-        // enforces its TenantId property and request-scoped global query filter.
-        b.Entity<StaffUser>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
-        b.Entity<StaffUser>().IsMultiTenant();
-        b.Entity<Patient>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
-        b.Entity<Patient>().IsMultiTenant();
-        b.Entity<Visit>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
-        b.Entity<Visit>().IsMultiTenant();
-        b.Entity<DentalChair>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
-        b.Entity<DentalChair>().IsMultiTenant();
-        b.Entity<Appointment>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
-        b.Entity<Appointment>().IsMultiTenant();
-        b.Entity<Invoice>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
-        b.Entity<Invoice>().IsMultiTenant();
-        b.Entity<Payment>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
-        b.Entity<Payment>().IsMultiTenant();
-        b.Entity<AuditEvent>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
-        b.Entity<AuditEvent>().IsMultiTenant();
-        b.Entity<MedicalAlert>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
-        b.Entity<MedicalAlert>().IsMultiTenant();
-        b.Entity<ToothFinding>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
-        b.Entity<ToothFinding>().IsMultiTenant();
-        b.Entity<TreatmentPlanItem>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
-        b.Entity<TreatmentPlanItem>().IsMultiTenant();
-        b.Entity<LabCase>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
-        b.Entity<LabCase>().IsMultiTenant();
-        b.Entity<SyntheticPatientImage>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
-        b.Entity<SyntheticPatientImage>().IsMultiTenant();
-        b.Entity<StaffUser>().HasKey(x=>x.Id);
-        b.Entity<StaffUser>().HasIndex(x=>x.EmailNormalized).IsUnique();
-        b.Entity<StaffUser>().HasIndex(x=>new{x.TenantId,x.Role});
-        b.Entity<Patient>().HasKey(x=>x.Id);
-        b.Entity<Patient>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
-        b.Entity<Patient>().HasIndex(x=>new{x.TenantId,x.UpdatedAt});
-        b.Entity<Patient>().Property(x=>x.Version).IsConcurrencyToken();
-        b.Entity<Visit>().HasKey(x=>x.Id);
-        b.Entity<Visit>().HasIndex(x=>new{x.TenantId,x.PatientId});
-        b.Entity<Visit>().Property(x=>x.ClinicalNote).HasMaxLength(4000);
-        b.Entity<DentalChair>().HasKey(x=>x.Id);
-        b.Entity<DentalChair>().HasIndex(x=>new{x.TenantId,x.Name}).IsUnique();
-        b.Entity<DentalChair>().Property(x=>x.Name).HasMaxLength(80).IsRequired();
-        b.Entity<Appointment>().HasKey(x=>x.Id);
-        b.Entity<Appointment>().HasIndex(x=>new{x.TenantId,x.StartsAt});
-        b.Entity<Appointment>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
-        b.Entity<Appointment>().HasIndex(x=>new{x.TenantId,x.PatientId,x.StartsAt,x.EndsAt});
-        b.Entity<Appointment>().HasIndex(x=>new{x.TenantId,x.DentistId,x.StartsAt,x.EndsAt});
-        b.Entity<Appointment>().HasIndex(x=>new{x.TenantId,x.ChairId,x.StartsAt,x.EndsAt});
-        b.Entity<Appointment>().Property(x=>x.Status).HasMaxLength(20).IsRequired();
-        b.Entity<Appointment>().Property(x=>x.Version).IsConcurrencyToken();
-        b.Entity<Invoice>().HasKey(x=>x.Id);
-        b.Entity<Invoice>().Property(x=>x.TotalMru).HasPrecision(18,2);
-        b.Entity<Invoice>().HasIndex(x=>new{x.TenantId,x.PatientId});
-        b.Entity<Invoice>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
-        b.Entity<Payment>().HasKey(x=>x.Id);
-        b.Entity<Payment>().Property(x=>x.AmountMru).HasPrecision(18,2);
-        b.Entity<Payment>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
-        b.Entity<Payment>().HasIndex(x=>new{x.TenantId,x.InvoiceId});
-        b.Entity<MedicalAlert>().HasKey(x=>x.Id);
-        b.Entity<MedicalAlert>().HasIndex(x=>new{x.TenantId,x.PatientId,x.Status});
-        b.Entity<MedicalAlert>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
-        b.Entity<MedicalAlert>().Property(x=>x.Category).HasMaxLength(32).IsRequired();
-        b.Entity<MedicalAlert>().Property(x=>x.Name).HasMaxLength(200).IsRequired();
-        b.Entity<MedicalAlert>().Property(x=>x.Details).HasMaxLength(1200);
-        b.Entity<MedicalAlert>().Property(x=>x.Severity).HasMaxLength(16).IsRequired();
-        b.Entity<MedicalAlert>().Property(x=>x.Status).HasMaxLength(16).IsRequired();
-        b.Entity<MedicalAlert>().Property(x=>x.Version).IsConcurrencyToken();
-        b.Entity<ToothFinding>().HasKey(x=>x.Id);
-        b.Entity<ToothFinding>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
-        b.Entity<ToothFinding>().HasIndex(x=>new{x.TenantId,x.PatientId,x.ToothFdi,x.RecordedAt});
-        b.Entity<ToothFinding>().Property(x=>x.Surface).HasMaxLength(16);
-        b.Entity<ToothFinding>().Property(x=>x.Condition).HasMaxLength(32);
-        b.Entity<ToothFinding>().Property(x=>x.Note).HasMaxLength(1000);
-        b.Entity<TreatmentPlanItem>().HasKey(x=>x.Id);
-        b.Entity<TreatmentPlanItem>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
-        b.Entity<TreatmentPlanItem>().HasIndex(x=>new{x.TenantId,x.PatientId,x.CreatedAt});
-        b.Entity<TreatmentPlanItem>().Property(x=>x.ProcedureName).HasMaxLength(240);
-        b.Entity<TreatmentPlanItem>().Property(x=>x.FeeMru).HasPrecision(18,2);
-        b.Entity<TreatmentPlanItem>().Property(x=>x.Status).HasMaxLength(24);
-        b.Entity<TreatmentPlanItem>().Property(x=>x.Version).IsConcurrencyToken();
-        b.Entity<LabCase>().HasKey(x=>x.Id);
-        b.Entity<LabCase>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
-        b.Entity<LabCase>().HasIndex(x=>new{x.TenantId,x.PatientId,x.CreatedAt});
-        b.Entity<LabCase>().HasIndex(x=>new{x.TenantId,x.Status,x.DueAt});
-        b.Entity<LabCase>().Property(x=>x.LabName).HasMaxLength(160).IsRequired();
-        b.Entity<LabCase>().Property(x=>x.CaseType).HasMaxLength(120).IsRequired();
-        b.Entity<LabCase>().Property(x=>x.Shade).HasMaxLength(40);
-        b.Entity<LabCase>().Property(x=>x.Note).HasMaxLength(1000);
-        b.Entity<LabCase>().Property(x=>x.FeeMru).HasPrecision(18,2);
-        b.Entity<LabCase>().Property(x=>x.Status).HasMaxLength(16).IsRequired();
-        b.Entity<LabCase>().Property(x=>x.Version).IsConcurrencyToken();
-        b.Entity<SyntheticPatientImage>().HasKey(x=>x.Id);
-        b.Entity<SyntheticPatientImage>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
-        b.Entity<SyntheticPatientImage>().HasIndex(x=>new{x.TenantId,x.PatientId,x.CreatedAt});
-        b.Entity<SyntheticPatientImage>().Property(x=>x.Caption).HasMaxLength(120);
-        b.Entity<SyntheticPatientImage>().Property(x=>x.MimeType).HasMaxLength(20);
-        b.Entity<SyntheticPatientImage>().Property(x=>x.Sha256Hex).HasMaxLength(64).IsRequired();
-        b.Entity<AuditEvent>().HasKey(x=>x.Id);
-        b.Entity<AuditEvent>().HasIndex(x=>new{x.TenantId,x.Timestamp});
-    }
-}
- AND char_length(\"Code\") BETWEEN 2 AND 32");
+                "\"Code\" ~ '^[a-z][a-z0-9]*(-[a-z0-9]+)*$' AND char_length(\"Code\") BETWEEN 2 AND 32");
             t.HasCheckConstraint("CK_SubscriptionPlans_Name_NotBlank",
                 "char_length(btrim(\"Name\")) BETWEEN 1 AND 120");
             t.HasCheckConstraint("CK_SubscriptionPlans_MonthlyPriceMru_Range",
@@ -502,8 +452,8 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<ClinicSubscription>().Property(x=>x.MonthlyPriceMru).HasPrecision(18,2);
         b.Entity<ClinicSubscription>().HasIndex(x=>x.ClinicId).HasDatabaseName("IX_ClinicSubscriptions_ClinicId_Current").HasFilter("\"IsCurrent\" = TRUE").IsUnique();
         b.Entity<ClinicSubscription>().HasIndex(x=>new{x.Status,x.IsCurrent,x.UpdatedAt});
-        b.Entity<ClinicSubscription>().HasOne<Clinic>().WithMany().HasForeignKey(x=>x.ClinicId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_ClinicSubscriptions_Clinics_ClinicId");
-        b.Entity<ClinicSubscription>().HasOne<SubscriptionPlan>().WithMany().HasForeignKey(x=>x.PlanId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_ClinicSubscriptions_SubscriptionPlans_PlanId");
+        b.Entity<ClinicSubscription>().HasOne<Clinic>().WithMany().HasForeignKey(x=>x.ClinicId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<ClinicSubscription>().HasOne<SubscriptionPlan>().WithMany().HasForeignKey(x=>x.PlanId).OnDelete(DeleteBehavior.Restrict);
 
         // Keep the established PostgreSQL column name (ClinicId) while Finbuckle
         // enforces its TenantId property and request-scoped global query filter.
@@ -517,6 +467,8 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<DentalChair>().IsMultiTenant();
         b.Entity<Appointment>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
         b.Entity<Appointment>().IsMultiTenant();
+        b.Entity<AppointmentWaitlistEntry>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
+        b.Entity<AppointmentWaitlistEntry>().IsMultiTenant();
         b.Entity<Invoice>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
         b.Entity<Invoice>().IsMultiTenant();
         b.Entity<Payment>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
@@ -533,6 +485,8 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<LabCase>().IsMultiTenant();
         b.Entity<SyntheticPatientImage>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
         b.Entity<SyntheticPatientImage>().IsMultiTenant();
+        b.Entity<MedicalFile>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
+        b.Entity<MedicalFile>().IsMultiTenant();
         b.Entity<StaffUser>().HasKey(x=>x.Id);
         b.Entity<StaffUser>().HasIndex(x=>x.EmailNormalized).IsUnique();
         b.Entity<StaffUser>().HasIndex(x=>new{x.TenantId,x.Role});
@@ -548,12 +502,23 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<DentalChair>().Property(x=>x.Name).HasMaxLength(80).IsRequired();
         b.Entity<Appointment>().HasKey(x=>x.Id);
         b.Entity<Appointment>().HasIndex(x=>new{x.TenantId,x.StartsAt});
+        b.Entity<Appointment>().HasIndex(x=>new{x.TenantId,x.Status,x.StartsAt});
         b.Entity<Appointment>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
         b.Entity<Appointment>().HasIndex(x=>new{x.TenantId,x.PatientId,x.StartsAt,x.EndsAt});
         b.Entity<Appointment>().HasIndex(x=>new{x.TenantId,x.DentistId,x.StartsAt,x.EndsAt});
         b.Entity<Appointment>().HasIndex(x=>new{x.TenantId,x.ChairId,x.StartsAt,x.EndsAt});
         b.Entity<Appointment>().Property(x=>x.Status).HasMaxLength(20).IsRequired();
         b.Entity<Appointment>().Property(x=>x.Version).IsConcurrencyToken();
+        b.Entity<AppointmentWaitlistEntry>().HasKey(x=>x.Id);
+        b.Entity<AppointmentWaitlistEntry>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
+        b.Entity<AppointmentWaitlistEntry>().HasIndex(x=>new{x.TenantId,x.Status,x.CreatedAt});
+        b.Entity<AppointmentWaitlistEntry>().HasIndex(x=>new{x.TenantId,x.PatientId,x.Status});
+        b.Entity<AppointmentWaitlistEntry>().Property(x=>x.PreferredDays).HasColumnType("text[]").IsRequired();
+        b.Entity<AppointmentWaitlistEntry>().Property(x=>x.PreferredTime).HasMaxLength(16).IsRequired();
+        b.Entity<AppointmentWaitlistEntry>().Property(x=>x.ProcedureName).HasMaxLength(160).IsRequired();
+        b.Entity<AppointmentWaitlistEntry>().Property(x=>x.Notes).HasMaxLength(500).IsRequired();
+        b.Entity<AppointmentWaitlistEntry>().Property(x=>x.Status).HasMaxLength(16).IsRequired();
+        b.Entity<AppointmentWaitlistEntry>().Property(x=>x.Version).IsConcurrencyToken();
         b.Entity<Invoice>().HasKey(x=>x.Id);
         b.Entity<Invoice>().Property(x=>x.TotalMru).HasPrecision(18,2);
         b.Entity<Invoice>().HasIndex(x=>new{x.TenantId,x.PatientId});
@@ -601,7 +566,21 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<SyntheticPatientImage>().Property(x=>x.Caption).HasMaxLength(120);
         b.Entity<SyntheticPatientImage>().Property(x=>x.MimeType).HasMaxLength(20);
         b.Entity<SyntheticPatientImage>().Property(x=>x.Sha256Hex).HasMaxLength(64).IsRequired();
+        b.Entity<MedicalFile>().HasKey(x=>x.Id);
+        b.Entity<MedicalFile>().Property(x=>x.ObjectKey).HasMaxLength(200).IsRequired();
+        b.Entity<MedicalFile>().Property(x=>x.OriginalFileName).HasMaxLength(180).IsRequired();
+        b.Entity<MedicalFile>().Property(x=>x.ContentType).HasMaxLength(80).IsRequired();
+        b.Entity<MedicalFile>().Property(x=>x.Sha256Hex).HasMaxLength(64).IsRequired();
+        b.Entity<MedicalFile>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique()
+            .HasDatabaseName("UX_MedicalFiles_ClinicId_OperationId");
+        b.Entity<MedicalFile>().HasIndex(x=>new{x.TenantId,x.PatientId,x.CreatedAt})
+            .HasDatabaseName("IX_MedicalFiles_ClinicId_PatientId_CreatedAt");
+        b.Entity<MedicalFile>().HasIndex(x=>x.ObjectKey).IsUnique()
+            .HasDatabaseName("UX_MedicalFiles_ObjectKey");
         b.Entity<AuditEvent>().HasKey(x=>x.Id);
         b.Entity<AuditEvent>().HasIndex(x=>new{x.TenantId,x.Timestamp});
+        ConfigureDeviceModels(b);
+        b.ConfigureBillingLedger();
+        ConfigureClinicalReferences(b);
     }
 }

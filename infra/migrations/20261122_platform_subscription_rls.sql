@@ -32,6 +32,8 @@ $$;
 -- Narrow duplicate-email check for platform clinic provisioning. Unlike the login
 -- lookup function, this returns no identity or credential fields and only succeeds
 -- inside a valid signed platform-admin context.
+GRANT CREATE ON SCHEMA public TO dental_auth_definer;
+
 CREATE OR REPLACE FUNCTION public.dental_staff_email_exists(p_email text)
 RETURNS boolean
 LANGUAGE sql
@@ -47,8 +49,8 @@ AS $$
 $$;
 
 REVOKE ALL ON FUNCTION public.dental_staff_email_exists(text) FROM PUBLIC;
-ALTER FUNCTION public.dental_staff_email_exists(text) OWNER TO dental_auth_definer;
 GRANT EXECUTE ON FUNCTION public.dental_staff_email_exists(text) TO dental_app, dental_migrator;
+ALTER FUNCTION public.dental_staff_email_exists(text) OWNER TO dental_auth_definer;
 
 -- A platform context may create only the first owner of a newly-created clinic.
 -- The target clinic ID is transaction-local; the function also verifies the signed
@@ -70,8 +72,9 @@ AS $$
 $$;
 
 REVOKE ALL ON FUNCTION public.dental_is_first_owner_provisioning(uuid) FROM PUBLIC;
-ALTER FUNCTION public.dental_is_first_owner_provisioning(uuid) OWNER TO dental_auth_definer;
 GRANT EXECUTE ON FUNCTION public.dental_is_first_owner_provisioning(uuid) TO dental_app, dental_migrator;
+ALTER FUNCTION public.dental_is_first_owner_provisioning(uuid) OWNER TO dental_auth_definer;
+REVOKE CREATE ON SCHEMA public FROM dental_auth_definer;
 
 -- The platform control plane can insert a clinic directory row. RLS still requires
 -- a valid signed platform-admin context; clinic users cannot create directory rows.
