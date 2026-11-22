@@ -83,33 +83,48 @@ public static class ClinicalFileEndpoints
                 if (copied != contentLength)
                     return Results.BadRequest(new { error = "content_length_mismatch" });
 
-                var existing = await db.ClinicalFiles.AsNoTracking().FirstOrDefaultAsync(
+                var existing = await db.ClinicalFiles.FirstOrDefaultAsync(
                     f => f.TenantId == clinicKey && f.OperationId == operationId, cancellationToken);
+                ClinicalFile file;
                 if (existing is not null)
                 {
                     if (existing.PatientId != patientId || existing.ByteLength != copied ||
                         existing.MediaType != mediaType || existing.Sha256Hex != sha256)
                         return Results.Conflict(new { error = "operation_payload_mismatch" });
-                    return Results.Ok(new
+
+                    if (existing.State != "failed")
                     {
-                        existing.Id, existing.State, existing.ByteLength, existing.Sha256Hex,
-                        repeated = true
-                    });
+                        return Results.Accepted($"/api/v1/patients/{patientId:D}/files", new
+                        {
+                            existing.Id, existing.State, existing.ByteLength, existing.Sha256Hex,
+                            repeated = true
+                        });
+                    }
+
+                    // A failed attempt can be retried with the same idempotency key
+                    // and identical bytes; the deterministic object key remains stable.
+                    existing.State = "uploading";
+                    existing.Version++;
+                    file = existing;
+                    Security.Audit(db, user, "clinical_file.upload_retried", "clinical_file", file.Id);
+                }
+                else
+                {
+                    file = new ClinicalFile
+                    {
+                        ClinicId = clinicId,
+                        PatientId = patientId,
+                        AuthorId = Security.Actor(user),
+                        OperationId = operationId,
+                        MediaType = mediaType,
+                        ByteLength = copied,
+                        Sha256Hex = sha256,
+                        State = "uploading"
+                    };
+                    db.ClinicalFiles.Add(file);
+                    Security.Audit(db, user, "clinical_file.upload_started", "clinical_file", file.Id);
                 }
 
-                var file = new ClinicalFile
-                {
-                    ClinicId = clinicId,
-                    PatientId = patientId,
-                    AuthorId = Security.Actor(user),
-                    OperationId = operationId,
-                    MediaType = mediaType,
-                    ByteLength = copied,
-                    Sha256Hex = sha256,
-                    State = "uploading"
-                };
-                db.ClinicalFiles.Add(file);
-                Security.Audit(db, user, "clinical_file.upload_started", "clinical_file", file.Id);
                 try
                 {
                     await db.SaveChangesAsync(cancellationToken);
