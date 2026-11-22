@@ -8,6 +8,7 @@ class SyntheticStreamAuthorizationTests(unittest.TestCase):
         validate_query(EXPECTED_QUERY)
         self.assertIn("auth.parameter('clinic_id')", EXPECTED_QUERY)
         self.assertIn("auth.parameter('role')", EXPECTED_QUERY)
+        self.assertIn("auth.parameter('scope') = 'sync'", EXPECTED_QUERY)
         self.assertIn("'dentist'", EXPECTED_QUERY)
         self.assertNotIn("auth.user_id()", EXPECTED_QUERY)
 
