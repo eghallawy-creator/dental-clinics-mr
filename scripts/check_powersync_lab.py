@@ -25,6 +25,7 @@ def check() -> None:
     compose = (lab / "compose.yaml").read_text(encoding="utf-8")
     sql = (lab / "init.sql").read_text(encoding="utf-8")
     flutter = (root / "apps/clinic_app/lib/powersync_lab.dart").read_text(encoding="utf-8")
+    token_service = (root / "backend/Dental.Api/PowerSyncTokenService.cs").read_text(encoding="utf-8")
 
     queries = re.findall(r"(?m)^\s*-\s*(SELECT\s+[^\n]+)", rules, flags=re.I)
     assert len(queries) == 1, "Expected exactly one explicit FAKE-only stream query"
@@ -39,6 +40,17 @@ def check() -> None:
     assert 'audience: ["dental-powersync"]' in rules
     assert "auth.user_id()" not in rules
     assert "supabase:" not in rules and "PS_LAB_JWT_SECRET" not in rules
+
+    # Keep the synthetic stream's JWT contract aligned with the API issuer.
+    for claim in (
+        'new Claim("clinic_id",',
+        'new Claim("device_id",',
+        'new Claim("role", role)',
+        'new Claim("scope", "sync")',
+    ):
+        assert claim in token_service, "Missing API JWT claim: " + claim
+    assert "ExportParameters(includePrivateParameters: false)" in token_service
+    assert "TokenLifetimeSeconds = 300" in token_service
 
     assert "powersync_fake" in compose and "dental_demo" not in compose
     assert "127.0.0.1:8088:80" in compose
