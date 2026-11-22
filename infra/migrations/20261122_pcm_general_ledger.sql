@@ -207,18 +207,19 @@ CREATE OR REPLACE FUNCTION public.dental_guard_journal_line()
 RETURNS trigger
 LANGUAGE plpgsql
 AS $$
-DECLARE entry_status text; account_active boolean; account_postable boolean;
+DECLARE entry_status text; entry_reversal_of uuid; account_active boolean; account_postable boolean;
 BEGIN
     IF TG_OP = 'DELETE' THEN
         SELECT "Status" INTO entry_status FROM public."JournalEntries"
         WHERE "ClinicId"=OLD."ClinicId" AND "Id"=OLD."JournalEntryId";
-        IF entry_status <> 'draft' THEN
+        IF entry_status IS DISTINCT FROM 'draft' THEN
             RAISE EXCEPTION 'posted_journal_lines_are_immutable' USING ERRCODE='23514';
         END IF;
         RETURN OLD;
     END IF;
 
-    SELECT "Status" INTO entry_status FROM public."JournalEntries"
+    SELECT "Status","ReversalOfId" INTO entry_status,entry_reversal_of
+    FROM public."JournalEntries"
     WHERE "ClinicId"=NEW."ClinicId" AND "Id"=NEW."JournalEntryId";
     IF entry_status IS DISTINCT FROM 'draft' THEN
         RAISE EXCEPTION 'journal_lines_can_only_be_added_to_draft_entries' USING ERRCODE='23514';
@@ -227,7 +228,8 @@ BEGIN
     SELECT "Active","IsPostable" INTO account_active,account_postable
     FROM public."LedgerAccounts"
     WHERE "ClinicId"=NEW."ClinicId" AND "Id"=NEW."AccountId";
-    IF account_active IS DISTINCT FROM true OR account_postable IS DISTINCT FROM true THEN
+    IF account_postable IS DISTINCT FROM true OR
+       (account_active IS DISTINCT FROM true AND entry_reversal_of IS NULL) THEN
         RAISE EXCEPTION 'journal_line_account_not_active_or_postable' USING ERRCODE='23514';
     END IF;
 
@@ -251,8 +253,22 @@ LANGUAGE plpgsql
 AS $$
 DECLARE period_status text; period_start date; period_end date;
         line_count bigint; debit_total numeric(18,2); credit_total numeric(18,2);
-        inactive_count bigint;
+        inactive_count bigint; original_status text; original_line_count bigint; mismatch_count bigint;
 BEGIN
+    IF TG_OP='INSERT' THEN
+        IF NEW."Status"<>'draft' OR NEW."PostedAt" IS NOT NULL OR NEW."PostedBy" IS NOT NULL THEN
+            RAISE EXCEPTION 'journal_entry_must_be_created_as_draft' USING ERRCODE='23514';
+        END IF;
+        SELECT "Status","StartsOn","EndsOn" INTO period_status,period_start,period_end
+        FROM public."FiscalPeriods"
+        WHERE "ClinicId"=NEW."ClinicId" AND "Id"=NEW."FiscalPeriodId";
+        IF period_status IS DISTINCT FROM 'open' OR
+           NEW."AccountingDate"<period_start OR NEW."AccountingDate">period_end THEN
+            RAISE EXCEPTION 'journal_entry_period_not_open_or_date_outside_period' USING ERRCODE='23514';
+        END IF;
+        RETURN NEW;
+    END IF;
+
     IF OLD."Status"='posted' THEN
         RAISE EXCEPTION 'posted_journal_entry_is_immutable' USING ERRCODE='23514';
     END IF;
@@ -284,9 +300,36 @@ BEGIN
     JOIN public."LedgerAccounts" a
       ON a."ClinicId"=l."ClinicId" AND a."Id"=l."AccountId"
     WHERE l."ClinicId"=NEW."ClinicId" AND l."JournalEntryId"=NEW."Id"
-      AND (NOT a."Active" OR NOT a."IsPostable");
+      AND (NOT a."IsPostable" OR (NOT a."Active" AND NEW."ReversalOfId" IS NULL));
     IF inactive_count<>0 THEN
         RAISE EXCEPTION 'journal_entry_contains_inactive_or_non_postable_account' USING ERRCODE='23514';
+    END IF;
+
+    IF NEW."ReversalOfId" IS NOT NULL THEN
+        SELECT "Status" INTO original_status
+        FROM public."JournalEntries"
+        WHERE "ClinicId"=NEW."ClinicId" AND "Id"=NEW."ReversalOfId";
+        IF original_status IS DISTINCT FROM 'posted' THEN
+            RAISE EXCEPTION 'reversal_target_must_be_posted' USING ERRCODE='23514';
+        END IF;
+        SELECT count(*) INTO original_line_count
+        FROM public."JournalLines"
+        WHERE "ClinicId"=NEW."ClinicId" AND "JournalEntryId"=NEW."ReversalOfId";
+        SELECT count(*) INTO mismatch_count
+        FROM public."JournalLines" reversal_line
+        LEFT JOIN public."JournalLines" original_line
+          ON original_line."ClinicId"=reversal_line."ClinicId"
+         AND original_line."JournalEntryId"=NEW."ReversalOfId"
+         AND original_line."LineNumber"=reversal_line."LineNumber"
+        WHERE reversal_line."ClinicId"=NEW."ClinicId"
+          AND reversal_line."JournalEntryId"=NEW."Id"
+          AND (original_line."Id" IS NULL
+               OR reversal_line."AccountId"<>original_line."AccountId"
+               OR reversal_line."DebitMru"<>original_line."CreditMru"
+               OR reversal_line."CreditMru"<>original_line."DebitMru");
+        IF original_line_count<>line_count OR mismatch_count<>0 THEN
+            RAISE EXCEPTION 'reversal_lines_must_exactly_offset_original' USING ERRCODE='23514';
+        END IF;
     END IF;
 
     IF NEW."PostedAt" IS NULL OR NEW."PostedBy" IS NULL OR NEW."Version"<>OLD."Version"+1 THEN
@@ -298,7 +341,7 @@ $$;
 
 DROP TRIGGER IF EXISTS dental_guard_journal_entry_update ON public."JournalEntries";
 CREATE TRIGGER dental_guard_journal_entry_update
-BEFORE UPDATE ON public."JournalEntries"
+BEFORE INSERT OR UPDATE ON public."JournalEntries"
 FOR EACH ROW EXECUTE FUNCTION public.dental_guard_journal_entry_update();
 
 CREATE OR REPLACE FUNCTION public.dental_guard_fiscal_period_update()
@@ -306,6 +349,19 @@ RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
+    IF TG_OP='INSERT' THEN
+        IF NEW."Status"<>'open' OR NEW."ClosedAt" IS NOT NULL OR NEW."ClosedBy" IS NOT NULL THEN
+            RAISE EXCEPTION 'fiscal_period_must_be_created_open' USING ERRCODE='23514';
+        END IF;
+        IF EXISTS (
+            SELECT 1 FROM public."FiscalPeriods"
+            WHERE "ClinicId"=NEW."ClinicId"
+              AND daterange("StartsOn","EndsOn",'[]') && daterange(NEW."StartsOn",NEW."EndsOn",'[]')
+        ) THEN
+            RAISE EXCEPTION 'fiscal_period_dates_overlap' USING ERRCODE='23514';
+        END IF;
+        RETURN NEW;
+    END IF;
     IF OLD."Status"='closed' THEN
         RAISE EXCEPTION 'closed_fiscal_period_is_immutable' USING ERRCODE='23514';
     END IF;
@@ -326,7 +382,7 @@ $$;
 
 DROP TRIGGER IF EXISTS dental_guard_fiscal_period_update ON public."FiscalPeriods";
 CREATE TRIGGER dental_guard_fiscal_period_update
-BEFORE UPDATE ON public."FiscalPeriods"
+BEFORE INSERT OR UPDATE ON public."FiscalPeriods"
 FOR EACH ROW EXECUTE FUNCTION public.dental_guard_fiscal_period_update();
 
 DO $$
