@@ -5,6 +5,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 : "${DENTAL_DB_PASSWORD:?Set DENTAL_DB_PASSWORD}"
 : "${PGBACKREST_REPO1_CIPHER_PASS:?Set PGBACKREST_REPO1_CIPHER_PASS}"
+(( ${#PGBACKREST_REPO1_CIPHER_PASS} >= 32 )) || { printf '%s\\n' 'Local pgBackRest cipher passphrase must be at least 32 characters.' >&2; exit 2; }
 
 compose=(
   docker compose
