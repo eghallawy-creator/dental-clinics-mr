@@ -40,6 +40,7 @@ services:
       CLAMD_CONF_ReadTimeout: 180
       CLAMD_CONF_MaxThreads: 2
       CLAMD_CONF_MaxQueue: 4
+      CLAMD_CONF_ConcurrentDatabaseReload: 'no'
     ports:
       - "127.0.0.1:3310:3310"
     security_opt:
