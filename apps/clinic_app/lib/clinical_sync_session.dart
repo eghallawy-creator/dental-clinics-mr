@@ -193,6 +193,21 @@ class ClinicalSyncSession {
     }
   }
 
+  Future<void> _waitForFirstSyncAndMarkReady() async {
+    final firstSync = database.database.waitForFirstSync();
+    unawaited(firstSync.then((_) async {
+      if (!_closed && database.isOpen) {
+        await database.markOfflineReady();
+      }
+    }).catchError((Object _) {}));
+    try {
+      await firstSync.timeout(const Duration(seconds: 60));
+      if (!_closed && database.isOpen) await database.markOfflineReady();
+    } catch (_) {
+      if (!await database.isOfflineReady()) rethrow;
+    }
+  }
+
   Future<void> pauseSync() => database.disconnect();
 
   Future<void> resumeOnlineSync() async {
@@ -203,14 +218,7 @@ class ClinicalSyncSession {
     }
     await leaseManager.renewIfNeeded();
     await database.database.connect(connector: activeConnector);
-    try {
-      await database.database.waitForFirstSync().timeout(
-        const Duration(seconds: 60),
-      );
-      await database.markOfflineReady();
-    } catch (_) {
-      if (!await database.isOfflineReady()) rethrow;
-    }
+    await _waitForFirstSyncAndMarkReady();
     _startLeaseMonitor();
   }
 
