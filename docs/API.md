@@ -15,12 +15,38 @@ Copy accessToken to Authorization: Bearer <token> for subsequent requests.
 - GET/POST /api/v1/appointments
 - GET/POST /api/v1/invoices
 - POST /api/v1/payments
+- GET/POST /api/v1/patients/{patientId}/medication-requests
+- POST /api/v1/medication-requests/{id}/sign
+- POST /api/v1/medication-requests/{id}/cancel
+- GET /api/v1/medication-requests/{id}/print-data
 
 Patient creation requires operationId (UUID), name and optional phone. A repeated operationId returns the existing patient. Patient updates require version. Medical notes are appended to visits, never sent to reception by the visits endpoint.
 
 Appointments require patientId, startsAt, endsAt (ISO timestamps), and optional reason. Invoices require patientId, totalMru (decimal) and description. Payments require invoiceId, amountMru, operationId, and method: cash, bankily, masrvi or bank_transfer.
 
-Inter-clinic records, consent and device sync endpoints are NOT implemented.
+Medication requests are tenant-scoped and require a clinical role. Creation produces a draft; only the authenticated prescriber can sign it. Cancellation requires a reason and is versioned. A stable print-data projection is available only for active prescriptions; it deliberately excludes diagnosis and clinical notes. Example create body:
+
+```json
+{
+  "operationId": "UUID",
+  "medicationCode": "OPTIONAL-CODE",
+  "medicationName": "Medication name",
+  "strength": "500 mg",
+  "form": "capsule",
+  "dose": "1 capsule",
+  "route": "oral",
+  "frequency": "every 8 hours",
+  "durationDays": 5,
+  "quantity": 15,
+  "quantityUnit": "capsule",
+  "refillsAllowed": 0,
+  "instructions": "Patient-facing directions",
+  "priority": "routine",
+  "substitutionAllowed": false
+}
+```
+
+The API does not dispense medication or decrement inventory yet; that must be atomic with the future batch/stock ledger. Patient consent, insurer prior authorization and internal financial approvals are separate workflows and are not implemented by this prescription slice.
 
 
 ## Platform Super Admin (separate role)

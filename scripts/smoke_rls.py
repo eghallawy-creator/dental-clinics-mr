@@ -95,7 +95,7 @@ FROM (
                  AND cardinality(p.polroles) = 1
                  AND 0::oid = ANY (p.polroles)
            ) AS public_restrictive
-    FROM unnest(ARRAY['Clinics', 'PlatformAdmins', 'PlatformAuditEvents', 'SubscriptionPlans', 'ClinicSubscriptions', 'Staff', 'Patients', 'Visits', 'DentalChairs', 'Appointments', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts', 'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages', 'TrustedDevices', 'SyncOperationReceipts']::text[]) AS expected(name)
+    FROM unnest(ARRAY['Clinics', 'PlatformAdmins', 'PlatformAuditEvents', 'SubscriptionPlans', 'ClinicSubscriptions', 'Staff', 'Patients', 'Visits', 'DentalChairs', 'Appointments', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts', 'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages', 'TrustedDevices', 'SyncOperationReceipts', 'MedicationRequests']::text[]) AS expected(name)
     LEFT JOIN pg_class c
       ON c.relname = expected.name
      AND c.relnamespace = 'public'::regnamespace
@@ -127,6 +127,7 @@ assert subscription_foreign_keys == "2", subscription_foreign_keys
 print("PASS: subscription history has validated FKs to clinics and plans")
 
 assert run_psql(app_url, 'SELECT count(*) FROM public."Patients"') == "0"
+assert run_psql(app_url, 'SELECT count(*) FROM public."MedicationRequests"') == "0"
 assert run_psql(app_url, 'SELECT count(*) FROM public."Clinics"') == "0"
 print("PASS: no tenant context fails closed on clinic-owned and directory rows")
 
