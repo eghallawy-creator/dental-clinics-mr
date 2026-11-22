@@ -18,6 +18,16 @@ public sealed class ClamAvMedicalFileScannerTests
     }
 
     [Fact]
+    public async Task StreamsPayloadsLargerThanOneProtocolChunk()
+    {
+        var payload = Enumerable.Range(0, 150_000)
+            .Select(index => (byte)(index % 251))
+            .ToArray();
+        var result = await ScanWithResponseAsync("stream: OK", payload);
+        Assert.True(result);
+    }
+
+    [Fact]
     public async Task RejectsAnInfectedFile()
     {
         var result = await ScanWithResponseAsync("stream: Eicar-Test-Signature FOUND");
@@ -71,8 +81,9 @@ public sealed class ClamAvMedicalFileScannerTests
         }
     }
 
-    private static async Task<bool> ScanWithResponseAsync(string response)
+    private static async Task<bool> ScanWithResponseAsync(string response, byte[]? payload = null)
     {
+        payload ??= "synthetic-file"u8.ToArray();
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -101,7 +112,7 @@ public sealed class ClamAvMedicalFileScannerTests
                 await received.WriteAsync(chunk);
             }
 
-            Assert.Equal("synthetic-file"u8.ToArray(), received.ToArray());
+            Assert.Equal(payload, received.ToArray());
             await stream.WriteAsync(Encoding.ASCII.GetBytes(response + "\0"));
         });
 
@@ -117,7 +128,7 @@ public sealed class ClamAvMedicalFileScannerTests
                 }));
 
             var result = await scanner.IsCleanAsync(
-                "synthetic-file"u8.ToArray(),
+                payload,
                 CancellationToken.None);
 
             await server;
