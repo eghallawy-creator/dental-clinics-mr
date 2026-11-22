@@ -30,10 +30,12 @@ with the root or migration login. Use distinct roles:
    EF Core `EnsureCreated`, or EF Core will skip creating the application schema.
 6. Apply the RLS migration as `dental_migrator`:
    `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261121_postgres_rls_tenant_isolation.sql`.
-7. Bootstrap synthetic clinic owners and the platform operator:
+7. If enabling medical-file storage, apply the additive metadata/RLS migration after the base tenant migration:
+   `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_medical_files_rls.sql`.
+8. Bootstrap synthetic clinic owners and the platform operator:
    `dotnet run --project backend/Dental.Api -- --bootstrap-demo`, then
    `dotnet run --project backend/Dental.Api -- --bootstrap-platform-admin`.
-8. Start the API using only `ConnectionStrings__Default` (dental_app).
+9. Start the API using only `ConnectionStrings__Default` (dental_app).
 
 The Development bootstrap command is not a production migration runner. It is
 available only with `ASPNETCORE_ENVIRONMENT=Development` and
@@ -62,7 +64,7 @@ Before applying this migration to any database with data:
 
 The migration uses `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY`
 on every clinic-owned table, the clinic directory, and platform identity/audit
-tables. Policies use transaction-local `app.clinic_id` and `app.actor_role`;
+tables. Each relation has a permissive policy scoped to `dental_app` and `dental_migrator`, plus a restrictive `PUBLIC` floor so later permissive policies cannot widen access. Policies use transaction-local `app.clinic_id` and `app.actor_role`;
 application requests must set them inside a transaction. This is compatible
 with transaction-pooling connection reuse.
 
