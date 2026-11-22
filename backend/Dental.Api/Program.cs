@@ -37,7 +37,14 @@ builder.Services.AddSingleton<IPasswordHasher<StaffUser>,PasswordHasher<StaffUse
 builder.Services.AddSingleton<IPasswordHasher<PlatformAdmin>,PasswordHasher<PlatformAdmin>>();
 builder.Services.AddSingleton<IMedicalObjectStore>(sp => MedicalObjectStoreFactory.Create(
     sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IHostEnvironment>()));
-builder.Services.Configure<MedicalFileScannerOptions>(config.GetSection("MedicalFileScanner"));
+builder.Services.AddOptions<MedicalFileScannerOptions>()
+    .Bind(config.GetSection("MedicalFileScanner"))
+    .Validate(o => !string.IsNullOrWhiteSpace(o.Host) &&
+        o.Port is >= 1 and <= 65535 &&
+        o.ConnectTimeoutSeconds is >= 1 and <= 30 &&
+        o.ScanTimeoutSeconds is >= 10 and <= 600,
+        "MedicalFileScanner host, port or timeout settings are invalid.")
+    .ValidateOnStart();
 builder.Services.AddSingleton<IMedicalFileScanner, ClamAvMedicalFileScanner>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o=>{
     o.MapInboundClaims=false;
