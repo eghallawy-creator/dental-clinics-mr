@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SSE-KMS and OpenBao key-rotation round-trip using synthetic bytes only."""
+"""SSE-KMS, OpenBao rotation and synthetic key backup/restore using test bytes only."""
 import json
 import os
 import time
