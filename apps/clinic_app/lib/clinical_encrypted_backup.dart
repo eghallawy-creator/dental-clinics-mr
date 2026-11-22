@@ -155,19 +155,21 @@ class ClinicalEncryptedBackup {
         final plainLength = min(chunkSize, remaining);
         final plaintext = await _readExact(input, plainLength, 'chunk $chunkIndex');
         final nonce = _randomBytes(_cipher.nonceLength);
-        final box = await _cipher.encrypt(
-          plaintext,
-          secretKey: SecretKey(key),
-          nonce: nonce,
-          aad: _associatedData(clinicHash, chunkIndex, plainLength),
-        );
+        try {
+          final box = await _cipher.encrypt(
+            plaintext,
+            secretKey: SecretKey(key),
+            nonce: nonce,
+            aad: _associatedData(clinicHash, chunkIndex, plainLength),
+          );
 
-        await output.writeFrom(_uint32(plainLength));
-        await output.writeFrom(box.nonce);
-        await output.writeFrom(box.mac.bytes);
-        await output.writeFrom(box.cipherText);
-
-        plaintext.fillRange(0, plaintext.length, 0);
+          await output.writeFrom(_uint32(plainLength));
+          await output.writeFrom(box.nonce);
+          await output.writeFrom(box.mac.bytes);
+          await output.writeFrom(box.cipherText);
+        } finally {
+          plaintext.fillRange(0, plaintext.length, 0);
+        }
         remaining -= plainLength;
         chunkIndex++;
       }
@@ -268,8 +270,11 @@ class ClinicalEncryptedBackup {
         if (plaintext.length != recordLength) {
           throw const FormatException('Decrypted clinical backup chunk has an invalid length.');
         }
-        await output.writeFrom(plaintext);
-        plaintext.fillRange(0, plaintext.length, 0);
+        try {
+          await output.writeFrom(plaintext);
+        } finally {
+          plaintext.fillRange(0, plaintext.length, 0);
+        }
         remaining -= recordLength;
         chunkIndex++;
       }
