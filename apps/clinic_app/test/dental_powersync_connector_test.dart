@@ -56,6 +56,7 @@ void main() {
           'accessToken': 'FAKE_SHORT_LIVED_SYNC_JWT',
           'expiresInSeconds': 300,
           'audience': 'dental-powersync',
+          'endpoint': 'http://127.0.0.1:${server.port}',
           'deviceId': 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f2',
         }));
       } else {
