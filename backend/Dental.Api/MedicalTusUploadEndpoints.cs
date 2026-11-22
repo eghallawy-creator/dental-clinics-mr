@@ -86,18 +86,26 @@ public static class MedicalTusUploadEndpoints
         return endpoints;
     }
 
-    private static Task ValidateBeforeCreateAsync(BeforeCreateContext context)
+    private static async Task ValidateBeforeCreateAsync(BeforeCreateContext context)
     {
-        if (!TryGetPrincipalContext(context.HttpContext.User, out var clinicId, out var actorId, out _))
+        var http = context.HttpContext;
+        var environment = http.RequestServices.GetRequiredService<IWebHostEnvironment>();
+        if (!IsSecureTransport(http, environment))
+        {
+            context.FailRequest(HttpStatusCode.BadRequest, "medical_files_requires_https");
+            return;
+        }
+
+        if (!TryGetPrincipalContext(http.User, out var clinicId, out var actorId, out var role))
         {
             context.FailRequest(HttpStatusCode.Unauthorized, "medical_upload_unauthorized");
-            return Task.CompletedTask;
+            return;
         }
 
         if (context.UploadLengthIsDeferred || context.UploadLength is < 1 or > MedicalFileEndpoints.MaxFileBytes)
         {
             context.FailRequest(HttpStatusCode.RequestEntityTooLarge, "medical_upload_size_invalid");
-            return Task.CompletedTask;
+            return;
         }
 
         if (!TryReadMetadata(context.Metadata, out var metadata) ||
@@ -106,10 +114,10 @@ public static class MedicalTusUploadEndpoints
             !AllowedMetadataKeys(context.Metadata))
         {
             context.FailRequest(HttpStatusCode.BadRequest, "medical_upload_metadata_invalid");
-            return Task.CompletedTask;
+            return;
         }
 
-        var routePatient = context.HttpContext.Request.RouteValues["patientId"]?.ToString();
+        var routePatient = http.Request.RouteValues["patientId"]?.ToString();
         if (!Guid.TryParse(routePatient, out var patientId) ||
             metadata.PatientId != patientId ||
             metadata.OperationId == Guid.Empty ||
@@ -117,9 +125,27 @@ public static class MedicalTusUploadEndpoints
             !IsAllowedContentType(metadata.ContentType))
         {
             context.FailRequest(HttpStatusCode.BadRequest, "medical_upload_metadata_invalid");
+            return;
         }
 
-        return Task.CompletedTask;
+        try
+        {
+            var db = http.RequestServices.GetRequiredService<DentalDb>();
+            var configuration = http.RequestServices.GetRequiredService<IConfiguration>();
+            if (!await HasTenantAccessAsync(
+                db, configuration, clinicId, actorId, role, patientId, http.RequestAborted))
+                context.FailRequest(HttpStatusCode.NotFound, "medical_upload_not_found");
+        }
+        catch (OperationCanceledException) when (http.RequestAborted.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            http.RequestServices.GetRequiredService<ILogger<MedicalTusUploadEndpoints>>()
+                .LogError(exception, "Medical tus creation authorization failed closed.");
+            context.FailRequest(HttpStatusCode.ServiceUnavailable, "medical_upload_authorization_unavailable");
+        }
     }
 
     private static async Task AuthorizeTusRequestAsync(AuthorizeContext context, TusDiskStore store)
