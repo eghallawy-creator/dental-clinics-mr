@@ -42,6 +42,7 @@ def check() -> None:
     assert len(queries) == 1, "Expected exactly one explicit synthetic patient stream"
     validate_query(queries[0])
     assert "edition: 3" in rules
+    assert "::" not in rules, "Use Sync Streams-supported CAST syntax"
     assert "jwks_uri: http://jwks-synthetic/jwks.json" in rules
     assert 'audience: ["dental-powersync"]' in rules
     assert "supabase:" not in rules and "PS_LAB_JWT_SECRET" not in rules
