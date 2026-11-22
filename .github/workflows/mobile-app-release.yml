@@ -1,0 +1,152 @@
+name: Flutter store release (manual and protected)
+
+run-name: Mobile store release — ${{ inputs.target }} — build ${{ inputs.build_number }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Destination for the signed build"
+        type: choice
+        required: true
+        default: android-internal
+        options:
+          - android-internal
+          - ios-testflight
+          - both
+      build_number:
+        description: "Unique positive build number for this app version"
+        type: string
+        required: true
+      confirm_upload:
+        description: "Explicitly authorize upload to the selected private testing destination"
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-store-release-${{ inputs.target }}-${{ inputs.build_number }}
+  cancel-in-progress: false
+
+jobs:
+  android-internal:
+    name: Sign Android AAB and upload draft to Play Internal
+    if: ${{ inputs.confirm_upload && (inputs.target == 'android-internal' || inputs.target == 'both') }}
+    runs-on: ubuntu-latest
+    environment: android-release
+    timeout-minutes: 60
+    env:
+      BUILD_NUMBER: ${{ inputs.build_number }}
+      CONFIRM_PLAY_UPLOAD: "true"
+      API_BASE_URL: ${{ secrets.API_BASE_URL }}
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      PLAY_STORE_JSON_KEY: ${{ secrets.PLAY_STORE_JSON_KEY }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@4cab68ce0f1c7c924f688bff4792e044f1aeb30c
+        with:
+          channel: stable
+          flutter-version: "3.50.1"
+          cache: true
+          pub-cache: true
+      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18
+        with:
+          ruby-version: "3.3.14"
+          bundler-cache: true
+      - name: Verify release inputs are present
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f apps/clinic_app/pubspec.lock
+          test -f Gemfile.lock
+          test -n "$API_BASE_URL"
+          test -n "$ANDROID_KEYSTORE_BASE64"
+          test -n "$ANDROID_STORE_PASSWORD"
+          test -n "$ANDROID_KEY_PASSWORD"
+          test -n "$ANDROID_KEY_ALIAS"
+          test -n "$PLAY_STORE_JSON_KEY"
+      - name: Build, sign, verify and upload draft to Play Internal
+        run: bundle exec fastlane android release
+      - name: Retain signed Android release artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dental-clinics-mr-android-aab-${{ inputs.build_number }}
+          path: apps/clinic_app/build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: ignore
+          retention-days: 30
+
+  ios-testflight:
+    name: Sign iOS IPA and upload to TestFlight
+    if: ${{ inputs.confirm_upload && (inputs.target == 'ios-testflight' || inputs.target == 'both') }}
+    runs-on: macos-26
+    environment: ios-release
+    timeout-minutes: 75
+    env:
+      BUILD_NUMBER: ${{ inputs.build_number }}
+      CONFIRM_TESTFLIGHT_UPLOAD: "true"
+      API_BASE_URL: ${{ secrets.API_BASE_URL }}
+      APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
+      MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+      MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.MATCH_GIT_BASIC_AUTHORIZATION }}
+      IOS_BUNDLE_ID: "com.dentalclinics.mr"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Select Xcode 26.6 and verify iOS 26 SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo xcode-select --switch /Applications/Xcode_26.6.app
+          xcodebuild -version
+          IOS_SDK="$(xcrun --sdk iphoneos --show-sdk-version)"
+          case "$IOS_SDK" in
+            26.*|27.*) echo "Supported iOS SDK: $IOS_SDK" ;;
+            *) echo "::error::App Store uploads require Xcode 26+ and iOS 26 SDK; found $IOS_SDK"; exit 1 ;;
+          esac
+      - uses: subosito/flutter-action@4cab68ce0f1c7c924f688bff4792e044f1aeb30c
+        with:
+          channel: stable
+          flutter-version: "3.50.1"
+          cache: true
+          pub-cache: true
+      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18
+        with:
+          ruby-version: "3.3.14"
+          bundler-cache: true
+      - name: Verify release inputs are present
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f apps/clinic_app/pubspec.lock
+          test -f Gemfile.lock
+          test -n "$API_BASE_URL"
+          test -n "$APP_STORE_CONNECT_API_KEY_ID"
+          test -n "$APP_STORE_CONNECT_ISSUER_ID"
+          test -n "$APP_STORE_CONNECT_API_KEY_BASE64"
+          test -n "$APPLE_TEAM_ID"
+          test -n "$MATCH_GIT_URL"
+          test -n "$MATCH_PASSWORD"
+      - name: Build, sign and upload to TestFlight
+        run: bundle exec fastlane ios testflight
+      - name: Retain signed iOS release artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dental-clinics-mr-ios-ipa-${{ inputs.build_number }}
+          path: apps/clinic_app/build/ios/ipa/*.ipa
+          if-no-files-found: ignore
+          retention-days: 30
