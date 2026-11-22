@@ -21,7 +21,7 @@ plus PostgreSQL row-level security as the database boundary. The ordered RLS bou
   transaction-local `app.clinic_id` value.
 - The shared clinic directory permits a clinic to resolve only its own row.
   Platform administrators can view/update clinic metadata, but not clinical rows.
-- PlatformAdmins, PlatformAuditEvents, SubscriptionPlans and ClinicSubscriptions require a valid signed platform-admin context.
+- PlatformAdmins, PlatformAuditEvents, SubscriptionPlans and ClinicSubscriptions require a valid signed platform-admin context bound in PostgreSQL to the reserved all-zero platform tenant ID; a platform_admin role signed for an ordinary clinic ID is rejected.
 - Platform admins may INSERT a first clinic owner during provisioning, but the Staff policy's USING predicate remains clinic-scoped, so platform admins cannot SELECT, UPDATE or DELETE cross-clinic Staff rows. A boolean-only SECURITY DEFINER function checks duplicate email in a signed platform context.
 - Composite foreign keys include ClinicId, preventing cross-clinic references
   even when an attacker supplies a valid ID belonging to another clinic.
