@@ -140,6 +140,30 @@ COMMIT;
 """)
 assert run_psql(app_url, 'SELECT count(*) FROM public."MedicalFiles"') == "0"
 print("PASS: MedicalFiles fails closed without tenant context")
+
+medical_policy_shape = run_psql(admin_url, """
+SELECT count(*)
+FROM pg_policy p
+WHERE p.polrelid = 'public."MedicalFiles"'::regclass
+  AND p.polcmd = '*'
+  AND (
+      (p.polname = 'clinic_isolation'
+       AND p.polpermissive
+       AND cardinality(p.polroles) = 2
+       AND 'dental_app'::regrole::oid = ANY (p.polroles)
+       AND 'dental_migrator'::regrole::oid = ANY (p.polroles)
+       AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_current_clinic_id%'
+       AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_current_clinic_id%')
+      OR
+      (p.polname = 'clinic_isolation_floor'
+       AND NOT p.polpermissive
+       AND p.polroles = ARRAY[0::oid]
+       AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_current_clinic_id%'
+       AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_current_clinic_id%')
+  )
+""")
+assert medical_policy_shape == "2", medical_policy_shape
+print("PASS: MedicalFiles has both the permissive app/migrator policy and restrictive PUBLIC tenant floor")
 file_visibility = run_psql(app_url, f"""
 BEGIN;
 SELECT set_config('app.clinic_id', '{clinic_a}', true);

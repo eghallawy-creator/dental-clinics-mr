@@ -4,9 +4,8 @@ using System.Text;
 namespace Dental.Api;
 
 /// <summary>
-/// Signs the transaction-local tenant and role settings. A database client with only
-/// dental_app credentials can change custom GUCs, but cannot forge a different tenant
-/// context without the separate 256-bit key held by the API secret store.
+/// Signs transaction-local tenant and role settings. The API holds the 256-bit key;
+/// PostgreSQL independently verifies the signature against its protected secret row.
 /// </summary>
 public static class RlsTenantContext
 {
@@ -23,24 +22,62 @@ public static class RlsTenantContext
         {
             var key = Convert.FromHexString(encoded);
             if (key.Length != KeyBytes)
-                throw new InvalidOperationException("DENTAL_RLS_HMAC_KEY must be exactly 32 bytes.");
+            {
+                CryptographicOperations.ZeroMemory(key);
+                throw new InvalidOperationException(
+                    "DENTAL_RLS_HMAC_KEY must be exactly 32 bytes.");
+            }
+
             return key;
         }
         catch (FormatException exception)
         {
-            throw new InvalidOperationException("DENTAL_RLS_HMAC_KEY must contain hexadecimal characters only.", exception);
+            throw new InvalidOperationException(
+                "DENTAL_RLS_HMAC_KEY must contain hexadecimal characters only.",
+                exception);
         }
     }
 
-    public static void ValidateKey(IConfiguration config) => _ = ReadKey(config);
+    public static void ValidateKey(IConfiguration config)
+    {
+        var key = ReadKey(config);
+        CryptographicOperations.ZeroMemory(key);
+    }
 
-    public static string CreateSignature(Guid clinicId, string role, IConfiguration config)
+    public static string CreateSignature(
+        Guid clinicId,
+        string role,
+        IConfiguration config)
     {
         if (string.IsNullOrWhiteSpace(role))
-            throw new ArgumentException("A role is required for RLS context.", nameof(role));
+            throw new ArgumentException(
+                "A role is required for RLS context.", nameof(role));
 
-        var payload = Encoding.UTF8.GetBytes(clinicId.ToString("D") + "|" + role);
-        var signature = HMACSHA256.HashData(ReadKey(config), payload);
-        return Convert.ToHexString(signature).ToLowerInvariant();
+        // The all-zero GUID is the reserved platform tenant, not an invalid
+        // clinic ID. It is valid only when paired with the platform-admin role.
+        var isPlatformRole = string.Equals(
+            role, Roles.PlatformAdmin, StringComparison.Ordinal);
+
+        var isPlatformTenant = string.Equals(
+            clinicId.ToString("D"),
+            Security.PlatformTenantId,
+            StringComparison.OrdinalIgnoreCase);
+
+        if (isPlatformRole != isPlatformTenant)
+            throw new UnauthorizedAccessException(
+                "Platform-admin role and reserved platform tenant ID must be used together.");
+
+        var key = ReadKey(config);
+        try
+        {
+            var payload = Encoding.UTF8.GetBytes(
+                clinicId.ToString("D") + "|" + role);
+            var signature = HMACSHA256.HashData(key, payload);
+            return Convert.ToHexString(signature).ToLowerInvariant();
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
     }
 }

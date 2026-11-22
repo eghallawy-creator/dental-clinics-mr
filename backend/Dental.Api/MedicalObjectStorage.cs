@@ -89,13 +89,30 @@ public sealed class DisabledMedicalObjectStore : IMedicalObjectStore
 
 public sealed class SeaweedS3ObjectStore(IAmazonS3 client, string bucket) : IMedicalObjectStore, IDisposable
 {
+    private const string ObjectKeyPrefix = "medical-files/";
+
     public bool IsConfigured => true;
+
+    public static bool IsValidObjectKey(string? objectKey)
+    {
+        if (objectKey is null || !objectKey.StartsWith(ObjectKeyPrefix, StringComparison.Ordinal))
+            return false;
+        var suffix = objectKey[ObjectKeyPrefix.Length..];
+        return suffix.Length == 32 &&
+               Guid.TryParseExact(suffix, "N", out var id) &&
+               string.Equals(id.ToString("N"), suffix, StringComparison.Ordinal);
+    }
+
+    private static void ValidateObjectKey(string objectKey)
+    {
+        if (!IsValidObjectKey(objectKey))
+            throw new ArgumentException("Invalid server-generated medical object key.", nameof(objectKey));
+    }
 
     public async Task PutAsync(
         string objectKey, byte[] content, string contentType, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(objectKey) || objectKey.StartsWith('/') || objectKey.Contains(".."))
-            throw new ArgumentException("Invalid server-generated object key.", nameof(objectKey));
+        ValidateObjectKey(objectKey);
 
         await using var stream = new MemoryStream(content, writable: false);
         var request = new PutObjectRequest
@@ -114,6 +131,7 @@ public sealed class SeaweedS3ObjectStore(IAmazonS3 client, string bucket) : IMed
 
     public async Task<byte[]> GetAsync(string objectKey, CancellationToken cancellationToken)
     {
+        ValidateObjectKey(objectKey);
         using var response = await client.GetObjectAsync(new GetObjectRequest
         {
             BucketName = bucket,
@@ -146,12 +164,15 @@ public sealed class SeaweedS3ObjectStore(IAmazonS3 client, string bucket) : IMed
         }
     }
 
-    public Task DeleteAsync(string objectKey, CancellationToken cancellationToken) =>
-        client.DeleteObjectAsync(new DeleteObjectRequest
+    public Task DeleteAsync(string objectKey, CancellationToken cancellationToken)
+    {
+        ValidateObjectKey(objectKey);
+        return client.DeleteObjectAsync(new DeleteObjectRequest
         {
             BucketName = bucket,
             Key = objectKey
         }, cancellationToken);
+    }
 
     public void Dispose() => client.Dispose();
 }

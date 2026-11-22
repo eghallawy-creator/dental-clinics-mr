@@ -81,7 +81,13 @@ ALTER TABLE public."MedicalFiles" VALIDATE CONSTRAINT "FK_MedicalFiles_Staff_Cli
 ALTER TABLE public."MedicalFiles" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."MedicalFiles" FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS clinic_isolation ON public."MedicalFiles";
+DROP POLICY IF EXISTS clinic_isolation_floor ON public."MedicalFiles";
 CREATE POLICY clinic_isolation ON public."MedicalFiles"
+    AS PERMISSIVE FOR ALL TO dental_app, dental_migrator
+    USING ("ClinicId" = (SELECT public.dental_current_clinic_id()))
+    WITH CHECK ("ClinicId" = (SELECT public.dental_current_clinic_id()));
+CREATE POLICY clinic_isolation_floor ON public."MedicalFiles"
+    AS RESTRICTIVE FOR ALL TO PUBLIC
     USING ("ClinicId" = (SELECT public.dental_current_clinic_id()))
     WITH CHECK ("ClinicId" = (SELECT public.dental_current_clinic_id()));
 

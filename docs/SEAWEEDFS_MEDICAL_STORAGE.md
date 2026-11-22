@@ -16,8 +16,8 @@ The source snapshot's `weed/command/mini.go` exposes `-s3.encryptVolumeData`, `-
 - `MedicalFiles` metadata is stored in PostgreSQL with the Finbuckle tenant filter, composite patient/staff foreign keys, unique per-clinic operation IDs, a FORCE-RLS policy and an RLS startup-guard requirement.
 - Upload route: `POST /api/v1/patients/{patientId}/medical-files`. It expects a raw binary request body, `X-Operation-Id`, `X-File-Name` and a matching `Content-Type`. Max size: 64 MiB. Accepted signatures: PNG, JPEG, PDF and DICOM (DICM preamble).
 - List route: `GET /api/v1/patients/{patientId}/medical-files`. It returns metadata only and never returns object keys. List/upload/download responses are marked `Cache-Control: no-store`.
-- Download route: `GET /api/v1/patients/{patientId}/medical-files/{fileId}`. It checks tenant+patient metadata before object access, verifies byte length and SHA-256, and sends `no-store` / `nosniff` headers. The transfer slot remains held until the response finishes; API and S3 temporary download buffers are zeroed after use.
-- Upload requests ask S3 for SSE-S3 AES256, and the API refuses the write/read path unless SeaweedFS confirms AES256 in the S3 response. Upload buffers are zeroed on every return path; list/upload metadata responses are marked no-store. Upload payload buffers are zeroed after scanning/storage on every return path. The lab supplies a KEK and wrapping passphrase; CI runs a synthetic put/head/get/delete round-trip and checks the S3 encryption response. The dedicated runtime workflow starts the pinned SeaweedFS 4.54 image and performs an authenticated bucket check plus synthetic put/head/get/delete.
+- Download route: `GET /api/v1/patients/{patientId}/medical-files/{fileId}`. It checks tenant+patient metadata before object access, verifies byte length and SHA-256, and sends `no-store` / `nosniff` headers.
+- Upload requests ask S3 for SSE-S3 AES256, and the API refuses the write/read path unless SeaweedFS confirms AES256 in the S3 response. Upload payload buffers are zeroed after scanning/storage on every return path. The lab supplies a KEK and wrapping passphrase; CI runs a synthetic put/head/get/delete round-trip and checks the S3 encryption response. The dedicated runtime workflow starts the pinned SeaweedFS 4.54 image and performs an authenticated bucket check plus synthetic put/head/get/delete.
 - A transaction compensation hook is registered before the S3 PUT so ambiguous network failures are also followed by a best-effort delete; it removes the object if the metadata transaction returns an error or fails to commit. A process/power loss between object upload and DB commit can still leave an orphan; a durable reconciliation worker is not implemented.
 
 ## Local synthetic lab
@@ -87,3 +87,6 @@ ClamAV is configured with `StreamMaxLength=80M`, `MaxFileSize=80M`, `MaxScanSize
 - [ ] Independent penetration test, Mauritania privacy/legal review and explicit owner approval
 
 A green CI run is necessary but is not clinical or production security certification.
+
+
+The backend verifies that S3 confirms `AES256` on both object creation and retrieval; an object without that confirmation is rejected. Server-generated object keys are constrained to the exact `medical-files/{32 lowercase hex}` format for PUT/GET/DELETE. Temporary download buffers are cleared after the response completes.
