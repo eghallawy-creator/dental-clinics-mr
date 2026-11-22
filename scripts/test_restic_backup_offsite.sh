@@ -101,6 +101,7 @@ export RESTIC_REPOSITORY="s3:https://example.invalid/dental-clinic/medical-objec
 export RESTIC_PASSWORD_FILE="$work/password"
 export RESTIC_CACHE_DIR="$work/cache"
 export DENTAL_BACKUP_SOURCE_DIR="$work/source"
+export DENTAL_MEDICAL_SOURCE_BUCKET="dental-medical-files"
 export AWS_ACCESS_KEY_ID="synthetic-access-key"
 export AWS_SECRET_ACCESS_KEY="synthetic-secret-key"
 export AWS_DEFAULT_REGION="us-east-1"
