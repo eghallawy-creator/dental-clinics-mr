@@ -12,7 +12,6 @@ streams:
       SELECT
         "Id" AS id,
         "OperationId" AS operation_id,
-        "OperationId" AS operation_id,
         "Name" AS name,
         "Phone" AS phone,
         "Version" AS version,
@@ -40,7 +39,6 @@ streams:
     query: |
       SELECT
         "Id" AS id,
-        "OperationId" AS operation_id,
         "OperationId" AS operation_id,
         "PatientId" AS patient_id,
         "DentistId" AS dentist_id,
@@ -93,7 +91,6 @@ streams:
       SELECT
         "Id" AS id,
         "OperationId" AS operation_id,
-        "OperationId" AS operation_id,
         "PatientId" AS patient_id,
         "TotalMru"::text AS total_mru,
         "Description" AS description
@@ -107,7 +104,6 @@ streams:
       SELECT
         "Id" AS id,
         "OperationId" AS operation_id,
-        "OperationId" AS operation_id,
         "InvoiceId" AS invoice_id,
         "AmountMru"::text AS amount_mru,
         "Method" AS method
@@ -120,7 +116,6 @@ streams:
     query: |
       SELECT
         "Id" AS id,
-        "OperationId" AS operation_id,
         "OperationId" AS operation_id,
         "PatientId" AS patient_id,
         "Category" AS category,
@@ -157,7 +152,6 @@ streams:
       SELECT
         "Id" AS id,
         "OperationId" AS operation_id,
-        "OperationId" AS operation_id,
         "PatientId" AS patient_id,
         "ToothFdi" AS tooth_fdi,
         "ProcedureName" AS procedure_name,
@@ -174,7 +168,6 @@ streams:
     query: |
       SELECT
         "Id" AS id,
-        "OperationId" AS operation_id,
         "OperationId" AS operation_id,
         "PatientId" AS patient_id,
         "LabName" AS lab_name,
