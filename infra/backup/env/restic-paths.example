@@ -1,0 +1,5 @@
+# Copy to /etc/dental-backup/restic-paths.txt.
+# Replace these examples with real, approved export/mount paths before enabling the timer.
+# One absolute path per line. No wildcards. Do not include PostgreSQL's live data directory.
+/mnt/dental-clinical-exports
+/mnt/dental-object-store-export

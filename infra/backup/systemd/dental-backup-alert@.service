@@ -1,0 +1,8 @@
+[Unit]
+Description=Notify operator about failed dental backup unit
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/dental-backup/alerts.env
+ExecStart=/opt/dental-clinics-mr/scripts/backup_alert.sh %i
+UMask=0077

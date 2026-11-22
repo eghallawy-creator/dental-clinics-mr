@@ -1,0 +1,111 @@
+name: pgBackRest synthetic backup and PITR restore
+
+on:
+  workflow_call:
+  pull_request:
+    paths:
+      - '.github/workflows/pgbackrest-synthetic.yml'
+      - 'infra/backup/**'
+      - 'infra/compose.yaml'
+      - 'scripts/drill_pgbackrest_*.sh'
+      - 'scripts/pgbackrest_*.sh'
+      - 'scripts/validate_offsite_s3_host.py'
+      - 'scripts/validate_restic_source.py'
+      - 'scripts/test_offsite_s3_host.py'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/pgbackrest-synthetic.yml'
+      - 'infra/backup/**'
+      - 'infra/compose.yaml'
+      - 'scripts/drill_pgbackrest_*.sh'
+      - 'scripts/pgbackrest_*.sh'
+      - 'scripts/validate_offsite_s3_host.py'
+      - 'scripts/validate_restic_source.py'
+      - 'scripts/test_offsite_s3_host.py'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pgbackrest-synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DENTAL_DB_PASSWORD: "Synthetic-CI-Database-Password-Only"
+      PGBACKREST_REPO1_CIPHER_PASS: "Synthetic-CI-pgBackRest-Local-Encryption-Passphrase-Only-0123456789"
+      PGBACKREST_S3_BUCKET: dental-backup-synthetic
+      PGBACKREST_S3_ENDPOINT: seaweedfs
+      PGBACKREST_S3_PORT: "8333"
+      PGBACKREST_S3_REGION: us-east-1
+      PGBACKREST_S3_VERIFY_TLS: "n"
+      PGBACKREST_S3_ACCESS_KEY: synthetic-backup-access-key
+      PGBACKREST_S3_SECRET_KEY: synthetic-backup-secret-key-only
+      PGBACKREST_S3_CIPHER_PASS: "Synthetic-CI-pgBackRest-Remote-Encryption-Passphrase-Only-0123456789"
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+
+      - name: Check script syntax and opt-in safety guard
+        run: |
+          bash -n scripts/drill_pgbackrest_synthetic.sh
+          bash -n scripts/drill_pgbackrest_s3_synthetic.sh
+          bash -n scripts/pgbackrest_init.sh
+          bash -n scripts/pgbackrest_backup.sh
+          bash -n scripts/restic_backup.sh
+          bash -n scripts/backup_alert.sh
+          bash -n scripts/test_restic_backup.sh
+          bash -n scripts/pgbackrest_verify.sh
+          bash -n scripts/restic_verify.sh
+          for script in scripts/pgbackrest_backup.sh scripts/pgbackrest_verify.sh scripts/restic_backup.sh scripts/restic_verify.sh scripts/backup_alert.sh scripts/restic_backup_offsite.sh; do
+            test -x "$script"
+          done
+          bash -n scripts/restic_backup_offsite.sh
+          python3 scripts/test_offsite_s3_host.py
+          bash -n scripts/test_restic_backup_offsite.sh
+          bash -n scripts/restic_init_offsite.sh
+          bash scripts/test_restic_backup_offsite.sh
+          bash scripts/test_restic_backup.sh
+          bash -n scripts/pgbackrest_backup.sh
+          if DENTAL_BACKUP_DRILL_CONFIRM= bash scripts/drill_pgbackrest_synthetic.sh 2>/dev/null; then
+            echo "ERROR: synthetic backup drill bypassed its opt-in safety guard"
+            exit 1
+          fi
+          if DENTAL_BACKUP_S3_LAB_CONFIRM= bash scripts/drill_pgbackrest_s3_synthetic.sh 2>/dev/null; then
+            echo "ERROR: remote S3 drill bypassed its opt-in safety guard"
+            exit 1
+          fi
+
+      - name: Run encrypted full-backup and PITR restore drill with fake rows only
+        env:
+          DENTAL_BACKUP_DRILL_CONFIRM: SYNTHETIC_ONLY
+          DENTAL_BACKUP_DRILL_REPORT: ${{ runner.temp }}/pgbackrest-drill-result.json
+        run: bash scripts/drill_pgbackrest_synthetic.sh
+
+      - name: Run encrypted remote SeaweedFS S3 backup and PITR restore with fake rows only
+        env:
+          DENTAL_BACKUP_S3_LAB_CONFIRM: SYNTHETIC_ONLY
+          DENTAL_BACKUP_S3_DRILL_REPORT: ${{ runner.temp }}/pgbackrest-s3-drill-result.json
+        run: bash scripts/drill_pgbackrest_s3_synthetic.sh
+
+      - name: Upload machine-readable remote S3 PITR evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pgbackrest-s3-pitr-evidence
+          path: ${{ runner.temp }}/pgbackrest-s3-drill-result.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload machine-readable local PITR evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pgbackrest-pitr-evidence
+          path: ${{ runner.temp }}/pgbackrest-drill-result.json
+          if-no-files-found: ignore
+          retention-days: 14

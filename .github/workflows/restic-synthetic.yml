@@ -1,29 +1,165 @@
 name: Synthetic-only restic backup drill
+
 on:
+  workflow_call:
   pull_request:
     paths:
-      - "scripts/drill_restic_synthetic.sh"
-      - ".github/workflows/restic-synthetic.yml"
+      - '.github/workflows/restic-synthetic.yml'
+      - 'infra/backup/**'
+      - 'infra/compose.yaml'
+      - 'scripts/drill_restic_*.sh'
+      - 'scripts/restic_*.sh'
+      - 'scripts/test_restic_*.sh'
+      - 'scripts/backup_alert.sh'
+      - 'scripts/backup_openbao_snapshot.sh'
+      - 'scripts/test_openbao_snapshot_backup.sh'
+      - 'scripts/validate_restic_source.py'
+      - 'scripts/validate_offsite_s3_host.py'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/restic-synthetic.yml'
+      - 'infra/backup/**'
+      - 'infra/compose.yaml'
+      - 'scripts/drill_restic_*.sh'
+      - 'scripts/restic_*.sh'
+      - 'scripts/test_restic_*.sh'
+      - 'scripts/backup_alert.sh'
+      - 'scripts/backup_openbao_snapshot.sh'
+      - 'scripts/test_openbao_snapshot_backup.sh'
+      - 'scripts/validate_offsite_s3_host.py'
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
+
 jobs:
   restic-synthetic:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+
       - name: Check opt-in safety guard and bash syntax
         run: |
           bash -n scripts/drill_restic_synthetic.sh
+          bash -n scripts/drill_restic_s3_synthetic.sh
+          bash -n scripts/restic_backup.sh
+          bash -n scripts/test_restic_backup.sh
+          bash -n scripts/backup_alert.sh
+          bash -n scripts/restic_verify.sh
+          for script in scripts/pgbackrest_backup.sh scripts/pgbackrest_verify.sh scripts/restic_backup.sh scripts/restic_verify.sh scripts/backup_alert.sh scripts/restic_backup_offsite.sh; do
+            test -x "$script"
+          done
+          bash -n scripts/restic_backup_offsite.sh
+          bash -n scripts/backup_openbao_snapshot.sh
+          bash -n scripts/test_openbao_snapshot_backup.sh
+          python3 -m py_compile scripts/validate_offsite_s3_host.py
+          python3 -m py_compile scripts/validate_restic_source.py
+          bash -n scripts/test_restic_backup_offsite.sh
+          bash -n scripts/restic_init_offsite.sh
+          if bash scripts/restic_init_offsite.sh 2>/dev/null; then
+            echo "ERROR: Restic initialization bypassed its explicit confirmation guard"
+            exit 1
+          fi
+          bash scripts/test_restic_backup_offsite.sh
+          bash scripts/test_openbao_snapshot_backup.sh
+          bash scripts/test_restic_backup.sh
           if bash scripts/drill_restic_synthetic.sh 2>/dev/null; then
             echo "ERROR: synthetic backup script bypassed its opt-in safety guard"
             exit 1
           fi
-      - name: Install restic from Ubuntu repositories
+          if bash scripts/drill_restic_s3_synthetic.sh 2>/dev/null; then
+            echo "ERROR: remote Restic drill bypassed its opt-in safety guard"
+            exit 1
+          fi
+
+      - name: Install pinned Restic release and verify signed checksum manifest
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends restic
-      - name: Rehearse backup and restore of one generated FAKE fixture
+          set -euo pipefail
+          version="0.20.0"
+          asset="restic_${version}_linux_amd64.bz2"
+          base="https://github.com/restic/restic/releases/download/v${version}"
+          curl -fsSLo "/tmp/${asset}" "${base}/${asset}"
+          curl -fsSLo /tmp/SHA256SUMS "${base}/SHA256SUMS"
+          curl -fsSLo /tmp/SHA256SUMS.asc "${base}/SHA256SUMS.asc"
+          curl -fsSLo /tmp/restic-signing-key.asc https://restic.net/gpg-key-alex.asc
+
+          # Pin the upstream signing-key fingerprint before trusting the signed checksum file.
+          gpg --batch --import /tmp/restic-signing-key.asc
+          fingerprint="$(gpg --batch --with-colons --fingerprint 91A6868BD3F7A907 | awk -F: '$1 == "fpr" { print $10; exit }')"
+          test "$fingerprint" = "CF8F18F2844575973F79D4E191A6868BD3F7A907"
+          gpg --batch --verify /tmp/SHA256SUMS.asc /tmp/SHA256SUMS
+
+          cd /tmp
+          checksum_line="$(grep -F "${asset}" SHA256SUMS)"
+          printf '%s\n' "$checksum_line" | sha256sum --check --strict -
+          install_dir="${HOME}/.local/bin"
+          mkdir -p "${install_dir}"
+          bunzip2 -c "${asset}" > "${install_dir}/restic"
+          chmod 0755 "${install_dir}/restic"
+          echo "${install_dir}" >> "${GITHUB_PATH}"
+          export PATH="${install_dir}:${PATH}"
+          restic version | grep -F "restic ${version}"
+
+      - name: Rehearse encrypted backup, integrity check and byte-for-byte restore of one generated FAKE fixture
         env:
           DENTAL_RESTIC_DRILL_CONFIRM: SYNTHETIC_ONLY
+          DENTAL_RESTIC_DRILL_REPORT: ${{ runner.temp }}/restic-drill-result.json
         run: bash scripts/drill_restic_synthetic.sh
+
+      - name: Start disposable authenticated SeaweedFS S3 service
+        run: |
+          docker run --detach --name dental-restic-seaweedfs \
+            --publish 127.0.0.1:18333:8333 \
+            --env AWS_ACCESS_KEY_ID="synthetic-restic-access-key" \
+            --env AWS_SECRET_ACCESS_KEY="synthetic-restic-secret-key-only" \
+            --env S3_BUCKET="dental-restic-synthetic" \
+            chrislusf/seaweedfs:4.54 mini -dir=/data -ip.bind=0.0.0.0 \
+              -s3.port=8333 -admin.ui=false -webdav=false -master.telemetry=false
+          ready=false
+          for attempt in $(seq 1 45); do
+            if curl -sS --max-time 2 http://127.0.0.1:18333/ -o /dev/null; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = true
+
+      - name: Rehearse encrypted remote S3 backup and byte-for-byte restore
+        env:
+          DENTAL_RESTIC_S3_DRILL_CONFIRM: SYNTHETIC_ONLY
+          DENTAL_RESTIC_S3_DRILL_REPORT: ${{ runner.temp }}/restic-s3-drill-result.json
+          DENTAL_S3_ENDPOINT: http://127.0.0.1:18333
+          DENTAL_S3_BUCKET: dental-restic-synthetic
+          DENTAL_S3_ACCESS_KEY: synthetic-restic-access-key
+          DENTAL_S3_SECRET_KEY: synthetic-restic-secret-key-only
+          DENTAL_S3_REGION: us-east-1
+          DENTAL_ALLOW_INSECURE_S3_TEST: "1"
+        run: bash scripts/drill_restic_s3_synthetic.sh
+
+      - name: Stop disposable SeaweedFS S3 service
+        if: always()
+        run: docker rm -f dental-restic-seaweedfs >/dev/null 2>&1 || true
+
+      - name: Upload machine-readable local Restic evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: restic-restore-evidence
+          path: ${{ runner.temp }}/restic-drill-result.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload machine-readable remote S3 Restic evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: restic-s3-restore-evidence
+          path: ${{ runner.temp }}/restic-s3-drill-result.json
+          if-no-files-found: ignore
+          retention-days: 14

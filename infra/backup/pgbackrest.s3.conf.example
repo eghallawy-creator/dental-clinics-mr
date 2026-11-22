@@ -1,0 +1,45 @@
+# Production S3-compatible repository template.
+# Create the bucket before stanza-create. Keep endpoint and bucket non-secret.
+# Inject credentials and encryption passphrase through the service secret manager:
+#   PGBACKREST_REPO1_CIPHER_PASS
+#   PGBACKREST_REPO1_S3_KEY
+#   PGBACKREST_REPO1_S3_KEY_SECRET
+#
+# Do not reuse the local Docker-volume repository for production.
+# Use a dedicated backup account with least privilege, bucket versioning,
+# Object Lock/immutability, and a separately escrowed encryption passphrase.
+
+[global]
+repo1-type=s3
+repo1-path=/dental/pgbackrest
+repo1-s3-bucket=REPLACE_WITH_PRECREATED_BUCKET
+repo1-s3-endpoint=REPLACE_WITH_S3_ENDPOINT_HOST
+repo1-s3-region=REPLACE_WITH_REGION
+repo1-s3-uri-style=path
+repo1-storage-verify-tls=y
+
+repo1-cipher-type=aes-256-cbc
+repo1-retention-full=4
+repo1-retention-diff=14
+
+# Keep WAL archiving asynchronous; persist this spool on the PostgreSQL host.
+# Do not place it on tmpfs or in an ephemeral container layer.
+archive-async=y
+spool-path=/var/spool/pgbackrest
+lock-path=/var/lock/pgbackrest
+log-path=/var/log/pgbackrest
+log-level-console=info
+log-level-file=detail
+
+process-max=4
+start-fast=y
+compress-type=zst
+compress-level=3
+
+[global:archive-push]
+compress-level=3
+
+[dental]
+pg1-path=/var/lib/postgresql/data
+pg1-socket-path=/var/run/postgresql
+pg1-user=postgres

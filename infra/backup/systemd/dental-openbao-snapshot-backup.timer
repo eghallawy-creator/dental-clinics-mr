@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily off-site OpenBao Raft snapshot backup
+
+[Timer]
+OnCalendar=*-*-* 02:40:00 UTC
+Persistent=true
+RandomizedDelaySec=15m
+Unit=dental-openbao-snapshot-backup.service
+
+[Install]
+WantedBy=timers.target
