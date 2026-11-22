@@ -95,9 +95,12 @@ the same SeaweedFS cluster that stores active medical files.
 - `scripts/restic_backup_offsite.sh` requires an `s3:https://` repository,
   Restic 0.20.0, a mounted password file with mode 0600/0400, and a restricted
   S3 identity supplied by a secret manager.
-- The scheduled systemd runner `scripts/restic_backup.sh` applies the same HTTPS-S3
-  requirement, pins Restic 0.20.0, rejects symlinked or group/world-accessible secret
-  and source-list files, and refuses PostgreSQL/Docker/system paths.
+- The scheduled systemd runner is `scripts/restic_backup_offsite.sh`. It enforces
+  HTTPS S3, pins Restic 0.20.0, rejects embedded repository credentials and
+  group/world-accessible or symlinked password files, and refuses PostgreSQL,
+  pgBackRest, Docker and protected system paths.
+- `scripts/restic_backup.sh` is an alternative for multiple explicit source paths;
+  it is not the production systemd runner unless the unit is deliberately changed.
 - The source must be a completed medical-object export, never a live PostgreSQL
   data directory or Docker volume. pgBackRest remains responsible for PostgreSQL.
 - The wrapper refuses to initialize repositories implicitly and never runs
