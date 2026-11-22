@@ -31,5 +31,13 @@ services:
       - no-new-privileges:true
     restart: unless-stopped
 
+  clamav:
+    image: clamav/clamav:1.4.3
+    ports:
+      - "127.0.0.1:3310:3310"
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
 volumes:
   seaweed_data:
