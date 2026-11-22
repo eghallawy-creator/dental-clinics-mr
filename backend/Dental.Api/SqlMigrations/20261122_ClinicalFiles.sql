@@ -31,7 +31,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS "IX_Patients_ClinicId_Id"
 CREATE UNIQUE INDEX IF NOT EXISTS "IX_ClinicalFiles_ClinicId_Id"
     ON "ClinicalFiles" ("ClinicId", "Id");
 
-DO $
+DO $clinical_files$
 BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM pg_constraint
@@ -55,7 +55,7 @@ BEGIN
             REFERENCES "Patients" ("ClinicId", "Id")
             ON DELETE RESTRICT;
     END IF;
-END $;
+END $clinical_files$;
 
 CREATE UNIQUE INDEX IF NOT EXISTS "IX_ClinicalFiles_TenantId_OperationId"
     ON "ClinicalFiles" ("ClinicId", "OperationId");
