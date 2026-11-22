@@ -149,8 +149,11 @@ jobs:
           dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-platform-admin
       - name: Start API and execute HTTP isolation checks
         run: |
-          dotnet run --project backend/Dental.Api --configuration Release --no-build > /tmp/dental-api.log 2>&1 &
-          echo $! > /tmp/dental-api.pid
+          export DENTAL_API_DLL="$GITHUB_WORKSPACE/backend/Dental.Api/bin/Release/net10.0/Dental.Api.dll"
+          export DENTAL_API_PID_FILE=/tmp/dental-api.pid
+          export DENTAL_API_LOG=/tmp/dental-api.log
+          dotnet "$DENTAL_API_DLL" > "$DENTAL_API_LOG" 2>&1 &
+          echo $! > "$DENTAL_API_PID_FILE"
           for i in $(seq 1 35); do
             if curl -fsS http://127.0.0.1:5000/health >/dev/null; then break; fi
             sleep 2
@@ -206,6 +209,10 @@ jobs:
         run: |
           cat /tmp/dental-api.log || true
           docker compose --env-file infra/seaweedfs-lab/.env -f infra/seaweedfs-lab/compose.yaml logs || true
-      - name: Stop medical storage lab
+      - name: Stop API and medical storage lab
         if: always()
-        run: docker compose --env-file infra/seaweedfs-lab/.env -f infra/seaweedfs-lab/compose.yaml down -v || true
+        run: |
+          if [[ -f /tmp/dental-api.pid ]]; then
+            kill "$(cat /tmp/dental-api.pid)" 2>/dev/null || true
+          fi
+          docker compose --env-file infra/seaweedfs-lab/.env -f infra/seaweedfs-lab/compose.yaml down -v || true
