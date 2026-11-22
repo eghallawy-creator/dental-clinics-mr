@@ -71,18 +71,25 @@ The app must never write directly to PostgreSQL using mobile-held credentials.
 
 This branch now includes a PowerSyncBackendConnector for the reviewed SDK:
 downloads request the separate five-minute PowerSync JWT, while uploads use the
-normal API access token. The first authenticated upload endpoint is deliberately
-limited to patient create/update and append-only visit creation. PostgreSQL stores tenant/device-scoped receipts keyed by a stable operation UUID.
+normal API access token plus a per-request HMAC-SHA256 proof from the enrolled
+device secret. The proof binds clinic, user, device, client database ID,
+timestamp, nonce and the canonical hash of the complete operation batch. The
+API rejects stale proofs, payload tampering and unknown device keys before
+opening the mutation transaction. The first authenticated upload endpoint is
+limited to patient create/update and append-only visit creation. PostgreSQL
+stores tenant/device-scoped receipts keyed by a stable operation UUID.
 The UUID is created once and persisted in an encrypted local-only metadata table
 against the PowerSync queue cursor; client ID and sequence ID remain diagnostic
-fields, not the sole idempotency key. Retrying a committed upload cannot apply it twice. Patient updates use the previous version recorded
-by PowerSync and return the current server row on a stale-version conflict.
-The Flutter connector saves every rejected operation and its server response in
-the encrypted local-only sync_conflicts table before completing that CRUD
-transaction. A read-only conflict review screen exposes the local payload and
-server response; it does not auto-merge clinical notes. Visits, appointments, billing, alerts, odontogram, treatment-plan
-and laboratory mutations remain read-only from the offline upload protocol
-until their own domain validation and conflict policies are implemented.
+fields, not the sole idempotency key. Retrying a committed upload cannot apply it
+twice. Patient updates use the previous version recorded by PowerSync and return
+the current server row on a stale-version conflict. The Flutter connector saves
+every rejected operation and its server response in the encrypted local-only
+sync_conflicts table before completing that CRUD transaction. A read-only
+conflict review screen exposes the local payload and server response; it does
+not auto-merge clinical notes. Appointments, billing, alerts, odontogram,
+treatment-plan and laboratory mutations remain read-only from the offline
+upload protocol until their own domain validation and conflict policies are
+implemented.
 
 ## Offline encryption and authorization
 
