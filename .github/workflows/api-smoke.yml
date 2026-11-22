@@ -124,10 +124,12 @@ jobs:
           cross_tenant_status=$?
           pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode write --auth-function public.dental_current_clinic_id --format json --output artifacts/pgrls/write-isolation.json
           write_status=$?
+          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode escalation --format json --output artifacts/pgrls/role-escalation.json --probe
+          escalation_status=$?
           pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode reachability --format json --output artifacts/pgrls/view-reachability.json
           reachability_status=$?
-          printf 'pgrls exit codes: lint-sarif=%s lint-markdown=%s anon=%s cross-tenant=%s write=%s reachability=%s\\n' "$lint_sarif_status" "$lint_markdown_status" "$anon_status" "$cross_tenant_status" "$write_status" "$reachability_status"
-          if [ "$lint_sarif_status" -ne 0 ] || [ "$lint_markdown_status" -ne 0 ] || [ "$anon_status" -ne 0 ] || [ "$cross_tenant_status" -ne 0 ] || [ "$write_status" -ne 0 ] || [ "$reachability_status" -ne 0 ]; then
+          printf 'pgrls exit codes: lint-sarif=%s lint-markdown=%s anon=%s cross-tenant=%s write=%s escalation=%s reachability=%s\\n' "$lint_sarif_status" "$lint_markdown_status" "$anon_status" "$cross_tenant_status" "$write_status" "$escalation_status" "$reachability_status"
+          if [ "$lint_sarif_status" -ne 0 ] || [ "$lint_markdown_status" -ne 0 ] || [ "$anon_status" -ne 0 ] || [ "$cross_tenant_status" -ne 0 ] || [ "$write_status" -ne 0 ] || [ "$escalation_status" -ne 0 ] || [ "$reachability_status" -ne 0 ]; then
             exit 1
           fi
       - name: Upload pgrls audit reports
