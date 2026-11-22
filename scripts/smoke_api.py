@@ -9,11 +9,14 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 base = os.environ.get("DENTAL_TEST_BASE", "http://127.0.0.1:5000")
+last_headers = {}
 
-def call(method, path, token=None, data=None):
+def call(method, path, token=None, data=None, extra_headers=None):
     headers = {"Accept": "application/json"}
     if token:
         headers["Authorization"] = "Bearer " + token
+    if extra_headers:
+        headers.update(extra_headers)
     raw = None
     if data is not None:
         raw = json.dumps(data).encode("utf-8")
@@ -21,9 +24,13 @@ def call(method, path, token=None, data=None):
     request = urllib.request.Request(base + path, data=raw, headers=headers, method=method)
     try:
         with urllib.request.urlopen(request, timeout=10) as response:
+            last_headers.clear()
+            last_headers.update(response.headers.items())
             payload = response.read()
             return response.status, json.loads(payload) if payload else None
     except urllib.error.HTTPError as e:
+        last_headers.clear()
+        last_headers.update(e.headers.items())
         payload = e.read()
         return e.code, json.loads(payload) if payload else None
 
@@ -41,10 +48,24 @@ def login(email):
 expect(200, call("GET", "/health")[0], "health")
 expect(401, call("GET", "/api/v1/patients")[0], "anonymous patient list denied")
 expect(401, call("POST", "/api/v1/auth/login", data={
-    "email": "clinic-a@example.invalid", "password": "wrongpassword",
-})[0], "invalid password denied")
+    "email": "clinic-a@example.invalid' OR '1'='1' --",
+    "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"],
+})[0], "SQL injection in login email cannot authenticate")
 
 a = login("clinic-a@example.invalid")
+assert not any(key.lower() == "set-cookie" for key in last_headers), (
+    "Authentication must return bearer tokens in JSON, not ambient cookies"
+)
+print("PASS: authentication does not issue ambient cookies")
+expect(401, call("GET", "/api/v1/patients",
+    extra_headers={"Cookie": "access_token=" + a})[0],
+    "cookie-only token is not accepted (bearer authentication)")
+header, payload, signature = a.split(".")
+tampered_signature = ("A" if signature[0] != "A" else "B") + signature[1:]
+tampered_token = ".".join((header, payload, tampered_signature))
+expect(401, call("GET", "/api/v1/me", tampered_token)[0],
+       "tampered JWT signature rejected")
+
 b = login("clinic-b@example.invalid")
 assert call("GET", "/api/v1/me", a)[1]["clinicId"] != call("GET", "/api/v1/me", b)[1]["clinicId"]
 expect(409, call("POST", "/api/v1/staff", b, {
@@ -761,5 +782,19 @@ expect(200, code, "platform audit includes provisioning and billing metadata")
 actions = {event["action"] for event in provisioned_audit["items"]}
 assert {"clinic.created", "plan.created", "plan.updated",
         "subscription.assigned", "subscription.cancelled"}.issubset(actions)
+
+# Exercise the fixed-window login limiter after all required synthetic logins.
+rate_limit_statuses = []
+for _ in range(12):
+    status, _ = call("POST", "/api/v1/auth/login", data={
+        "email": "rate-limit-" + uuid.uuid4().hex + "@example.invalid",
+        "password": "Synthetic-invalid-password-only",
+    })
+    rate_limit_statuses.append(status)
+assert 429 in rate_limit_statuses, (
+    "Repeated invalid login attempts must trigger HTTP 429; got " +
+    repr(rate_limit_statuses)
+)
+print("PASS: repeated invalid login attempts are rate limited")
 
 print("All synthetic API smoke tests passed.")
