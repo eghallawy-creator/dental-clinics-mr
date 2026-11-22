@@ -50,6 +50,10 @@ chmod 700 "$OPENBAO_SNAPSHOT_DIR" "$OPENBAO_RESTIC_CACHE_DIR"
 [[ ! -L "$OPENBAO_SNAPSHOT_DIR" && ! -L "$OPENBAO_RESTIC_CACHE_DIR" ]] ||
   fail "Snapshot and cache paths cannot be symlinks."
 
+# Prevent the CLI from loading a cached administrator token from ~/.vault-token.
+unset BAO_TOKEN || true
+export BAO_TOKEN_PATH=/dev/null
+
 # Fail closed if the cluster is sealed, unavailable or not using integrated Raft.
 bao status >/dev/null 2>&1 || fail "OpenBao status failed or the cluster is sealed."
 
@@ -57,9 +61,6 @@ bao status >/dev/null 2>&1 || fail "OpenBao status failed or the cluster is seal
 BAO_AUTH_MOUNT="${BAO_AUTH_MOUNT:-approle}"
 [[ "$BAO_AUTH_MOUNT" =~ ^[A-Za-z0-9._/-]{1,64}$ && "$BAO_AUTH_MOUNT" != /* && "$BAO_AUTH_MOUNT" != */ ]] ||
   fail "BAO_AUTH_MOUNT must be a valid relative auth mount path."
-unset BAO_TOKEN || true
-# Prevent the CLI from loading a cached administrator token from ~/.vault-token.
-export BAO_TOKEN_PATH=/dev/null
 login_payload="$(python3 - <<'PY'
 import json
 import os
