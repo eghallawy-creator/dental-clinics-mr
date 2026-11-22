@@ -24,7 +24,7 @@ command -v python3 >/dev/null 2>&1 || fail "Python 3 is required."
 [[ "$BAO_ADDR" == https://* ]] || fail "BAO_ADDR must use HTTPS."
 [[ -f "$BAO_CACERT" && -r "$BAO_CACERT" ]] || fail "BAO_CACERT must be a readable CA certificate file."
 unset BAO_SKIP_VERIFY VAULT_SKIP_VERIFY || true
-export BAO_CLIENT_TIMEOUT="${BAO_CLIENT_TIMEOUT:-5m}"
+export BAO_CLIENT_TIMEOUT="${BAO_CLIENT_TIMEOUT:-30m}"
 
 python3 - "$BAO_ADDR" <<'PY'
 import sys
