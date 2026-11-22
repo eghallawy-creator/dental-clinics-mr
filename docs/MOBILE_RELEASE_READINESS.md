@@ -17,8 +17,8 @@
 - Workflow uses immutable action SHAs and read-only repository permissions.
 
 ## Current CI state — 2026-11-22
-Latest observed mobile workflow run: [run #91](https://github.com/eghallawy-creator/dental-clinics-mr/actions/runs/45040944978).
-Run #84 reports failure in the first Flutter static-test job; Android, iOS and Windows jobs were skipped because they depend on that job. The GitHub Actions job API returned logs_url=null and steps=null for the failed job. Run #91 and its one retry both failed before any step ran; the failed job has no runner allocation, step records or downloadable logs. Android/iOS/Windows were skipped. Backend CI, Flutter client tests, API smoke/tenant isolation and web CI on the same commit also failed before steps. This is a shared GitHub Actions runner/account/policy blocker, not evidence of application test failures. Confirm the repository/organization Actions policy, hosted-runner quota and billing state before treating this as a code failure. No passing result is claimed for this workflow.
+Latest observed mobile workflow run: [run #100](https://github.com/eghallawy-creator/dental-clinics-mr/actions/runs/45041684079).
+Run #84 reports failure in the first Flutter static-test job; Android, iOS and Windows jobs were skipped because they depend on that job. The GitHub Actions job API returned logs_url=null and steps=null for the failed job. Run #100 failed before any step ran; the failed job has no runner allocation, step records or downloadable logs. Android/iOS/Windows were skipped. Backend CI, Flutter client tests, API smoke/tenant isolation and web CI on the same commit also failed before steps. A prior retry of run #91 failed with the same signature. This is a shared GitHub Actions runner/account/policy blocker, not evidence of application test failures. Confirm the repository/organization Actions policy, hosted-runner quota and billing state before treating this as a code failure. No passing result is claimed for this workflow.
 
 The PR remains Draft. No merge to main, release signing, store upload, or clinical deployment is authorized by this work.
 
