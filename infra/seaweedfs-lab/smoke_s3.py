@@ -29,17 +29,50 @@ client = boto3.client(
 )
 
 
-def rotate_openbao_key() -> None:
+def openbao_request(method: str, path: str, payload: dict | None = None) -> dict:
     address = os.environ.get("OPENBAO_ADDR", "http://127.0.0.1:8200").rstrip("/")
     token = os.environ["OPENBAO_ROOT_TOKEN"]
+    body = None if payload is None else json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(
-        f"{address}/v1/transit/keys/{kms_key_id}/rotate",
-        data=b"{}",
-        method="POST",
+        f"{address}/v1/{path.lstrip('/')}",
+        data=body,
+        method=method,
         headers={"X-Vault-Token": token, "Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(request, timeout=10) as response:
-        assert response.status in (200, 204)
+    with urllib.request.urlopen(request, timeout=15) as response:
+        raw = response.read()
+        return json.loads(raw) if raw else {}
+
+
+def rotate_openbao_key() -> None:
+    openbao_request("POST", f"transit/keys/{kms_key_id}/rotate", {})
+
+
+def backup_and_restore_openbao_key() -> None:
+    # The backup contains every Transit key version. Keep it in memory only:
+    # Transit backups contain sensitive key material and must never enter logs/artifacts.
+    backup_response = openbao_request("GET", f"transit/backup/{kms_key_id}")
+    backup = backup_response.get("data", {}).get("backup")
+    if not isinstance(backup, str) or not backup:
+        raise RuntimeError("OpenBao did not return a Transit key backup")
+
+    # Advance beyond the backup, then restore the named key from the backup.
+    # This runs only against the disposable synthetic OpenBao dev server.
+    rotate_openbao_key()
+    restored = openbao_request(
+        "POST",
+        f"transit/restore/{kms_key_id}",
+        {"backup": backup, "force": True},
+    )
+    if restored.get("errors"):
+        raise RuntimeError("OpenBao Transit key restore returned errors")
+
+
+def verify_get(key: str, payload: bytes) -> None:
+    response = client.get_object(Bucket=bucket, Key=key)
+    assert response.get("ServerSideEncryption") == "aws:kms", response
+    assert response.get("SSEKMSKeyId") == kms_key_id, response
+    assert response["Body"].read() == payload
 
 
 def put_and_verify(key: str, payload: bytes) -> None:
@@ -92,9 +125,15 @@ try:
     put_and_verify(key_before_rotation, payload_before)
     rotate_openbao_key()
     # Old object data keys must remain decryptable after Transit key rotation.
-    response = client.get_object(Bucket=bucket, Key=key_before_rotation)
-    assert response["Body"].read() == payload_before
+    verify_get(key_before_rotation, payload_before)
     put_and_verify(key_after_rotation, payload_after)
+
+    # Exercise OpenBao Transit backup/restore, not only key rotation. The second
+    # rotation is intentionally after the backup; restoring the backup must leave
+    # both the pre- and post-first-rotation objects decryptable.
+    backup_and_restore_openbao_key()
+    verify_get(key_before_rotation, payload_before)
+    verify_get(key_after_rotation, payload_after)
 finally:
     for key in (key_before_rotation, key_after_rotation):
         try:
@@ -102,4 +141,4 @@ finally:
         except ClientError:
             pass
 
-print("PASS: SeaweedFS SSE-KMS put/head/get, OpenBao Transit rotation, old-key decrypt and new-key encrypt.")
+print("PASS: SeaweedFS SSE-KMS put/head/get, Transit rotation, OpenBao key backup/restore and old-object decrypt.")
