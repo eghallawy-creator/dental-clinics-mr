@@ -225,8 +225,7 @@ INSERT INTO public."Staff"
     ("Id", "ClinicId", "Name", "EmailNormalized", "PasswordHash", "Role", "Active")
 VALUES
     ('{provisioned_staff_id}', '{clinic_a}', 'RLS SYNTHETIC OWNER',
-     '{provisioned_email}', 'SYNTHETIC HASH ONLY', 'owner', true)
-RETURNING "Id";
+     '{provisioned_email}', 'SYNTHETIC HASH ONLY', 'owner', true);
 COMMIT;
 """)
 platform_cannot_read_staff = run_psql(app_url, f"""
