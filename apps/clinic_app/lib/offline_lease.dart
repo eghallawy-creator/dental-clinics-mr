@@ -99,6 +99,8 @@ class OfflineLeaseVerifier {
       secretKey: SecretKey(deviceSecret),
     )).bytes;
     final valid = _constantTimeEquals(supplied, expected);
+    supplied.fillRange(0, supplied.length, 0);
+    expected.fillRange(0, expected.length, 0);
     if (!valid) {
       throw const FormatException('Offline lease signature is invalid.');
     }
