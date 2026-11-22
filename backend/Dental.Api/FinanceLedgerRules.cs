@@ -33,7 +33,7 @@ public static class FinanceLedgerRules
         input.NormalBalance is "debit" or "credit" &&
         !string.IsNullOrWhiteSpace(input.PcmVersion) && input.PcmVersion.Trim().Length <= 24 &&
         (input.Description?.Length ?? 0) <= 300 &&
-        (!input.IsPostable || input.ParentAccountId is not null || input.ParentAccountId is null);
+        (input.ParentAccountId is null || input.ParentAccountId != Guid.Empty);
 
     public static bool ValidJournal(CreateJournalEntry input) =>
         input.OperationId != Guid.Empty && input.FiscalPeriodId != Guid.Empty &&
