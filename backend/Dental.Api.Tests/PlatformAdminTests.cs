@@ -25,6 +25,30 @@ public sealed class PlatformAdminTests
     }
 
     [Fact]
+    public void PlanAndClinicProvisioningInputsAreValidated()
+    {
+        Assert.True(PlatformAdminEndpoints.ValidPlanCode("starter"));
+        Assert.True(PlatformAdminEndpoints.ValidPlanCode("clinic-pro"));
+        Assert.False(PlatformAdminEndpoints.ValidPlanCode("Starter"));
+        Assert.False(PlatformAdminEndpoints.ValidPlanCode("x"));
+        Assert.False(PlatformAdminEndpoints.ValidPlanCode("starter plan"));
+
+        Assert.True(PlatformAdminEndpoints.ValidPlan("Starter", "Small clinic", 250.00m, 5));
+        Assert.True(PlatformAdminEndpoints.ValidPlan("Free", null, 0m, 1));
+        Assert.False(PlatformAdminEndpoints.ValidPlan("", null, 0m, 1));
+        Assert.False(PlatformAdminEndpoints.ValidPlan("Starter", null, -1m, 5));
+        Assert.False(PlatformAdminEndpoints.ValidPlan("Starter", null, 1.001m, 5));
+        Assert.False(PlatformAdminEndpoints.ValidPlan("Starter", null, 10m, 0));
+
+        Assert.True(PlatformAdminEndpoints.ValidClinicRequest(new PlatformCreateClinicRequest(
+            "Nouakchott Dental", "Owner", "owner@example.mr", "StrongTemporaryPass_123")));
+        Assert.False(PlatformAdminEndpoints.ValidClinicRequest(new PlatformCreateClinicRequest(
+            "Nouakchott Dental", "Owner", "not-an-email", "StrongTemporaryPass_123")));
+        Assert.False(PlatformAdminEndpoints.ValidClinicRequest(new PlatformCreateClinicRequest(
+            "Nouakchott Dental", "Owner", "owner@example.mr", "short")));
+    }
+
+    [Fact]
     public async Task PlatformTenantCanSeeDirectoryButNoClinicOwnedRows()
     {
         var options = NewOptions();
@@ -48,9 +72,20 @@ public sealed class PlatformAdminTests
             Name = "Platform control plane"
         };
 
+        var planId = Guid.NewGuid();
         await using (var directory = MultiTenantDbContext.Create<DentalDb, TenantInfo>(directoryTenant, options))
         {
             directory.Clinics.Add(new Clinic { Id = clinicId, Name = "SYNTHETIC CLINIC A" });
+            directory.SubscriptionPlans.Add(new SubscriptionPlan
+            {
+                Id = planId, Code = "synthetic", Name = "Synthetic Plan",
+                MonthlyPriceMru = 100m, MaxUsers = 3, Active = true
+            });
+            directory.ClinicSubscriptions.Add(new ClinicSubscription
+            {
+                ClinicId = clinicId, PlanId = planId, Status = SubscriptionStatuses.Active,
+                MonthlyPriceMru = 100m, MaxUsers = 3, IsCurrent = true
+            });
             await directory.SaveChangesAsync();
         }
         await using (var clinic = MultiTenantDbContext.Create<DentalDb, TenantInfo>(clinicTenant, options))
@@ -63,11 +98,18 @@ public sealed class PlatformAdminTests
                 PasswordHash = "TEST-HASH",
                 Role = Roles.Owner
             });
+            clinic.Patients.Add(new Patient
+            {
+                ClinicId = clinicId, OperationId = Guid.NewGuid(), Name = "SYNTHETIC PATIENT"
+            });
             await clinic.SaveChangesAsync();
         }
 
         await using var platform = MultiTenantDbContext.Create<DentalDb, TenantInfo>(platformTenant, options);
         Assert.Single(await platform.Clinics.AsNoTracking().ToListAsync());
+        Assert.Single(await platform.SubscriptionPlans.AsNoTracking().ToListAsync());
+        Assert.Single(await platform.ClinicSubscriptions.AsNoTracking().ToListAsync());
         Assert.Empty(await platform.Staff.AsNoTracking().ToListAsync());
+        Assert.Empty(await platform.Patients.AsNoTracking().ToListAsync());
     }
 }

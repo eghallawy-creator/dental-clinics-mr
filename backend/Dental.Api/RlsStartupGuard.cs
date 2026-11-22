@@ -12,6 +12,7 @@ public static class RlsStartupGuard
     private static readonly string[] RequiredTables =
     [
         "Clinics", "PlatformAdmins", "PlatformAuditEvents",
+        "SubscriptionPlans", "ClinicSubscriptions",
         "Staff", "Patients", "Visits", "DentalChairs", "Appointments",
         "Invoices", "Payments", "Audit", "MedicalAlerts", "ToothFindings",
         "TreatmentPlanItems", "LabCases", "SyntheticPatientImages"
@@ -82,6 +83,12 @@ public static class RlsStartupGuard
                              WHEN 'PlatformAuditEvents' THEN
                                  coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_is_platform_admin%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_platform_admin%'
+                             WHEN 'SubscriptionPlans' THEN
+                                 coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_is_platform_admin%'
+                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_platform_admin%'
+                             WHEN 'ClinicSubscriptions' THEN
+                                 coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_is_platform_admin%'
+                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_platform_admin%'
                              ELSE
                                  coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_current_clinic_id%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_current_clinic_id%'
@@ -104,6 +111,12 @@ public static class RlsStartupGuard
                                  coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_is_platform_admin%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_platform_admin%'
                              WHEN 'PlatformAuditEvents' THEN
+                                 coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_is_platform_admin%'
+                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_platform_admin%'
+                             WHEN 'SubscriptionPlans' THEN
+                                 coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_is_platform_admin%'
+                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_platform_admin%'
+                             WHEN 'ClinicSubscriptions' THEN
                                  coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_is_platform_admin%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_platform_admin%'
                              ELSE

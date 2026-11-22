@@ -45,6 +45,39 @@ public sealed class PlatformAuditEvent {
     public string Reason {get;set;}="";
     public DateTimeOffset Timestamp {get;set;}=DateTimeOffset.UtcNow;
 }
+public static class SubscriptionStatuses {
+    public const string Trial="trial", Active="active", PastDue="past_due",
+        Cancelled="cancelled", Expired="expired", Replaced="replaced";
+}
+
+public sealed class SubscriptionPlan {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    public string Code {get;set;}="";
+    public string Name {get;set;}="";
+    public string? Description {get;set;}
+    public decimal MonthlyPriceMru {get;set;}
+    public int MaxUsers {get;set;}=5;
+    public bool Active {get;set;}=true;
+    public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
+    public DateTimeOffset UpdatedAt {get;set;}=DateTimeOffset.UtcNow;
+}
+
+/// <summary>Historical subscription assignment. Price and seat limit are snapshots, not live plan values.</summary>
+public sealed class ClinicSubscription {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    public Guid ClinicId {get;set;}
+    public Guid PlanId {get;set;}
+    public string Status {get;set;}=SubscriptionStatuses.Trial;
+    public decimal MonthlyPriceMru {get;set;}
+    public int MaxUsers {get;set;}=5;
+    public DateTimeOffset StartsAt {get;set;}=DateTimeOffset.UtcNow;
+    public DateTimeOffset? TrialEndsAt {get;set;}
+    public DateTimeOffset? EndsAt {get;set;}
+    public bool IsCurrent {get;set;}=true;
+    public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
+    public DateTimeOffset UpdatedAt {get;set;}=DateTimeOffset.UtcNow;
+}
+
 public sealed class StaffUser {
     public Guid Id {get;set;}=Guid.NewGuid();
     [JsonIgnore]
@@ -286,6 +319,8 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
     public DbSet<Clinic> Clinics=>Set<Clinic>();
     public DbSet<PlatformAdmin> PlatformAdmins=>Set<PlatformAdmin>();
     public DbSet<PlatformAuditEvent> PlatformAuditEvents=>Set<PlatformAuditEvent>();
+    public DbSet<SubscriptionPlan> SubscriptionPlans=>Set<SubscriptionPlan>();
+    public DbSet<ClinicSubscription> ClinicSubscriptions=>Set<ClinicSubscription>();
     public DbSet<StaffUser> Staff=>Set<StaffUser>();
     public DbSet<Patient> Patients=>Set<Patient>();
     public DbSet<Visit> Visits=>Set<Visit>();
@@ -320,6 +355,23 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<PlatformAuditEvent>().Property(x=>x.Action).HasMaxLength(80).IsRequired();
         b.Entity<PlatformAuditEvent>().Property(x=>x.Reason).HasMaxLength(300).IsRequired();
         b.Entity<PlatformAuditEvent>().HasIndex(x=>new{x.Timestamp,x.Id});
+
+        b.Entity<SubscriptionPlan>().HasKey(x=>x.Id);
+        b.Entity<SubscriptionPlan>().IsNotMultiTenant();
+        b.Entity<SubscriptionPlan>().Property(x=>x.Code).HasMaxLength(32).IsRequired();
+        b.Entity<SubscriptionPlan>().Property(x=>x.Name).HasMaxLength(120).IsRequired();
+        b.Entity<SubscriptionPlan>().Property(x=>x.Description).HasMaxLength(500);
+        b.Entity<SubscriptionPlan>().Property(x=>x.MonthlyPriceMru).HasPrecision(18,2);
+        b.Entity<SubscriptionPlan>().HasIndex(x=>x.Code).IsUnique();
+
+        b.Entity<ClinicSubscription>().HasKey(x=>x.Id);
+        b.Entity<ClinicSubscription>().IsNotMultiTenant();
+        b.Entity<ClinicSubscription>().Property(x=>x.Status).HasMaxLength(16).IsRequired();
+        b.Entity<ClinicSubscription>().Property(x=>x.MonthlyPriceMru).HasPrecision(18,2);
+        b.Entity<ClinicSubscription>().HasIndex(x=>x.ClinicId).HasDatabaseName("IX_ClinicSubscriptions_ClinicId_Current").HasFilter("\"IsCurrent\" = TRUE").IsUnique();
+        b.Entity<ClinicSubscription>().HasIndex(x=>new{x.Status,x.IsCurrent,x.UpdatedAt});
+        b.Entity<ClinicSubscription>().HasOne<Clinic>().WithMany().HasForeignKey(x=>x.ClinicId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<ClinicSubscription>().HasOne<SubscriptionPlan>().WithMany().HasForeignKey(x=>x.PlanId).OnDelete(DeleteBehavior.Restrict);
 
         // Keep the established PostgreSQL column name (ClinicId) while Finbuckle
         // enforces its TenantId property and request-scoped global query filter.

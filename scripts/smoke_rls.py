@@ -211,4 +211,75 @@ COMMIT;
 assert int(counts[-2]) >= 2, counts
 print("PASS: only approved SECURITY DEFINER functions expose login identity and grouped counts")
 
+# Subscription catalogue and history are platform-only despite sharing dental_app.
+plan_id = str(uuid.uuid4())
+subscription_id = str(uuid.uuid4())
+plan_code = "rls-smoke-" + uuid.uuid4().hex[:8]
+assert run_psql(app_url, 'SELECT count(*) FROM public."SubscriptionPlans"') == "0"
+assert run_psql(app_url, 'SELECT count(*) FROM public."ClinicSubscriptions"') == "0"
+print("PASS: subscription tables fail closed without platform context")
+
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{platform_signature}', true);
+INSERT INTO public."SubscriptionPlans"
+    ("Id", "Code", "Name", "MonthlyPriceMru", "MaxUsers", "Active", "CreatedAt", "UpdatedAt")
+VALUES
+    ('{plan_id}', '{plan_code}', 'RLS Synthetic Plan', 100.00, 3, TRUE, now(), now());
+INSERT INTO public."ClinicSubscriptions"
+    ("Id", "ClinicId", "PlanId", "Status", "MonthlyPriceMru", "MaxUsers",
+     "StartsAt", "IsCurrent", "CreatedAt", "UpdatedAt")
+VALUES
+    ('{subscription_id}', '{clinic_a}', '{plan_id}', 'active', 100.00, 3,
+     now(), TRUE, now(), now());
+COMMIT;
+""")
+platform_subscriptions = run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{platform_signature}', true);
+SELECT (SELECT count(*) FROM public."SubscriptionPlans") || '|' ||
+       (SELECT count(*) FROM public."ClinicSubscriptions");
+COMMIT;
+""").splitlines()
+assert platform_subscriptions[-2] == "1|1", platform_subscriptions
+clinic_subscriptions = run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+SELECT (SELECT count(*) FROM public."SubscriptionPlans") || '|' ||
+       (SELECT count(*) FROM public."ClinicSubscriptions");
+COMMIT;
+""").splitlines()
+assert clinic_subscriptions[-2] == "0|0", clinic_subscriptions
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+INSERT INTO public."SubscriptionPlans"
+    ("Id", "Code", "Name", "MonthlyPriceMru", "MaxUsers", "Active", "CreatedAt", "UpdatedAt")
+VALUES
+    ('{uuid.uuid4()}', 'clinic-forged-plan', 'FORBIDDEN', 1.00, 1, TRUE, now(), now());
+COMMIT;
+""", expect_success=False)
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+INSERT INTO public."ClinicSubscriptions"
+    ("Id", "ClinicId", "PlanId", "Status", "MonthlyPriceMru", "MaxUsers",
+     "StartsAt", "IsCurrent", "CreatedAt", "UpdatedAt")
+VALUES
+    ('{uuid.uuid4()}', '{clinic_a}', '{plan_id}', 'active', 100.00, 3,
+     now(), TRUE, now(), now());
+COMMIT;
+""", expect_success=False)
+print("PASS: platform admin can manage subscriptions; clinic identities cannot read or write them")
+
 print("All direct PostgreSQL RLS smoke tests passed.")
