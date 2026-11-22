@@ -34,6 +34,27 @@ revoke any device in their clinic; other staff can revoke only their own device.
 Revoked devices cannot obtain a new token. The existing online middleware also
 rejects suspended clinics and disabled staff.
 
+
+## Flutter client foundation
+
+`apps/clinic_app/lib/powersync_device_auth.dart` now provides a custom
+PowerSync `Authenticator` for the existing SDK dependency `powersync: ^2.6.2`:
+
+- Keeps a random device UUID in OS secure storage, separately for each staff account.
+- Registers the device once per authenticator session, then fetches short-lived tokens.
+- Caches credentials in memory, refreshes after SDK invalidation, and rejects expired
+  tokens or non-HTTPS service URLs (localhost HTTP is allowed only for development).
+- Exposes `connectReadOnly()`, which uses SDK 2.6+'s
+  `ConnectRequest.downloadOnly`; there is intentionally no mutation uploader.
+- Exposes `revokeCurrentDevice()`; call it after disconnecting and clearing the
+  encrypted local database. If the network call fails, the local device ID remains
+  so the server revocation can be retried.
+
+The authenticator is not wired into the clinic UI or a clinical database yet.
+It requires an already authenticated `DentalApi` call function and a future
+approved encrypted clinical schema/service configuration. The tests use a fake
+API and synthetic tokens; they do not establish a live PowerSync connection.
+
 ## Key configuration
 
 Mount an RSA PKCS#8 PEM private key as a secret file; do not commit it, put it
