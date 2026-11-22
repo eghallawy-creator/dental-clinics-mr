@@ -166,10 +166,32 @@ The required exporter contract is:
   all hashes have been verified. Restic must back up only that completed staging
   export, never a directory while the exporter is still writing it.
 
-The current Restic wrapper accepts a completed `DENTAL_BACKUP_SOURCE_DIR`, but the
-production S3-to-staging exporter, manifest validator and completion-marker gate
-are **not implemented yet**. Therefore the current Restic job is not a backup of
-live medical objects.
+The required staging layout is:
+
+```text
+<export-root>/
+  .dental-export-manifest.json
+  .dental-export-complete        # lowercase SHA-256 of the exact manifest bytes
+  medical-files/
+    <32 lowercase hex object key>
+```
+
+The manifest must include `schema_version=1`, `status=complete`, `snapshot_id`,
+`source_bucket`, `source_prefix=medical-files/`, export start/completion UTC
+timestamps, `database_verification` (database snapshot ID, verified UTC timestamp,
+rows checked and rows matched), and an object array with key/path/byte_length/
+uppercase SHA-256. The backup wrapper invokes
+`scripts/validate_restic_source.py --kind medical-export`; it rejects missing or
+mismatched completion markers, unexpected files, symlinks, non-private permissions,
+row-count mismatches, byte-length mismatches and SHA-256 mismatches before it calls
+Restic. OpenBao uses the separate `openbao-snapshot` source kind and its snapshot
+manifest is independently hash/size-checked.
+
+The production S3-to-staging exporter and the database-aware manifest generator
+are **not implemented yet**. The validator and fail-closed gate are in place, but
+until the exporter creates this layout, the medical Restic job will correctly
+refuse to run. Therefore the current Restic job is not yet a backup of live
+medical objects.
 
 For a coherent database-plus-files recovery point, use the earlier of (a) the
 latest time covered by confirmed remote WAL and (b) the snapshot start time of the
