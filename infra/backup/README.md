@@ -71,10 +71,12 @@ The script refuses to run without the explicit `SYNTHETIC_ONLY` confirmation. It
 reads the application database, patient directories, or real medical files. The CI
 workflow runs the same drill with synthetic-only credentials.
 
-Restic's separate synthetic file drill verifies repository encryption, repository
-integrity, restore and byte-for-byte equality. CI installs pinned Restic 0.20.0,
+Restic's separate synthetic file drill verifies repository encryption, a full
+`check --read-data`, restore and SHA-256 equality. CI installs pinned Restic 0.20.0,
 verifies the SHA256SUMS signature using the pinned upstream signing-key fingerprint,
 then verifies the release asset against that authenticated checksum manifest.
+Both CI drills upload short-retention, machine-readable JSON evidence when the
+restore assertions complete; reports contain synthetic metadata and hashes only.
 
 ## Production architecture requirements — not yet configured
 
