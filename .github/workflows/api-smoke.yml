@@ -152,7 +152,7 @@ jobs:
             exit 1
           fi
           python3 scripts/smoke_api.py
-          bash infra/seaweedfs-lab/restore_smoke.sh
+          DENTAL_SEAWEEDFS_RESTORE_CONFIRM=SYNTHETIC_ONLY bash infra/seaweedfs-lab/restore_smoke.sh
           python3 scripts/verify_medical_restore.py
       - name: Execute direct PostgreSQL RLS tests
         run: python3 scripts/smoke_rls.py
