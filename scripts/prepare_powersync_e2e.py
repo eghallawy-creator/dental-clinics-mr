@@ -61,7 +61,9 @@ def clinic_identity(email: str, password: str) -> tuple[str, str, str]:
 
 def start() -> None:
     if (LAB / ".env").exists():
-        stop()
+        raise RuntimeError(
+            "A synthetic PowerSync lab already exists; inspect it and run the explicit stop command before starting again"
+        )
     password = os.environ.get("DENTAL_BOOTSTRAP_PASSWORD")
     if not password:
         raise RuntimeError("DENTAL_BOOTSTRAP_PASSWORD is required")
@@ -73,9 +75,6 @@ def start() -> None:
     jwks = api_call("GET", "/api/v1/sync/jwks")
     if not isinstance(jwks, dict) or not jwks.get("keys"):
         raise RuntimeError("Dental API did not publish a valid public JWKS")
-    (LAB / "jwks.json").write_text(json.dumps(jwks, separators=(",", ":")), encoding="utf-8")
-    os.chmod(LAB / "jwks.json", 0o644)
-
     clinic_a, staff_a, role_a = clinic_identity("clinic-a@example.invalid", password)
     clinic_b, staff_b, role_b = clinic_identity("clinic-b@example.invalid", password)
     clinic_a_dentist, staff_a_dentist, role_dentist = clinic_identity(
@@ -100,14 +99,18 @@ def start() -> None:
         "postgresql://fake_sync_admin:" + lab_password +
         "@postgres-synthetic:5432/powersync_fake"
     )
-    (LAB / ".env").write_text(
-        "PS_LAB_DB_PASSWORD=" + lab_password + "\n" +
-        "PS_LAB_PG_URI=" + pg_uri + "\n",
-        encoding="utf-8",
-    )
-    os.chmod(LAB / ".env", 0o600)
-
     try:
+        (LAB / ".env").write_text(
+            "PS_LAB_DB_PASSWORD=" + lab_password + "\n" +
+            "PS_LAB_PG_URI=" + pg_uri + "\n",
+            encoding="utf-8",
+        )
+        os.chmod(LAB / ".env", 0o600)
+        (LAB / "jwks.json").write_text(
+            json.dumps(jwks, separators=(",", ":")), encoding="utf-8"
+        )
+        os.chmod(LAB / "jwks.json", 0o644)
+
         compose("config", "--quiet")
         compose("up", "-d")
         deadline = time.monotonic() + 120
@@ -142,10 +145,17 @@ def start() -> None:
         )
         print("PASS: synthetic PowerSync service is live with clinic and role-scoped patient fixtures")
     except Exception:
-        try:
-            compose("logs", "--no-color")
-        except Exception:
-            pass
+        if (LAB / ".env").exists():
+            try:
+                compose("logs", "--no-color")
+            except Exception:
+                pass
+            try:
+                compose("down", "--volumes", "--remove-orphans")
+            except Exception:
+                pass
+        (LAB / ".env").unlink(missing_ok=True)
+        (LAB / "jwks.json").unlink(missing_ok=True)
         raise
 
 
