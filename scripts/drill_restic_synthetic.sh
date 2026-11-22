@@ -15,6 +15,11 @@ command -v restic >/dev/null || {
 }
 command -v python3 >/dev/null || exit 3
 
+restic version | grep -F "restic 0.20.0" >/dev/null || {
+  printf '%s\\n' 'This drill requires the pinned Restic 0.20.0 binary.' >&2
+  exit 3
+}
+
 work="$(mktemp -d "${TMPDIR:-/tmp}/dental-synthetic-restic.XXXXXXXX")"
 cleanup() {
   # Never delete a user path. Only the fresh temp directory created above.
@@ -37,6 +42,17 @@ restic_local() {
 }
 
 restic_local init >/dev/null
+
+# Prove repository encryption is enforced: an unrelated password must not
+# authenticate or list snapshots from the initialized repository.
+printf '%s\\n' 'intentionally-wrong-synthetic-restic-password' > "$work/wrong-password"
+chmod 600 "$work/wrong-password"
+if env -u RESTIC_REPOSITORY -u RESTIC_PASSWORD -u RESTIC_PASSWORD_FILE \\
+  restic --repo "$repo" --password-file "$work/wrong-password" snapshots >/dev/null 2>&1; then
+  printf '%s\\n' 'FAIL: Restic accepted an incorrect repository password' >&2
+  exit 1
+fi
+
 restic_local backup "$work/source" --tag dental-synthetic-only >/dev/null
 restic_local check --read-data >/dev/null
 restic_local restore latest --target "$work/restore" >/dev/null
@@ -73,6 +89,7 @@ report = {
     "restored_sha256": restored_sha256,
     "sha256_match": source_sha256 == restored_sha256,
     "repository_check": "passed-with-read-data",
+    "wrong_password_rejected": True,
     "synthetic_data_only": True,
 }
 assert report["sha256_match"], "restored file hash differs from source"
