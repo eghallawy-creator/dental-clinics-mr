@@ -187,8 +187,8 @@ expect(400, code, "medical file content signature is validated")
 # The standard EICAR antivirus test signature is harmless test data. Embed it
 # after a PNG signature so format detection passes and ClamAV must reject it.
 eicar_test_bytes = (
-    b"\\x89PNG\\r\\n\\x1a\\n"
-    + b"X5O!P%@AP[4\\\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
+    b"\x89PNG\r\n\x1a\n"
+    + b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
 )
 code, eicar_body, _ = call_bytes("POST", medical_path_a, a, eicar_test_bytes, "image/png", {
     "X-Operation-Id": str(uuid.uuid4()), "X-File-Name": "synthetic-eicar-test.png"
