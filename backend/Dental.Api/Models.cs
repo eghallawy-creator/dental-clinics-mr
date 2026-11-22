@@ -467,13 +467,16 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<SyntheticPatientImage>().Property(x=>x.MimeType).HasMaxLength(20);
         b.Entity<SyntheticPatientImage>().Property(x=>x.Sha256Hex).HasMaxLength(64).IsRequired();
         b.Entity<TrustedDevice>().HasKey(x=>x.Id);
-        b.Entity<TrustedDevice>().HasIndex(x=>new{x.TenantId,x.DeviceId}).IsUnique();
-        b.Entity<TrustedDevice>().HasIndex(x=>new{x.TenantId,x.UserId,x.Active});
+        b.Entity<TrustedDevice>().HasIndex(x=>new{x.TenantId,x.DeviceId})
+            .HasDatabaseName("UX_TrustedDevices_ClinicId_DeviceId").IsUnique();
+        b.Entity<TrustedDevice>().HasIndex(x=>new{x.TenantId,x.UserId,x.Active})
+            .HasDatabaseName("IX_TrustedDevices_ClinicId_UserId_Active");
         b.Entity<TrustedDevice>().Property(x=>x.DeviceName).HasMaxLength(100).IsRequired();
         b.Entity<TrustedDevice>().Property(x=>x.SecretKeyVersion).HasMaxLength(16).IsRequired();
         b.Entity<TrustedDevice>().Property(x=>x.Version).IsConcurrencyToken();
         b.Entity<SyncOperationReceipt>().HasKey(x=>x.Id);
-        b.Entity<SyncOperationReceipt>().HasIndex(x=>new{x.TenantId,x.DeviceId,x.ClientId,x.ClientOperationId}).IsUnique();
+        b.Entity<SyncOperationReceipt>().HasIndex(x=>new{x.TenantId,x.DeviceId,x.ClientId,x.ClientOperationId})
+            .HasDatabaseName("UX_SyncOperationReceipts_Clinic_Device_Client_Operation").IsUnique();
         b.Entity<SyncOperationReceipt>().Property(x=>x.PayloadSha256).HasMaxLength(64).IsRequired();
         b.Entity<AuditEvent>().HasKey(x=>x.Id);
         b.Entity<AuditEvent>().HasIndex(x=>new{x.TenantId,x.Timestamp});
