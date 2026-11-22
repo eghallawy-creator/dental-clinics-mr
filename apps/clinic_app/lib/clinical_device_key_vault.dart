@@ -235,8 +235,12 @@ class ClinicalDeviceKeyVault {
       validatedSecret.fillRange(0, validatedSecret.length, 0);
     }
 
+    final resolvedDeviceId = deviceId;
+    if (resolvedDeviceId == null || !_isUuid(resolvedDeviceId)) {
+      throw StateError('Clinical device identity could not be initialized.');
+    }
     return ClinicalDeviceKeys(
-      deviceId: deviceId,
+      deviceId: resolvedDeviceId,
       keyId: keyId,
       databaseKey: databaseKey,
     );
