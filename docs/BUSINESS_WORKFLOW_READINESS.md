@@ -57,6 +57,17 @@ limiter. The script creates synthetic records and must use a disposable database
 Do not treat a checked-in test script as evidence that it has passed; use the CI
 artifacts and the task's verification report for actual outcomes.
 
+### Recorded integration run (2026-11-22)
+
+The integration branch completed the synthetic PostgreSQL API suite with **60
+PASS markers**, including the competing-refund transaction test. The generated
+`artifacts/api-smoke/smoke_business.txt` records its outcome. The shared backend
+unit report contained **34 passing business tests** (refunds, treatment billing,
+waitlist and appointment rules) within **123 passing non-Docker tests** at this
+checkpoint. The reports are CI/workspace artifacts, not committed medical data.
+These results cover the tested scenarios and do not replace fiscal review or
+pilot acceptance.
+
 ## Remaining / المتبقي / À terminer
 
 **العربية:** هذه إضافة قابلة للاختبار للفواتير والإيصالات والمرتجعات وقوائم
