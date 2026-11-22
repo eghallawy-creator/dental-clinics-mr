@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
@@ -100,7 +101,13 @@ class MedicalTusClient {
         } else if (head.statusCode == 404 || head.statusCode == 410) {
           // The final response may have been lost after the server committed and
           // deleted staging. Finalize is idempotent by tus ID + operation ID.
-          final alreadyFinalized = await _tryFinalize(client, uploadUri, state, token);
+          Map<String, dynamic>? alreadyFinalized;
+          try {
+            alreadyFinalized = await _tryFinalize(client, uploadUri, state, token);
+          } on MedicalFileRejectedException {
+            await _storage.delete(stateKey);
+            rethrow;
+          }
           if (alreadyFinalized != null) {
             await _storage.delete(stateKey);
             onProgress?.call(size, size);
@@ -234,7 +241,13 @@ class MedicalTusClient {
         await source.close();
       }
 
-      final result = await _tryFinalize(client, uploadUri, state, token);
+      Map<String, dynamic>? result;
+      try {
+        result = await _tryFinalize(client, uploadUri, state, token);
+      } on MedicalFileRejectedException {
+        await _storage.delete(stateKey);
+        rethrow;
+      }
       if (result == null) {
         await _storage.delete(stateKey);
         throw StateError('انتهت جلسة الرفع قبل حفظ الملف؛ أعد المحاولة.');
@@ -299,7 +312,7 @@ class MedicalTusClient {
     }
     if (response.statusCode == 404 || response.statusCode == 410) return null;
     if (response.statusCode == 422) {
-      throw StateError('رفض فحص ClamAV الملف؛ لم يتم حفظه.');
+      throw MedicalFileRejectedException();
     }
     _throwHttpFailure(response.statusCode, 'تعذر اعتماد الملف الطبي.');
   }
@@ -322,7 +335,7 @@ class MedicalTusClient {
     request.maxRedirects = 0;
     request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
     request.headers.set(HttpHeaders.acceptHeader, 'application/json');
-    headers.forEach(request.headers.set);
+    headers.forEach((name, value) => request.headers.set(name, value));
     if (body != null) {
       request.contentLength = body.length;
       request.add(body);
@@ -338,9 +351,6 @@ class MedicalTusClient {
     final output = BytesBuilder(copy: false);
     await for (final chunk in response.timeout(const Duration(seconds: 45))) {
       output.add(chunk);
-    }
-    if (response.statusCode == 401) {
-      api.onUnauthorized?.call();
     }
     return _TusResponse(response.statusCode, responseHeaders, output.takeBytes());
   }
@@ -478,4 +488,9 @@ class _UploadState {
         size: (json['size'] as num).toInt(),
         sha256: json['sha256'] as String,
       );
+}
+
+class MedicalFileRejectedException implements Exception {
+  @override
+  String toString() => 'The medical file was rejected by the antivirus scanner.';
 }
