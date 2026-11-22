@@ -608,13 +608,23 @@ expect(200, call("GET", "/api/v1/invoices", accountant)[0], "accountant may view
 
 reception = login("staff-2@example.invalid")
 expect(200, call("GET", "/api/v1/patients", reception)[0], "reception active session")
+# Verify an active receptionist can enroll, then cannot mint another sync token after deactivation.
+reception_sync_device = str(uuid.uuid4())
+expect(201, call("POST", "/api/v1/sync/devices", reception, {
+    "deviceId": reception_sync_device, "deviceName": "FAKE reception device",
+})[0], "active reception enrolls sync device")
+expect(200, call("POST", "/api/v1/sync/token", reception, {
+    "deviceId": reception_sync_device,
+})[0], "active reception obtains scoped sync token")
 # Do not rely on staff ordering: use the login identity from a dedicated endpoint.
-# GET /me returns the user's own ID.
 reception_id = call("GET", "/api/v1/me", reception)[1]["id"]
 expect(204, call("POST", "/api/v1/staff/" + reception_id + "/deactivate", a)[0],
        "owner deactivates reception")
 expect(401, call("GET", "/api/v1/patients", reception)[0],
        "deactivated JWT immediately rejected")
+expect(401, call("POST", "/api/v1/sync/token", reception, {
+    "deviceId": reception_sync_device,
+})[0], "deactivated staff cannot mint a new PowerSync token")
 expect(409, call("POST", "/api/v1/staff/" + call("GET","/api/v1/me",a)[1]["id"] + "/deactivate", a)[0],
        "owner cannot deactivate self")
 
