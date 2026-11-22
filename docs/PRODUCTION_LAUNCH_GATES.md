@@ -347,3 +347,20 @@ No real patient data may be loaded until every gate above has an owner, test evi
 ### Reverse-proxy trust boundary
 
 The API processes X-Forwarded-For and X-Forwarded-Proto only from IP literals explicitly configured in ForwardedHeaders:KnownProxies. Assign Caddy a stable private IP on the production network and inject that exact address as ForwardedHeaders__KnownProxies__0. Do not trust an entire public network, use wildcard proxies, or accept forwarded headers from arbitrary clients. If the list is empty, forwarded headers are ignored; HTTPS-only medical upload endpoints therefore fail closed until the proxy address is configured. Keep the API bound to the private application network and do not publish its port directly to the Internet.
+
+
+## Operator-ready phase-8 supporting documents
+
+The following are execution checklists and assessment templates, not proof that external infrastructure has been provisioned:
+
+- **infra/production/UBUNTU_24_04_HOST_RUNBOOK.md**: Linux host hardening, Docker installation, Docker/UFW firewall caveat, private networks, persistent encrypted storage, logs and update discipline.
+- **infra/production/RELEASE_AND_ROLLBACK_RUNBOOK.md**: exact release gates, safe schema-aware rollback and coordinated restore sequence.
+- **docs/PILOT_UAT_TEST_PLAN.md**: synthetic two-clinic UAT scenarios covering clinical, financial, files, sync, tenant isolation, performance and recovery.
+- **docs/PRIVACY_IMPACT_ASSESSMENT_TEMPLATE.md**: controller/processor mapping, health-data legal basis, APD formalities, international transfers, retention, rights and residual-risk sign-off.
+- **tests/test_production_reference.py**: static tests that keep the Caddy example private, preserve the explicit non-deployable state and prevent accidental publication of a production Compose file before separate approval.
+
+The static test command is:
+
+    python3 -m unittest discover -s tests -p "test_production_reference.py" -v
+
+A passing static documentation/configuration check is not a live TLS, host, database, KMS, backup, penetration or UAT result.
