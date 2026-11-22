@@ -205,17 +205,34 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
               'chair_id AS chairId, starts_at AS startsAt, ends_at AS endsAt, '
               'reason, status FROM appointments ORDER BY starts_at',
             );
-      final i = role == 'owner' || role == 'reception' || role == 'accountant'
+      final invoiceRows = role == 'owner' || role == 'reception' || role == 'accountant'
           ? await database.getAll(
               'SELECT id, patient_id AS patientId, total_mru AS totalMru, '
               'description FROM invoices',
             )
           : <Map<String, dynamic>>[];
+      final paidByInvoice = <String, double>{};
+      if (invoiceRows.isNotEmpty) {
+        final paymentRows = await database.getAll(
+          'SELECT invoice_id AS invoiceId, amount_mru AS amountMru FROM payments',
+        );
+        for (final payment in paymentRows) {
+          final invoiceId = payment['invoiceId']?.toString();
+          if (invoiceId == null) continue;
+          paidByInvoice[invoiceId] = (paidByInvoice[invoiceId] ?? 0) +
+              _displayAmount(payment['amountMru']);
+        }
+      }
+      final localInvoices = invoiceRows.map((row) {
+        final invoice = Map<String, dynamic>.from(row);
+        invoice['paidMru'] = paidByInvoice[invoice['id'].toString()] ?? 0.0;
+        return invoice;
+      }).toList();
       if (mounted) {
         setState(() {
           patients = p.map((row) => Map<String, dynamic>.from(row)).toList();
           appointments = a.map((row) => Map<String, dynamic>.from(row)).toList();
-          invoices = i.map((row) => Map<String, dynamic>.from(row)).toList();
+          invoices = localInvoices;
         });
       }
       return true;
@@ -721,9 +738,15 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
     if (ok) { message('تم تسجيل الدفعة'); await refresh(); }
   }
 
+  double _displayAmount(Object? value) {
+    if (value is num) return value.toDouble();
+    if (value is String) return double.tryParse(value) ?? 0;
+    return 0;
+  }
+
   double balance(Map<String, dynamic> invoice) {
-    final total = (invoice['totalMru'] as num?)?.toDouble() ?? 0;
-    final paid = (invoice['paidMru'] as num?)?.toDouble() ?? 0;
+    final total = _displayAmount(invoice['totalMru']);
+    final paid = _displayAmount(invoice['paidMru']);
     return total - paid;
   }
 
