@@ -20,7 +20,7 @@ public sealed class SeaweedS3Options
     {
         if (!Uri.TryCreate(ServiceUrl, UriKind.Absolute, out var endpoint) ||
             (endpoint.Scheme != Uri.UriSchemeHttps &&
-             !(endpoint.Scheme == Uri.UriSchemeHttp && (endpoint.IsLoopback || AllowInsecureHttp))) ||
+             !(endpoint.Scheme == Uri.UriSchemeHttp && AllowInsecureHttp)) ||
             !string.IsNullOrEmpty(endpoint.UserInfo) || !string.IsNullOrEmpty(endpoint.Query) ||
             !string.IsNullOrEmpty(endpoint.Fragment))
         {
@@ -88,12 +88,12 @@ public sealed class SeaweedS3ObjectStore(
     {
         var key = BuildKey(clinicId, fileId, quarantined: true);
         if (content is null || !content.CanRead) throw new ArgumentException("Readable content stream required.", nameof(content));
-        if (contentLength < 0 || contentLength > _options.MaxObjectBytes)
+        if (contentLength < 1 || contentLength > _options.MaxObjectBytes)
             throw new ArgumentOutOfRangeException(nameof(contentLength));
         if (string.IsNullOrWhiteSpace(contentType) || contentType.Length > 160 ||
             contentType.Contains('\r') || contentType.Contains('\n'))
             throw new ArgumentException("Invalid media type.", nameof(contentType));
-        if (sha256Hex.Length != 64 || !sha256Hex.All(Uri.IsHexDigit))
+        if (string.IsNullOrWhiteSpace(sha256Hex) || sha256Hex.Length != 64 || !sha256Hex.All(Uri.IsHexDigit))
             throw new ArgumentException("A SHA-256 hex digest is required.", nameof(sha256Hex));
 
         var request = new PutObjectRequest
