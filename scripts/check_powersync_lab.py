@@ -6,7 +6,7 @@ import re
 
 EXPECTED_QUERY = (
     "SELECT id, fake_name, fake_phone, created_at FROM fake_patients "
-    "WHERE clinic_id = auth.parameter('clinic_id') AND "
+    "WHERE clinic_id = auth.parameter('clinic_id') AND auth.parameter('scope') = 'sync' AND "
     "auth.parameter('role') IN ('owner', 'dentist', 'assistant', 'reception')"
 )
 
@@ -33,6 +33,7 @@ def check() -> None:
     assert "edition: 3" in rules
     assert "auth.parameter('clinic_id')" in rules
     assert "auth.parameter('role')" in rules
+    assert "auth.parameter('scope') = 'sync'" in rules
     assert "port: 80" in rules and "disable_telemetry_sharing: true" in rules
     assert "jwks_uri: http://jwks-synthetic/jwks.json" in rules
     assert 'audience: ["dental-powersync"]' in rules
