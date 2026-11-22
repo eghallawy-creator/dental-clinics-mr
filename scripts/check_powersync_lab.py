@@ -36,6 +36,8 @@ def check() -> None:
     connector = (ROOT / "apps/clinic_app/lib/dental_powersync_connector.dart").read_text(encoding="utf-8")
     setup = (ROOT / "scripts/prepare_powersync_e2e.py").read_text(encoding="utf-8")
 
+    e2e = (ROOT / "apps/clinic_app/test/powersync_clinical_runtime_e2e_test.dart").read_text(encoding="utf-8")
+
     queries = re.findall(r"(?m)^\s*-\s*(SELECT\s+[^\n]+)", rules, flags=re.I)
     assert len(queries) == 1, "Expected exactly one explicit synthetic patient stream"
     validate_query(queries[0])
@@ -89,6 +91,13 @@ def check() -> None:
     assert "import argparse" in setup and "import base64" in setup
     assert "require_loopback_origin(BASE" in setup
     assert "private RSA parameters" in setup
+    assert "ps.EncryptionOptions(key: keys.databaseKey)" in e2e
+    assert "waitForFirstSync()" in e2e
+    assert "disconnect()" in e2e
+    assert "clinicOwnerApi.call" in e2e and "/devices/\${keys.deviceId}/revoke" in e2e
+    assert "rejectedAfterRevocation" in e2e
+    assert "FAKE-CLINIC-A-PATIENT" in e2e and "FAKE-CLINIC-B-PATIENT" in e2e
+    assert "accountant" in e2e and "reception" in e2e
     print("PASS: synthetic PowerSync lab uses RS256/JWKS and signed clinic/scope/device/role filters")
 
 
