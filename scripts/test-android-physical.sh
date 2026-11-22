@@ -31,6 +31,13 @@ IS_EMULATOR="$(adb -s "$DEVICE" shell getprop ro.kernel.qemu | tr -d '\r')"
   exit 1
 }
 
+# Allow a debug build using http://127.0.0.1:5000 to reach the developer API on the host.
+adb -s "$DEVICE" reverse tcp:5000 tcp:5000
+cleanup_reverse() {
+  adb -s "$DEVICE" reverse --remove tcp:5000 >/dev/null 2>&1 || true
+}
+trap cleanup_reverse EXIT
+
 adb -s "$DEVICE" install -r "$APK"
 maestro --device "$DEVICE" test "$FLOW"
 (
