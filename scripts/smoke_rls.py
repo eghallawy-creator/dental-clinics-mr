@@ -225,7 +225,8 @@ INSERT INTO public."Staff"
     ("Id", "ClinicId", "Name", "EmailNormalized", "PasswordHash", "Role", "Active")
 VALUES
     ('{provisioned_staff_id}', '{clinic_a}', 'RLS SYNTHETIC OWNER',
-     '{provisioned_email}', 'SYNTHETIC HASH ONLY', 'owner', true);
+     '{provisioned_email}', 'SYNTHETIC HASH ONLY', 'owner', true)
+RETURNING "Id";
 COMMIT;
 """)
 platform_cannot_read_staff = run_psql(app_url, f"""
@@ -237,15 +238,28 @@ SELECT count(*) FROM public."Staff" WHERE "EmailNormalized" = '{provisioned_emai
 COMMIT;
 """).splitlines()
 assert platform_cannot_read_staff[-2] == "0", platform_cannot_read_staff
+
+# A platform context must not update or delete a clinic's Staff row.
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{platform_signature}', true);
+UPDATE public."Staff"
+SET "Name" = 'RLS PLATFORM UPDATE MUST NOT APPLY'
+WHERE "Id" = '{provisioned_staff_id}';
+DELETE FROM public."Staff" WHERE "Id" = '{provisioned_staff_id}';
+COMMIT;
+""")
 clinic_can_read_provisioned_owner = run_psql(app_url, f"""
 BEGIN;
 SELECT set_config('app.clinic_id', '{clinic_a}', true);
 SELECT set_config('app.actor_role', 'owner', true);
 SELECT set_config('app.clinic_signature', '{signature_a}', true);
-SELECT count(*) FROM public."Staff" WHERE "EmailNormalized" = '{provisioned_email}';
+SELECT count(*) || '|' || min("Name") FROM public."Staff" WHERE "EmailNormalized" = '{provisioned_email}';
 COMMIT;
 """).splitlines()
-assert clinic_can_read_provisioned_owner[-2] == "1", clinic_can_read_provisioned_owner
+assert clinic_can_read_provisioned_owner[-2] == "1|RLS SYNTHETIC OWNER", clinic_can_read_provisioned_owner
 email_exists_platform = run_psql(app_url, f"""
 BEGIN;
 SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
