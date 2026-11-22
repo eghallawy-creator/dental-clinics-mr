@@ -78,6 +78,22 @@ void main() {
     expect(proofKey.length, greaterThanOrEqualTo(43));
   });
 
+  test('lost device proof key rotates device ID and invalidates stored offline lease', () async {
+    final store = MemoryClinicalSecretStore();
+    final vault = ClinicalDeviceKeyVault(store);
+    final first = await vault.loadOrCreate(databaseFileExists: false);
+    final firstSecret = await vault.loadOrCreateDeviceSecret();
+    await vault.storeOfflineLease('synthetic-offline-lease');
+    await store.delete(ClinicalDeviceKeyVault.deviceSecretName);
+
+    final second = await vault.loadOrCreate(databaseFileExists: false);
+    final secondSecret = await vault.loadOrCreateDeviceSecret();
+
+    expect(second.deviceId, isNot(first.deviceId));
+    expect(secondSecret, isNot(firstSecret));
+    expect(await vault.readOfflineLease(), isNull);
+  });
+
   test('encrypted recovery bundle restores the same DB key on a new device', () async {
     final originalVault = ClinicalDeviceKeyVault(MemoryClinicalSecretStore());
     final original = await originalVault.loadOrCreate(databaseFileExists: false);
