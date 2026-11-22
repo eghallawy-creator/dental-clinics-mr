@@ -250,7 +250,7 @@ class _PowerSyncDevicesPageState extends State<PowerSyncDevicesPage> {
               ? '\nموقوف منذ: ${_dateLabel(device['revokedAt'])}'
               : '';
           final ownerInfo = isOwner ? '\nالموظف: $staffId' : '';
-          final subtitle = '$deviceLabel • آخر نشاط: $lastSeenLabel$revokedInfo$ownerInfo';
+          final subtitle = '$deviceLabel • آخر طلب رمز: $lastSeenLabel$revokedInfo$ownerInfo';
           return Card(
             child: ListTile(
               leading: Icon(
