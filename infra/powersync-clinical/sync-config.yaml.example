@@ -16,7 +16,7 @@ streams:
         "Phone" AS phone,
         "Version" AS version,
         "UpdatedAt" AS updated_at
-      FROM "Patients"
+      FROM "Patients" AS patients
       WHERE "ClinicId" = auth.parameter('clinic_id')
         AND auth.parameter('role') IN ('owner', 'dentist', 'assistant', 'reception')
 
@@ -29,7 +29,7 @@ streams:
         "ToothFdi" AS tooth_fdi,
         "ClinicalNote" AS clinical_note,
         "OccurredAt" AS occurred_at
-      FROM "Visits"
+      FROM "Visits" AS visits
       WHERE "ClinicId" = auth.parameter('clinic_id')
         AND auth.parameter('role') IN ('owner', 'dentist', 'assistant')
 
@@ -47,7 +47,7 @@ streams:
         "Reason" AS reason,
         "Status" AS status,
         "Version" AS version
-      FROM "Appointments"
+      FROM "Appointments" AS appointments
       WHERE "ClinicId" = auth.parameter('clinic_id')
         AND auth.parameter('role') IN ('owner', 'dentist', 'reception')
 
@@ -58,7 +58,7 @@ streams:
         "Id" AS id,
         "Name" AS name,
         "Active" AS active
-      FROM "DentalChairs"
+      FROM "DentalChairs" AS dental_chairs
       WHERE "ClinicId" = auth.parameter('clinic_id')
         AND auth.parameter('role') IN ('owner', 'dentist', 'reception')
 
@@ -69,7 +69,7 @@ streams:
         "Id" AS id,
         "Name" AS name,
         "Active" AS active
-      FROM "Staff"
+      FROM "Staff" AS staff
       WHERE "ClinicId" = auth.parameter('clinic_id')
         AND "Role" = 'dentist'
         AND auth.parameter('role') IN ('owner', 'dentist', 'reception')
@@ -80,7 +80,7 @@ streams:
       SELECT
         "Id" AS id,
         "Name" AS name
-      FROM "Patients"
+      FROM "Patients" AS patients
       WHERE "ClinicId" = auth.parameter('clinic_id')
         AND auth.parameter('role') = 'accountant'
 
@@ -93,7 +93,7 @@ streams:
         "PatientId" AS patient_id,
         "TotalMru"::text AS total_mru,
         "Description" AS description
-      FROM "Invoices"
+      FROM "Invoices" AS invoices
       WHERE "ClinicId" = auth.parameter('clinic_id')
         AND auth.parameter('role') IN ('owner', 'accountant', 'reception')
 
@@ -106,7 +106,7 @@ streams:
         "InvoiceId" AS invoice_id,
         "AmountMru"::text AS amount_mru,
         "Method" AS method
-      FROM "Payments"
+      FROM "Payments" AS payments
       WHERE "ClinicId" = auth.parameter('clinic_id')
         AND auth.parameter('role') IN ('owner', 'accountant', 'reception')
 
@@ -125,7 +125,7 @@ streams:
         "Version" AS version,
         "RecordedAt" AS recorded_at,
         "ResolvedAt" AS resolved_at
-      FROM "MedicalAlerts"
+      FROM "MedicalAlerts" AS medical_alerts
       WHERE "ClinicId" = auth.parameter('clinic_id')
         AND auth.parameter('role') IN ('owner', 'dentist', 'assistant')
 
@@ -141,7 +141,7 @@ streams:
         "Condition" AS condition,
         "Note" AS note,
         "RecordedAt" AS recorded_at
-      FROM "ToothFindings"
+      FROM "ToothFindings" AS tooth_findings
       WHERE "ClinicId" = auth.parameter('clinic_id')
         AND auth.parameter('role') IN ('owner', 'dentist', 'assistant')
 
@@ -158,7 +158,7 @@ streams:
         "Status" AS status,
         "Version" AS version,
         "CreatedAt" AS created_at
-      FROM "TreatmentPlanItems"
+      FROM "TreatmentPlanItems" AS treatment_plan_items
       WHERE "ClinicId" = auth.parameter('clinic_id')
         AND auth.parameter('role') IN ('owner', 'dentist', 'assistant')
 
@@ -182,6 +182,6 @@ streams:
         "ReceivedAt" AS received_at,
         "SeatedAt" AS seated_at,
         "CreatedAt" AS created_at
-      FROM "LabCases"
+      FROM "LabCases" AS lab_cases
       WHERE "ClinicId" = auth.parameter('clinic_id')
         AND auth.parameter('role') IN ('owner', 'dentist', 'assistant')
