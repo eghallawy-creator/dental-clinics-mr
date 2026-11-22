@@ -294,8 +294,9 @@ The Compose overlay persists `/var/spool/pgbackrest` in the named
 `dental_pgbackrest_spool` volume and persists pgBackRest logs separately. This is
 mandatory with `archive-async=y`: never use tmpfs or an ephemeral container layer
 for the spool, and never delete/recreate the spool volume while PostgreSQL is
-running. A lost asynchronous WAL queue can create a PITR gap even if the database
-container itself remains healthy. The production S3 template also enables async
+running. Losing this spool can interrupt pending asynchronous archive bookkeeping or
+restore-queue state and jeopardize remote archive consistency/PITR, even if the
+database container itself remains healthy. The production S3 template also enables async
 archiving; provision the spool and log directories as durable, postgres-owned
 paths on the database host before enabling it.
 
