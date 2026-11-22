@@ -229,6 +229,7 @@ class OfflineLeaseManager {
 
   Future<OfflineLeaseClaims> issueOfflineLease({
     DateTime? now,
+    int _retry = 0,
   }) async {
     _requireSecureTransport();
     final secretText = await keyVault.loadOrCreateDeviceSecret();
@@ -265,6 +266,17 @@ class OfflineLeaseManager {
               : <String, dynamic>{};
           if (exception.statusCode == 403 && body['error'] == 'device_not_active') {
             await clear();
+          }
+          if (exception.statusCode == 409 &&
+              body['error'] == 'offline_lease_proof_already_consumed' &&
+              _retry < 1) {
+            proof.fillRange(0, proof.length, 0);
+            secret.fillRange(0, secret.length, 0);
+            await Future.delayed(const Duration(seconds: 1));
+            return await issueOfflineLease(
+              now: DateTime.now().toUtc(),
+              _retry: _retry + 1,
+            );
           }
           rethrow;
         }
