@@ -542,6 +542,75 @@ class _DentalAppState extends State<DentalApp> {
     }
   }
 
+  Future<void> advanceAppointment(Map<String, dynamic> item, String action) async {
+    if (api == null) return;
+    if (action == 'check-out') {
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('إنهاء الموعد'),
+          content: const Text('هل انتهى الموعد؟ يجب توثيق الجلسة الطبية بصورة مستقلة في ملف المريض.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('رجوع')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('تأكيد')),
+          ],
+        ),
+      );
+      if (approved != true || !mounted) return;
+    }
+    try {
+      await api!.call('POST', '/api/v1/appointments/' +
+          item['id'].toString() + '/' + action);
+      if (mounted) {
+        message(action == 'check-in' ? 'تم تسجيل وصول المريض' : 'تم إنهاء الموعد');
+        await refresh();
+      }
+    } catch (exception) {
+      if (mounted) message('تعذر تحديث حالة الموعد: ' + exception.toString());
+    }
+  }
+
+  Future<void> showInvoiceDetails(Map<String, dynamic> item) async {
+    if (api == null) return;
+    try {
+      final details = await api!.call('GET', '/api/v1/invoices/' + item['id'].toString());
+      if (!mounted) return;
+      final payments = (details['payments'] as List<dynamic>?) ?? <dynamic>[];
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('تفاصيل الفاتورة التجريبية'),
+          content: SizedBox(
+            width: 390,
+            child: SingleChildScrollView(child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('الإجمالي: ${details['totalMru']} MRU'),
+                Text('المدفوع: ${details['paidMru']} MRU'),
+                Text('المتبقي: ${details['balanceMru']} MRU'),
+                const Divider(),
+                const Text('الدفعات المسجلة'),
+                if (payments.isEmpty) const Text('لا توجد دفعات'),
+                ...payments.map((payment) => Text(
+                  '${payment['amountMru']} MRU · ${payment['method']}',
+                )),
+              ],
+            )),
+          ),
+          actions: [TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('إغلاق'),
+          )],
+        ),
+      );
+    } catch (exception) {
+      if (mounted) message('تعذر تحميل تفاصيل الفاتورة: ' + exception.toString());
+    }
+  }
+
   Widget appointmentsPage() => Column(children: [
     sectionHeader('المواعيد', appointments.length.toString() + ' موعد',
       role == 'owner' || role == 'dentist' || role == 'reception' ? newAppointment : null),
@@ -560,9 +629,20 @@ class _DentalAppState extends State<DentalApp> {
         itemCount: appointments.length,
         itemBuilder: (context, i) {
           final appointment = appointments[i];
-          final cancelled = appointment['status'] == 'cancelled';
+          final status = appointment['status']?.toString() ?? 'scheduled';
+          final scheduled = status == 'scheduled';
+          final arrived = status == 'checked_in';
+          final canBook = role == 'owner' || role == 'dentist' || role == 'reception';
+          final canComplete = role == 'owner' || role == 'dentist';
+          final statusLabel = switch (status) {
+            'scheduled' => 'مجدول',
+            'checked_in' => 'وصل المريض',
+            'completed' => 'مكتمل',
+            'cancelled' => 'ملغى',
+            _ => 'غير معروف',
+          };
           return Card(child: ListTile(
-            leading: Icon(cancelled ? Icons.event_busy_outlined : Icons.calendar_month_outlined),
+            leading: Icon(status == 'cancelled' ? Icons.event_busy_outlined : Icons.calendar_month_outlined),
             title: Text(appointment['reason']?.toString() ?? 'موعد'),
             subtitle: Text(
               (appointment['startsAt']?.toString() ?? '') +
@@ -570,13 +650,25 @@ class _DentalAppState extends State<DentalApp> {
                 ' · الطبيب: ' + appointment['dentistName'].toString()) +
               (appointment['chairName'] == null ? '' :
                 ' · الكرسي: ' + appointment['chairName'].toString()) +
-              (cancelled ? ' · ملغى' : ' · مؤكد'),
+              ' · ' + statusLabel,
             ),
-            trailing: cancelled ? const Text('ملغى') : IconButton(
-              icon: const Icon(Icons.cancel_outlined),
-              tooltip: 'إلغاء الموعد',
-              onPressed: () => cancelAppointment(appointment),
-            ),
+            trailing: Wrap(mainAxisSize: MainAxisSize.min, children: [
+              if (scheduled && canBook) IconButton(
+                icon: const Icon(Icons.how_to_reg_outlined),
+                tooltip: 'تسجيل وصول المريض',
+                onPressed: () => advanceAppointment(appointment, 'check-in'),
+              ),
+              if (arrived && canComplete) IconButton(
+                icon: const Icon(Icons.task_alt_outlined),
+                tooltip: 'إنهاء الموعد — مع توثيق الجلسة بصورة مستقلة',
+                onPressed: () => advanceAppointment(appointment, 'check-out'),
+              ),
+              if (scheduled && canBook) IconButton(
+                icon: const Icon(Icons.cancel_outlined),
+                tooltip: 'إلغاء الموعد',
+                onPressed: () => cancelAppointment(appointment),
+              ),
+            ]),
           ));
         },
       )),
@@ -591,6 +683,7 @@ class _DentalAppState extends State<DentalApp> {
       itemBuilder: (context, i) => Card(child: ListTile(
         leading: const Icon(Icons.receipt_long_outlined),
         title: Text(invoices[i]['description']?.toString() ?? 'فاتورة'),
+        onTap: () => showInvoiceDetails(invoices[i]),
         subtitle: Text(
           'الإجمالي: ' + invoices[i]['totalMru'].toString() + ' MRU\n' +
           'المدفوع: ' + invoices[i]['paidMru'].toString() + ' MRU\n' +
