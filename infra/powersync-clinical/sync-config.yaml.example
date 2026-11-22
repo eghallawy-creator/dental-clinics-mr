@@ -80,6 +80,17 @@ streams:
       WHERE "ClinicId" = auth.parameter('clinic_id')
         AND auth.parameter('role') IN ('owner', 'dentist', 'reception')
 
+  clinic_billing_patient_options:
+    auto_subscribe: true
+    query: |
+      SELECT
+        "Id" AS id,
+        "ClinicId" AS clinic_id,
+        "Name" AS name
+      FROM "Patients"
+      WHERE "ClinicId" = auth.parameter('clinic_id')
+        AND auth.parameter('role') IN ('owner', 'accountant', 'reception')
+
   clinic_invoices:
     auto_subscribe: true
     query: |
