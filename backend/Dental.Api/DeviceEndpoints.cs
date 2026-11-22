@@ -78,7 +78,10 @@ public static class DeviceEndpoints
                 return Results.BadRequest(new { error = "invalid_device_secret" });
             }
             if (deviceSecret.Length != 32)
+            {
+                CryptographicOperations.ZeroMemory(deviceSecret);
                 return Results.BadRequest(new { error = "invalid_device_secret" });
+            }
 
             var actorId = Security.Actor(user);
             var clinicId = Security.Clinic(user);
@@ -300,6 +303,8 @@ public static class DeviceEndpoints
                 return Results.Conflict(new { error = "offline_lease_proof_already_consumed" });
             }
 
+            context.Response.Headers.CacheControl = "no-store, no-cache, max-age=0";
+            context.Response.Headers.Pragma = "no-cache";
             return Results.Ok(new
             {
                 leaseToken = serialized,
@@ -312,8 +317,12 @@ public static class DeviceEndpoints
 
         routes.MapGet("/api/v1/devices", async (
             ClaimsPrincipal user,
-            DentalDb db) =>
+            DentalDb db,
+            HttpContext context) =>
         {
+            if (!IsSecureTransport(context))
+                return Results.BadRequest(new { error = "device_registry_requires_https" });
+
             var clinic = Security.Clinic(user).ToString("D");
             var devices = await db.TrustedDevices.AsNoTracking()
                 .Where(x => x.TenantId == clinic)
@@ -328,27 +337,38 @@ public static class DeviceEndpoints
                     x.LastSeenAt,
                     x.RevokedAt
                 }).ToListAsync();
+            context.Response.Headers.CacheControl = "no-store, no-cache, max-age=0";
+            context.Response.Headers.Pragma = "no-cache";
             return Results.Ok(devices);
         }).RequireAuthorization("clinic_owner");
 
         routes.MapPost("/api/v1/devices/{deviceId:guid}/revoke", async (
             Guid deviceId,
             ClaimsPrincipal user,
-            DentalDb db) =>
+            DentalDb db,
+            HttpContext context) =>
         {
+            if (!IsSecureTransport(context))
+                return Results.BadRequest(new { error = "device_revocation_requires_https" });
             if (deviceId == Guid.Empty) return Results.BadRequest();
             var clinic = Security.Clinic(user).ToString("D");
             var device = await db.TrustedDevices.FirstOrDefaultAsync(x =>
                 x.TenantId == clinic && x.DeviceId == deviceId);
             if (device == null) return Results.NotFound();
             if (!device.Active)
+            {
+                context.Response.Headers.CacheControl = "no-store, no-cache, max-age=0";
+                context.Response.Headers.Pragma = "no-cache";
                 return Results.Ok(new { device.DeviceId, device.Active, repeated = true });
+            }
 
             device.Active = false;
             device.RevokedAt = DateTimeOffset.UtcNow;
             device.Version++;
             Security.Audit(db, user, "device.revoked", "device", device.Id);
             await db.SaveChangesAsync();
+            context.Response.Headers.CacheControl = "no-store, no-cache, max-age=0";
+            context.Response.Headers.Pragma = "no-cache";
             return Results.Ok(new { device.DeviceId, device.Active, repeated = false });
         }).RequireAuthorization("clinic_owner");
 
