@@ -234,15 +234,17 @@ class _DentalAppState extends State<DentalApp> {
         return;
       }
 
+      final profile = me;
+      if (profile == null) throw StateError('The server returned no clinic identity.');
       client.onUnauthorized = () => unawaited(_handleUnauthorized());
       if (!mounted) return;
       setState(() {
         api = client;
-        role = me!['role'] as String;
-        userName = me['name'] as String;
+        role = profile['role'] as String;
+        userName = profile['name'] as String;
       });
       try {
-        await _startOnlineClinicalSession(client, me);
+        await _startOnlineClinicalSession(client, profile);
       } catch (syncError) {
         message('تعذر تشغيل المزامنة الطبية؛ يستمر العمل المتصل دون تخزين سريري محلي: $syncError');
       }
