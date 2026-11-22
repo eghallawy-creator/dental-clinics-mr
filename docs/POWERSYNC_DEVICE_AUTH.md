@@ -51,10 +51,14 @@ PowerSync `Authenticator` for the existing SDK dependency `powersync: ^2.6.2`:
   encrypted local database. If the network call fails, the local device ID remains
   so the server revocation can be retried.
 
-The authenticator is not wired into the clinic UI or a clinical database.
-Unit tests use a fake API and synthetic tokens. A separate opt-in E2E test uses
-the real local Development API, the pinned PowerSync Service container, a
-public-only JWKS sidecar and an encrypted Flutter SQLite database. It verifies
+The authenticator is integrated into a clinic-app device-management screen:
+staff can register this device, obtain a short-lived token without displaying
+it, list permitted devices and revoke their own device (owners can revoke
+clinic devices). The screen does not connect a clinical database or start
+clinical synchronization. Unit tests use a fake API and synthetic tokens. A
+separate opt-in E2E test uses the real local Development API, the pinned
+PowerSync Service container, a public-only JWKS sidecar and an encrypted
+Flutter SQLite database. It verifies
 two clinics, owner/dentist/assistant/accountant role outcomes, offline reads
 after disconnect, database reopen with the same test key and plaintext marker
 scans. The API smoke test separately verifies receptionist enrollment/token
@@ -118,17 +122,18 @@ rollback, and apply it only through an approved migration process.
 5. No mutation upload handler is implemented. Do not enable writable local
    clinical tables until a server-side allowlist, role checks, validation,
    idempotency, optimistic concurrency, audit events and conflict policy exist.
-6. The production Flutter clinic UI does not yet register a device, fetch these
-   credentials, or connect its clinical database to PowerSync. Those actions
-   currently occur only inside the isolated synthetic E2E test harness.
+6. The clinic UI now registers/revokes devices and requests credentials, but
+   it deliberately does not connect the production clinical database. The
+   actual PowerSync connection is exercised only by the isolated synthetic
+   E2E harness.
 7. No real patient data, image attachments, or clinical records may be used
    for this prototype. Independent penetration, privacy, medical and legal
    review is required before any production deployment.
 
 ## Next integration gates
 
-- Integrate the tested authenticator into the production Flutter session lifecycle
-  only after the encrypted clinical database and logout/key-erasure sequence are approved.
+- Add an approved logout/session-expiry sequence that disconnects any future
+  sync database, clears its local cache and handles device-key revocation/recovery.
 - Build a dedicated read-only clinical projection database and reviewed per-clinic,
   per-role Sync Streams; never point replication at the OLTP database.
 - Extend live tests to physical Android/iOS devices, multiple devices per clinic,
