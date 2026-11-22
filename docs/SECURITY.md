@@ -10,9 +10,11 @@ migration is `infra/migrations/20261121_postgres_rls_tenant_isolation.sql`.
 
 - Each protected table uses `ENABLE ROW LEVEL SECURITY` and
   `FORCE ROW LEVEL SECURITY`.
-- Each table has a PERMISSIVE policy granted only to `dental_app`, plus a
-  RESTRICTIVE tenant/platform floor for `PUBLIC`. The floor prevents a future
-  permissive policy from widening access beyond the tenant boundary.
+- Each table has a PERMISSIVE policy granted only to `dental_app` and the
+  trusted `dental_migrator` bootstrap/migration login, plus a RESTRICTIVE
+  tenant/platform floor for `PUBLIC`. The floor prevents a future permissive
+  policy from widening access beyond the tenant boundary. The API never uses
+  the migrator login.
 - Clinic-owned policies compare the existing UUID `ClinicId` column to a
   transaction-local `app.clinic_id` value.
 - The shared clinic directory permits a clinic to resolve only its own row.
