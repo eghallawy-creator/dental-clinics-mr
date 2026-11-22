@@ -89,3 +89,11 @@ Maestro's Flutter integration supports Android and iOS mobile apps through acces
 ## Remaining release blockers
 
 No production signing secrets, store records, Apple Developer team, Play service account, Match repository, Windows code-signing certificate or production API URL have been configured. The Fastlane release lanes are therefore prepared but not run. The Windows artifact remains unsigned and portable (not an MSI/MSIX installer). Store metadata, icons, screenshots, privacy declarations, age/content ratings, review instructions, and physical-device validation remain outstanding.
+
+
+## Local validation performed in this environment
+
+- Ruby syntax check of the Fastfile: passed.
+- Python syntax checks: passed for the Android manifest/API 36 configurator, Android ephemeral-signing configurator, and Windows product-metadata configurator.
+- Synthetic fixture tests: Android API 36 patch is idempotent; Android release signing patch is idempotent for Kotlin DSL and Groovy Gradle templates and correctly escapes property values; Windows branding patch is idempotent.
+- Full Flutter/Dart tests and platform builds were not run locally: Flutter, Dart, Fastlane, Maestro, Xcode and MSBuild are not installed in this execution environment. GitHub Actions could not allocate a hosted runner (runner_id=0), so no substitute build result is claimed.
