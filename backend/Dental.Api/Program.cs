@@ -79,6 +79,18 @@ builder.Services.AddRateLimiter(o=>{
     o.AddPolicy("login",ctx=>RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString()??"unknown",
         _=>new FixedWindowRateLimiterOptions{PermitLimit=8,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));
+    o.AddPolicy("medical_upload",ctx=>{
+        var clinicId=ctx.User.FindFirst("clinic_id")?.Value??"unknown-clinic";
+        var subjectId=ctx.User.FindFirst("sub")?.Value??ctx.Connection.RemoteIpAddress?.ToString()??"unknown";
+        return RateLimitPartition.GetFixedWindowLimiter($"{clinicId}:{subjectId}",
+            _=>new FixedWindowRateLimiterOptions{PermitLimit=180,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true});
+    });
+    o.AddPolicy("medical_direct_upload",ctx=>{
+        var clinicId=ctx.User.FindFirst("clinic_id")?.Value??"unknown-clinic";
+        var subjectId=ctx.User.FindFirst("sub")?.Value??ctx.Connection.RemoteIpAddress?.ToString()??"unknown";
+        return RateLimitPartition.GetFixedWindowLimiter($"{clinicId}:{subjectId}",
+            _=>new FixedWindowRateLimiterOptions{PermitLimit=10,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true});
+    });
 });
 builder.Services.AddProblemDetails();
 // Trust forwarded scheme/client-IP headers only from explicitly configured proxy IPs.
@@ -109,10 +121,10 @@ MedicalTusUploadEndpoints.ValidateStagingConfiguration(
     app.Configuration, app.Services.GetRequiredService<IWebHostEnvironment>());
 if(!app.Environment.IsDevelopment())app.UseHsts();
 app.UseExceptionHandler();
-app.UseRateLimiter();
-// Resolve the clinic only from the signed JWT claim; never from a client-supplied header/path.
+// Resolve authentication before partitioning upload limits by the signed clinic/user claims.
 app.UseMultiTenant();
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 if(args.Contains("--ensure-demo-schema")){
     if(!app.Environment.IsDevelopment()||config["DENTAL_DEMO_SCHEMA"]!="true")
