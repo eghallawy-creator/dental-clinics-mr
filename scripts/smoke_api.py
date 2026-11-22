@@ -4,6 +4,9 @@ import json
 import base64
 import hashlib
 import os
+import signal
+import subprocess
+import time
 from pathlib import Path
 import uuid
 import urllib.parse
@@ -59,6 +62,71 @@ def jwt_claims(token):
 def expect(code, actual, label):
     assert code == actual, f"{label}: expected {code}, got {actual}"
     print("PASS:", label)
+
+def api_is_healthy():
+    try:
+        with urllib.request.urlopen(base + "/health", timeout=1) as response:
+            return response.status == 200
+    except Exception:
+        return False
+
+
+def restart_api_process():
+    pid_file_value = os.environ.get("DENTAL_API_PID_FILE")
+    api_dll_value = os.environ.get("DENTAL_API_DLL")
+    if not pid_file_value or not api_dll_value:
+        raise AssertionError(
+            "TUS process-restart acceptance requires DENTAL_API_PID_FILE and DENTAL_API_DLL"
+        )
+
+    pid_file = Path(pid_file_value)
+    old_pid = int(pid_file.read_text(encoding="utf-8").strip())
+    try:
+        os.kill(old_pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+
+    deadline = time.monotonic() + 20
+    while api_is_healthy() and time.monotonic() < deadline:
+        time.sleep(0.25)
+
+    if api_is_healthy():
+        try:
+            os.kill(old_pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        time.sleep(0.5)
+    if api_is_healthy():
+        raise AssertionError("The old API process still owns the health endpoint")
+
+    api_dll = Path(api_dll_value).resolve()
+    if not api_dll.is_file():
+        raise AssertionError(f"Built API assembly is missing: {api_dll}")
+    log_path = Path(os.environ.get("DENTAL_API_LOG", "/tmp/dental-api.log"))
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+
+    with log_path.open("ab", buffering=0) as log:
+        process = subprocess.Popen(
+            ["dotnet", str(api_dll)],
+            cwd=str(Path.cwd()),
+            env=os.environ.copy(),
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    pid_file.write_text(str(process.pid) + "\n", encoding="utf-8")
+
+    for _ in range(60):
+        if process.poll() is not None:
+            raise AssertionError("Restarted API exited before becoming healthy; inspect DENTAL_API_LOG")
+        if api_is_healthy():
+            print("PASS: API process restarted while preserving the persistent TUS staging directory")
+            return
+        time.sleep(1)
+
+    process.terminate()
+    raise AssertionError("Restarted API did not become healthy within 60 seconds")
+
 
 def login(email):
     status, result = call("POST", "/api/v1/auth/login", data={
@@ -315,8 +383,9 @@ assert int(tus_head["Upload-Offset"]) == 0
 
 code, _, _ = tus_patch(0, tus_first)
 expect(204, code, "tus accepts first checksummed chunk")
+restart_api_process()
 code, _, tus_head = call_bytes("HEAD", tus_upload_path, a, extra_headers={"Tus-Resumable": "1.0.0"})
-expect(200, code, "tus HEAD recovers upload state after client interruption")
+expect(200, code, "tus HEAD recovers the persisted offset after API process restart")
 assert int(tus_head["Upload-Offset"]) == len(tus_first)
 assert "no-store" in tus_head.get("Cache-Control", "").lower()
 
@@ -342,6 +411,17 @@ finalize_path = "/api/v1/patients/" + patient_a + "/medical-file-uploads/" + tus
 code, tus_record = call("POST", finalize_path, a, {"operationId": tus_operation})
 expect(201, code, "completed tus upload is scanned and promoted to SeaweedFS")
 assert tus_record["sha256Hex"] == hashlib.sha256(synthetic_png_bytes).hexdigest()
+if restore_manifest_path:
+    restore_manifest = Path(restore_manifest_path)
+    manifest_data = json.loads(restore_manifest.read_text(encoding="utf-8"))
+    manifest_data.update({
+        "tusFileId": tus_record["id"],
+        "tusPayload": base64.b64encode(synthetic_png_bytes).decode("ascii"),
+        "tusSha256": hashlib.sha256(synthetic_png_bytes).hexdigest(),
+    })
+    restore_manifest.write_text(json.dumps(manifest_data), encoding="utf-8")
+    if os.name == "posix":
+        restore_manifest.chmod(0o600)
 code, tus_retry = call("POST", finalize_path, a, {"operationId": tus_operation})
 expect(200, code, "tus finalization is idempotent after staging cleanup")
 assert tus_retry["id"] == tus_record["id"] and tus_retry["repeated"] is True
