@@ -84,8 +84,12 @@ class DentalSessionStore {
   static bool isAllowedApiBaseUrl(String? value) {
     if (value == null || value.isEmpty) return false;
     final uri = Uri.tryParse(value);
-    if (uri == null || !uri.hasAuthority || uri.host.isEmpty || uri.userInfo.isNotEmpty ||
-        uri.query.isNotEmpty || uri.fragment.isNotEmpty) {
+    if (uri == null ||
+        !uri.hasAuthority ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.query.isNotEmpty ||
+        uri.fragment.isNotEmpty) {
       return false;
     }
     if (uri.scheme == 'https') return true;
