@@ -106,7 +106,9 @@ public sealed class SeaweedS3ObjectStore(IAmazonS3 client, string bucket) : IMed
             AutoCloseStream = false,
             ServerSideEncryptionMethod = ServerSideEncryptionMethod.AES256
         };
-        await client.PutObjectAsync(request, cancellationToken);
+        var putResponse = await client.PutObjectAsync(request, cancellationToken);
+        if (putResponse.ServerSideEncryptionMethod != ServerSideEncryptionMethod.AES256)
+            throw new InvalidOperationException("S3 did not confirm SSE-S3 AES256 for the medical object.");
     }
 
     public async Task<byte[]> GetAsync(string objectKey, CancellationToken cancellationToken)
@@ -116,6 +118,8 @@ public sealed class SeaweedS3ObjectStore(IAmazonS3 client, string bucket) : IMed
             BucketName = bucket,
             Key = objectKey
         }, cancellationToken);
+        if (response.ServerSideEncryptionMethod != ServerSideEncryptionMethod.AES256)
+            throw new InvalidDataException("Stored medical object is not confirmed as SSE-S3 AES256 encrypted.");
 
         await using var output = new MemoryStream();
         var buffer = new byte[64 * 1024];
