@@ -75,7 +75,13 @@ def configure() -> None:
         api("POST", f"transit/keys/{key_name}", {
             "type": "aes256-gcm96",
             "auto_rotate_period": "720h",
+            # Synthetic lab only: allow the smoke test to exercise Transit backup/restore.
+            "allow_plaintext_backup": True,
         })
+
+    # Existing lab keys are also configured for the synthetic backup/restore drill.
+    # Production keys should normally rely on protected OpenBao Raft snapshots instead.
+    api("POST", f"transit/keys/{key_name}/config", {"allow_plaintext_backup": True})
 
     policy = f'''path "transit/encrypt/{key_name}" {{
   capabilities = ["update"]
