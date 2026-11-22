@@ -1,54 +1,48 @@
-# Mobile release readiness
+# Mobile and desktop release readiness
 
-## Automated QA implemented
-- Reusable workflow: `.github/workflows/mobile-app-qa.yml` supports pull requests and `workflow_call`.
-- Flutter SDK is pinned to stable 3.50.1. The app declares Dart SDK >=3.10.0 because PowerSync 2.6.2 requires Dart ^3.10.0.
-- Static gate: `flutter analyze --fatal-infos` and `flutter test --reporter expanded`.
-- Android gate: debug APK build, API 34 emulator installation, Maestro UI flow, and `integration_test/device_smoke_test.dart` against Android Keystore-backed secure storage.
-- iOS gate: Simulator build and installation, Maestro UI flow, and the same integration test against the iOS Keychain.
-- Maestro CLI 2.12.1 is pinned and its official release archive SHA-256 is verified before extraction.
-- GitHub Actions dependencies are pinned to immutable commit SHAs.
-- `scripts/test-android-physical.sh` runs the Maestro flow and the OS secure-storage integration test against exactly one explicitly authorized physical Android device.
-- `scripts/test-ios-physical.sh` runs the OS secure-storage integration test against one explicitly selected, connected physical iPhone on macOS/Xcode.
+## Implemented in PR #47
+- Flutter client: `apps/clinic_app`; shared Android/iOS/Windows codebase.
+- Flutter stable 3.50.1 / Dart >=3.10.0, PowerSync Dart 2.6.2.
+- Arabic app shell, session persistence through OS-backed secure storage, API client and existing clinical/financial UI routes.
+- Automated Flutter static analysis and unit/widget tests.
+- Android API 36 emulator QA: debug APK build, install, Maestro UI flow, secure-storage integration test.
+- iOS Simulator QA: app build/install, Maestro UI flow, secure-storage integration test.
+- Windows x64 QA: generate native scaffold, run secure-storage integration test, build release executable and package unsigned portable output.
+- Maestro CLI 2.12.1 pinned; archive SHA-256 checked before extraction.
+- Fastlane 2.242.0 pinned in Gemfile and QA lanes.
+- Android generated manifest: Arabic label, Android OS backup disabled; Gradle compile SDK >=36 and target SDK 36.
+- iOS generated Runner project: Keychain entitlement and Arabic display name.
+- Physical-device helper scripts for Android and iOS exist; these require operator-run hardware validation.
+- Workflow uses immutable action SHAs and read-only repository permissions.
 
-## Local commands
-```bash
-cd apps/clinic_app
-flutter pub get
-flutter analyze --fatal-infos
-flutter test --reporter expanded
-flutter test integration_test/device_smoke_test.dart -d <DEVICE_ID>
-```
+## Current CI state — 2026-11-22
+Latest mobile workflow run: [run #30](https://github.com/eghallawy-creator/dental-clinics-mr/actions/runs/45030836900).
+The run reports failure in the first Flutter static-test job; Android, iOS and Windows jobs were skipped because they depend on that job. The GitHub Actions job API returned no step details or logs for this attempt. Earlier maintainer investigation recorded a runner-allocation failure before any step ran (runner ID 0); confirm the latest attempt's runner/Actions billing and policy state before treating it as a code failure. No current pass result is claimed for this workflow.
 
-Android physical-device Maestro:
-```bash
-flutter build apk --debug
-chmod +x scripts/test-android-physical.sh
-ANDROID_SERIAL=<DEVICE_ID> ./scripts/test-android-physical.sh
+The PR remains Draft. No merge to main, release signing, store upload, or clinical deployment is authorized by this work.
 
-# macOS + Xcode + a trusted physical iPhone
-IOS_DEVICE_ID=<PHYSICAL_DEVICE_UDID> ./scripts/test-ios-physical.sh
-```
+## Reproducibility and release blockers
+1. Resolve GitHub Actions runner allocation / account Actions limits / repository or organization Actions policy. If hosted runners remain unavailable, provision protected self-hosted Linux, macOS and Windows runners; isolate and regularly patch them.
+2. Generate and commit `apps/clinic_app/pubspec.lock` and root `Gemfile.lock` from the pinned toolchains. Then use `flutter pub get --enforce-lockfile` and `bundle exec fastlane` in CI.
+3. Commit and review the generated native Android, iOS and Windows project scaffolds. The current workflow generates them during CI, so platform-specific project settings are not yet version-controlled.
+4. Confirm the application ID / bundle ID `com.dentalclinics.mr` is available and registered in the actual Google Play and Apple Developer accounts.
+5. Android production release requires a protected upload/release keystore, signing configuration, recovery/rotation procedure and Google Play App Signing configuration. Current Android artifact is a debug APK only.
+6. iOS distribution requires Apple Developer Team, distribution certificate, provisioning profile, App Store Connect app record and protected API key/certificates. Current iOS artifact is Simulator-only, not a signed IPA.
+7. Windows distribution needs an installer (MSIX or signed installer), app icon, version/product metadata, VC++ runtime/dependency validation and Authenticode signing if distributing outside Store. Current ZIP is unsigned and portable, not an installer.
+8. Execute physical Android and iPhone tests on supported hardware: fresh install, upgrade, reinstall, secure-storage migration, backup/restore, key-loss, offline/online transitions, network switching and push notifications if implemented.
+9. Validate Windows install/uninstall/upgrade, data-directory persistence, firewall/loopback API connectivity, auto-start/service dependency behavior and offline mode.
+10. Add real API authentication and tenant isolation acceptance tests for mobile clients. The current Maestro flow uses synthetic-only local demo functionality; it does not prove production login, real PowerSync synchronization or patient-data encryption.
+11. Complete independent security, privacy, backup/restore, clinical and Mauritanian data-protection acceptance reviews before any real patient data is allowed.
 
-## Validation state
-- Source and workflow configuration have been updated, but the newest GitHub Actions runs have failed before runner assignment (runner ID 0, no steps, no logs). No application test is claimed as passing from those runs.
-- Earlier CI logs demonstrated that Android debug APK and iOS Simulator builds/installations can complete; Maestro exposed a Keychain/session issue and an accessibility selector issue. The workflow now configures the upstream-documented Keychain Sharing entitlement and explicit Semantics containers, but the corrected tests still require a real runner execution.
-- Physical Android and physical iPhone tests have not been executed here. Simulator/emulator tests do not replace them.
+## Platform store policy gates
+- Google Play: as of 31 August 2026, new apps and app updates must target Android 16 / API 36 or higher. The workflow explicitly configures API 36 and tests on API 36 emulator. See https://developer.android.com/google/play/requirements/target-sdk.
+- Apple: uploads to App Store Connect since 28 April 2026 must be built with Xcode 26 or later using an iOS 26 SDK. The workflow selects Xcode 26.6 and verifies SDK version before iOS build. See https://developer.apple.com/news/upcoming-requirements/?id=04282026a.
+- Windows: Flutter supports Store and non-Store distribution; select MSIX/Store or signed installer after deployment model is decided. See https://docs.flutter.dev/deployment/windows.
 
-## Release blockers
-1. Resolve GitHub Actions hosted-runner allocation. Check repository Actions policy, account Actions usage/spending limit, and organization runner policy; otherwise provision secured self-hosted Linux and macOS runners.
-2. Generate and commit `apps/clinic_app/pubspec.lock` and root `Gemfile.lock`. Then enforce locked dependency resolution in CI.
-3. Reserve and verify the application ID/bundle ID in the actual Google Play and Apple Developer accounts.
-4. Review and commit the native Android/iOS projects rather than generating them ad hoc in CI; set app icons, deployment targets, privacy descriptions, and platform backup exclusions.
-5. Android production distribution requires a protected release keystore and recovery procedure in a protected GitHub Environment. The current artifact is a debug APK only.
-6. Physical iPhone/TestFlight requires an Apple Developer team, distribution certificate, provisioning profile, App Store Connect record, and protected signing credentials. The current artifact is a Simulator app only.
-7. Execute physical-device tests on supported Android and iPhone models; validate upgrade, reinstall, secure-storage migration, backup/restore, and key-loss behavior.
-8. Complete independent security, privacy, backup/restore, offline/synchronization, clinical and Mauritanian data-protection acceptance reviews before real patient data is permitted.
+## Store metadata still required
+- Final app name, Arabic/French descriptions, screenshots for phone/tablet/desktop, app icon, support URL, privacy policy URL, contact email, age rating, data safety/privacy nutrition declarations, export compliance, content rights and reviewer/demo account.
+- Confirm app category and country availability; Mauritania distribution and local support details.
+- Privacy policy and data handling declarations must describe actual telemetry, identifiers, encryption, retention, deletion, backups and third-party processors, not aspirational features.
 
 ## Safety
-Only synthetic test records and synthetic credentials may be used. This prototype is not approved for clinical deployment. The CI pipeline does not authorize store upload, automatic merge, or real-patient use. No signing secrets are present or added.
-
-
-## Physical iPhone execution requirements
-
-The iOS helper requires macOS, Xcode command-line tools, Flutter 3.50.1, a connected/unlocked/trusted iPhone, its exact UDID in `IOS_DEVICE_ID`, and a valid development signing team selected for the Runner target. It verifies the device with `xcrun devicectl` before running the integration test. The helper does not provision certificates, create an App Store record, or upload an IPA.
+Use synthetic test records and synthetic credentials only. The app is an engineering prototype and is not approved for clinical deployment or real patient data. Passing build/smoke tests is not a security, privacy, regulatory or medical release approval.
