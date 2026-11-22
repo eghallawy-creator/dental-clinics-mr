@@ -793,7 +793,7 @@ COMMIT;
 print("PASS: sync receipts are append-only for the API role")
 
 # Audit history and sync receipts must not be mutable or truncatable by the API.
-for table in ("Audit", "PlatformAuditEvents", "SyncOperationReceipts"):
+for table in ("Audit", "PlatformAuditEvents", "SyncOperationReceipts", "JournalLines"):
     run_psql(
         app_url,
         f'UPDATE public."{table}" SET "Id" = "Id" WHERE false',
@@ -809,7 +809,7 @@ for table in ("Audit", "PlatformAuditEvents", "SyncOperationReceipts"):
         f'TRUNCATE TABLE public."{table}"',
         expect_success=False,
     )
-print("PASS: Audit, PlatformAuditEvents and SyncOperationReceipts reject UPDATE, DELETE and TRUNCATE")
+print("PASS: audit, sync evidence and journal lines reject UPDATE, DELETE and TRUNCATE")
 
 assert run_psql(migrator_url, 'SELECT count(*) FROM public."Patients"') == "0"
 print("PASS: FORCE ROW LEVEL SECURITY also applies to the table owner without tenant context")
@@ -1140,7 +1140,7 @@ print("PASS: sync operation receipts cannot be deleted by dental_app")
 
 for table in ("Audit", "PlatformAuditEvents", "SyncOperationReceipts"):
     run_psql(app_url, f'TRUNCATE TABLE public."{table}"', expect_success=False)
-print("PASS: API role cannot TRUNCATE audit or sync evidence tables")
+print("PASS: API role cannot TRUNCATE audit, sync evidence or journal lines")
 
 
 print("All direct PostgreSQL RLS smoke tests passed.")
