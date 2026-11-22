@@ -196,6 +196,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS "UX_DentalChairs_ClinicId_Id"
     ON public."DentalChairs" ("ClinicId", "Id");
 CREATE UNIQUE INDEX IF NOT EXISTS "UX_Invoices_ClinicId_Id"
     ON public."Invoices" ("ClinicId", "Id");
+CREATE UNIQUE INDEX IF NOT EXISTS "UX_Appointments_ClinicId_Id"
+    ON public."Appointments" ("ClinicId", "Id");
 
 -- Every clinic-owned row must reference an existing clinic. Composite references
 -- prevent a row in clinic A from pointing at a patient, employee, chair or invoice in B.
@@ -210,6 +212,7 @@ BEGIN
             ('Visits', 'FK_Visits_Clinics_ClinicId', 'FOREIGN KEY ("ClinicId") REFERENCES public."Clinics" ("Id")'),
             ('DentalChairs', 'FK_DentalChairs_Clinics_ClinicId', 'FOREIGN KEY ("ClinicId") REFERENCES public."Clinics" ("Id")'),
             ('Appointments', 'FK_Appointments_Clinics_ClinicId', 'FOREIGN KEY ("ClinicId") REFERENCES public."Clinics" ("Id")'),
+            ('AppointmentWaitlist', 'FK_AppointmentWaitlist_Clinics_ClinicId', 'FOREIGN KEY ("ClinicId") REFERENCES public."Clinics" ("Id")'),
             ('Invoices', 'FK_Invoices_Clinics_ClinicId', 'FOREIGN KEY ("ClinicId") REFERENCES public."Clinics" ("Id")'),
             ('Payments', 'FK_Payments_Clinics_ClinicId', 'FOREIGN KEY ("ClinicId") REFERENCES public."Clinics" ("Id")'),
             ('Audit', 'FK_Audit_Clinics_ClinicId', 'FOREIGN KEY ("ClinicId") REFERENCES public."Clinics" ("Id")'),
@@ -221,6 +224,9 @@ BEGIN
             ('Visits', 'FK_Visits_Patients_ClinicId_PatientId', 'FOREIGN KEY ("ClinicId", "PatientId") REFERENCES public."Patients" ("ClinicId", "Id")'),
             ('Visits', 'FK_Visits_Staff_ClinicId_DentistId', 'FOREIGN KEY ("ClinicId", "DentistId") REFERENCES public."Staff" ("ClinicId", "Id")'),
             ('Appointments', 'FK_Appointments_Patients_ClinicId_PatientId', 'FOREIGN KEY ("ClinicId", "PatientId") REFERENCES public."Patients" ("ClinicId", "Id")'),
+            ('AppointmentWaitlist', 'FK_AppointmentWaitlist_Patients_ClinicId_PatientId', 'FOREIGN KEY ("ClinicId", "PatientId") REFERENCES public."Patients" ("ClinicId", "Id")'),
+            ('AppointmentWaitlist', 'FK_AppointmentWaitlist_Staff_ClinicId_DentistId', 'FOREIGN KEY ("ClinicId", "DentistId") REFERENCES public."Staff" ("ClinicId", "Id")'),
+            ('AppointmentWaitlist', 'FK_AppointmentWaitlist_Appointments_ClinicId_BookedAppointmentId', 'FOREIGN KEY ("ClinicId", "BookedAppointmentId") REFERENCES public."Appointments" ("ClinicId", "Id")'),
             ('Appointments', 'FK_Appointments_Staff_ClinicId_DentistId', 'FOREIGN KEY ("ClinicId", "DentistId") REFERENCES public."Staff" ("ClinicId", "Id")'),
             ('Appointments', 'FK_Appointments_DentalChairs_ClinicId_ChairId', 'FOREIGN KEY ("ClinicId", "ChairId") REFERENCES public."DentalChairs" ("ClinicId", "Id")'),
             ('Invoices', 'FK_Invoices_Patients_ClinicId_PatientId', 'FOREIGN KEY ("ClinicId", "PatientId") REFERENCES public."Patients" ("ClinicId", "Id")'),
@@ -263,6 +269,7 @@ BEGIN
             ('Visits', 'FK_Visits_Clinics_ClinicId'),
             ('DentalChairs', 'FK_DentalChairs_Clinics_ClinicId'),
             ('Appointments', 'FK_Appointments_Clinics_ClinicId'),
+            ('AppointmentWaitlist', 'FK_AppointmentWaitlist_Clinics_ClinicId'),
             ('Invoices', 'FK_Invoices_Clinics_ClinicId'),
             ('Payments', 'FK_Payments_Clinics_ClinicId'),
             ('Audit', 'FK_Audit_Clinics_ClinicId'),
@@ -274,6 +281,9 @@ BEGIN
             ('Visits', 'FK_Visits_Patients_ClinicId_PatientId'),
             ('Visits', 'FK_Visits_Staff_ClinicId_DentistId'),
             ('Appointments', 'FK_Appointments_Patients_ClinicId_PatientId'),
+            ('AppointmentWaitlist', 'FK_AppointmentWaitlist_Patients_ClinicId_PatientId'),
+            ('AppointmentWaitlist', 'FK_AppointmentWaitlist_Staff_ClinicId_DentistId'),
+            ('AppointmentWaitlist', 'FK_AppointmentWaitlist_Appointments_ClinicId_BookedAppointmentId'),
             ('Appointments', 'FK_Appointments_Staff_ClinicId_DentistId'),
             ('Appointments', 'FK_Appointments_DentalChairs_ClinicId_ChairId'),
             ('Invoices', 'FK_Invoices_Patients_ClinicId_PatientId'),
@@ -305,7 +315,7 @@ DECLARE
     table_name text;
 BEGIN
     FOREACH table_name IN ARRAY ARRAY[
-        'Staff', 'Patients', 'Visits', 'DentalChairs', 'Appointments', 'Invoices',
+        'Staff', 'Patients', 'Visits', 'DentalChairs', 'Appointments', 'AppointmentWaitlist', 'Invoices',
         'Payments', 'Audit', 'MedicalAlerts', 'ToothFindings', 'TreatmentPlanItems',
         'LabCases', 'SyntheticPatientImages'
     ]
@@ -380,7 +390,7 @@ CREATE POLICY platform_admin_floor ON public."PlatformAuditEvents"
 -- policy; it cannot create objects, own tables, or directly enumerate Staff globally.
 GRANT SELECT, INSERT, UPDATE, DELETE ON
     public."Staff", public."Patients", public."Visits", public."DentalChairs",
-    public."Appointments", public."Invoices", public."Payments", public."Audit",
+    public."Appointments", public."AppointmentWaitlist", public."Invoices", public."Payments", public."Audit",
     public."MedicalAlerts", public."ToothFindings", public."TreatmentPlanItems",
     public."LabCases", public."SyntheticPatientImages"
 TO dental_app;
