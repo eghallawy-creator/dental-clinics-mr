@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Dental.Api;
 
-public sealed record SyncUploadRequest(string ClientId, List<SyncUploadOperation> Operations);
+public sealed record SyncUploadRequest(string ClientId, Guid DeviceId, List<SyncUploadOperation> Operations);
 
 public sealed record SyncUploadOperation(
     int OpId,
@@ -76,6 +76,7 @@ public static class PowerSyncSyncUploadEndpoints
         {
             if (!Guid.TryParse(input.ClientId, out var clientId) ||
                 clientId == Guid.Empty ||
+                input.DeviceId == Guid.Empty ||
                 input.Operations == null ||
                 input.Operations.Count is < 1 or > 100 ||
                 input.Operations.Any(x => x.OpId < 1 || string.IsNullOrWhiteSpace(x.Op) ||
@@ -84,6 +85,12 @@ public static class PowerSyncSyncUploadEndpoints
 
             var clinicId = Security.Clinic(user);
             var clinic = clinicId.ToString("D");
+            var actorId = Security.Actor(user);
+            var activeDevice = await db.TrustedDevices.AsNoTracking().AnyAsync(x =>
+                x.TenantId == clinic && x.UserId == actorId &&
+                x.DeviceId == input.DeviceId && x.Active);
+            if (!activeDevice) return Results.Forbid();
+
             var conflicts = new List<object>();
 
             await using var transaction =
