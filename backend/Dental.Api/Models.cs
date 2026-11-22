@@ -136,6 +136,29 @@ public sealed class DentalChair {
     public string Name {get;set;}="";
     public bool Active {get;set;}=true;
 }
+public sealed class AppointmentWaitlistEntry {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    [JsonIgnore]
+    public string? TenantId {get;set;}
+    [NotMapped]
+    public Guid ClinicId {
+        get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
+        set=>TenantId=value==Guid.Empty?string.Empty:value.ToString("D");
+    }
+    public Guid PatientId {get;set;}
+    public Guid OperationId {get;set;}
+    public Guid? DentistId {get;set;}
+    public string[] PreferredDays {get;set;}=[];
+    public string PreferredTime {get;set;}="any";
+    public string ProcedureName {get;set;}="";
+    public string Notes {get;set;}="";
+    public string Status {get;set;}="active";
+    public DateTimeOffset? NotifiedAt {get;set;}
+    public DateTimeOffset? BookedAt {get;set;}
+    public Guid? BookedAppointmentId {get;set;}
+    public int Version {get;set;}=1;
+    public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
+}
 public sealed class Appointment {
     public Guid Id {get;set;}=Guid.NewGuid();
     [JsonIgnore]
@@ -327,6 +350,7 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
     public DbSet<LabCase> LabCases=>Set<LabCase>();
     public DbSet<SyntheticPatientImage> SyntheticPatientImages=>Set<SyntheticPatientImage>();
     public DbSet<Appointment> Appointments=>Set<Appointment>();
+    public DbSet<AppointmentWaitlistEntry> AppointmentWaitlist=>Set<AppointmentWaitlistEntry>();
     public DbSet<DentalChair> DentalChairs=>Set<DentalChair>();
     public DbSet<Invoice> Invoices=>Set<Invoice>();
     public DbSet<Payment> Payments=>Set<Payment>();
@@ -415,6 +439,8 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<DentalChair>().IsMultiTenant();
         b.Entity<Appointment>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
         b.Entity<Appointment>().IsMultiTenant();
+        b.Entity<AppointmentWaitlistEntry>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
+        b.Entity<AppointmentWaitlistEntry>().IsMultiTenant();
         b.Entity<Invoice>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
         b.Entity<Invoice>().IsMultiTenant();
         b.Entity<Payment>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
@@ -452,6 +478,16 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<Appointment>().HasIndex(x=>new{x.TenantId,x.ChairId,x.StartsAt,x.EndsAt});
         b.Entity<Appointment>().Property(x=>x.Status).HasMaxLength(20).IsRequired();
         b.Entity<Appointment>().Property(x=>x.Version).IsConcurrencyToken();
+        b.Entity<AppointmentWaitlistEntry>().HasKey(x=>x.Id);
+        b.Entity<AppointmentWaitlistEntry>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
+        b.Entity<AppointmentWaitlistEntry>().HasIndex(x=>new{x.TenantId,x.Status,x.CreatedAt});
+        b.Entity<AppointmentWaitlistEntry>().HasIndex(x=>new{x.TenantId,x.PatientId,x.Status});
+        b.Entity<AppointmentWaitlistEntry>().Property(x=>x.PreferredDays).HasColumnType("text[]").IsRequired();
+        b.Entity<AppointmentWaitlistEntry>().Property(x=>x.PreferredTime).HasMaxLength(16).IsRequired();
+        b.Entity<AppointmentWaitlistEntry>().Property(x=>x.ProcedureName).HasMaxLength(160).IsRequired();
+        b.Entity<AppointmentWaitlistEntry>().Property(x=>x.Notes).HasMaxLength(500).IsRequired();
+        b.Entity<AppointmentWaitlistEntry>().Property(x=>x.Status).HasMaxLength(16).IsRequired();
+        b.Entity<AppointmentWaitlistEntry>().Property(x=>x.Version).IsConcurrencyToken();
         b.Entity<Invoice>().HasKey(x=>x.Id);
         b.Entity<Invoice>().Property(x=>x.TotalMru).HasPrecision(18,2);
         b.Entity<Invoice>().HasIndex(x=>new{x.TenantId,x.PatientId});
