@@ -162,7 +162,7 @@ public static class PowerSyncEndpoints
         {
             var clinicId = Security.Clinic(user);
             var actorId = Security.Actor(user);
-            var device = await db.SyncDevices.FirstOrDefaultAsync(x => x.Id == deviceId);
+            var device = await db.SyncDevices.FirstOrDefaultAsync(x => x.Id == deviceId && x.TenantId == clinicId.ToString("D"));
             if (device is null)
                 return Results.NotFound();
 
