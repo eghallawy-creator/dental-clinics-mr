@@ -24,6 +24,18 @@ Depends on integration PR #72. This change is **not on main** and requires an in
 - `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and
   metadata-only access audit.
 
+## Flutter UI backed by PostgreSQL
+
+The owner/accountant navigation now includes a bilingual **Reports / التقارير**
+screen which calls the existing protected `GET /api/v1/reports/cash-movements`
+endpoint for the current UTC calendar month. It displays actual gross receipts,
+refunds and net MRU cash movement by payment method, rather than static dashboard
+numbers. Access is limited in both the navigation and API; reception cannot use
+the reporting endpoint. Two Flutter widget tests exercise Arabic and French
+rendering with a deterministic API fake. The separate Excel download is currently
+available **as an authenticated API**, not as a Flutter file-sharing flow; never
+present an inactive UI button as a completed export.
+
 ## Executable checks (synthetic fixtures only)
 
 `backend/Dental.Api.Tests/FinancialExportTests.cs` checks the ZIP/OOXML
