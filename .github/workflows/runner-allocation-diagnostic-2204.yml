@@ -1,0 +1,26 @@
+name: Runner allocation diagnostic Ubuntu 22.04
+on:
+  push:
+    branches:
+      - diag-runner-ubuntu2204-20261122
+
+permissions:
+  contents: read
+
+jobs:
+  runner-probe:
+    name: Ubuntu 22.04 hosted runner probe
+    runs-on: ubuntu-22.04
+    timeout-minutes: 3
+    steps:
+      - name: Confirm runner allocation and execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${RUNNER_NAME:-}"
+          test "${RUNNER_OS:-}" = "Linux"
+          echo "Runner allocation succeeded."
+          echo "Runner name: ${RUNNER_NAME}"
+          echo "Runner OS: ${RUNNER_OS}"
+          echo "Runner architecture: ${RUNNER_ARCH}"
+          echo "GitHub run ID: ${GITHUB_RUN_ID}"
