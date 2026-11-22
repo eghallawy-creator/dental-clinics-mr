@@ -159,6 +159,8 @@ platform :ios do
     required_env!("MATCH_GIT_URL")
     required_env!("MATCH_PASSWORD")
     api_url = production_api_url!
+    ios_sdk = sh("xcrun", "--sdk", "iphoneos", "--show-sdk-version").strip
+    UI.user_error!("App Store uploads require the iOS 26 SDK or later; found #{ios_sdk}.") unless ios_sdk.split(".").first.to_i >= 26
     ensure_flutter_lockfile!
     build_number = release_build_number!
     bundle_id = ENV.fetch("IOS_BUNDLE_ID", APP_ID)
