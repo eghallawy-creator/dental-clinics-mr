@@ -8,7 +8,7 @@ namespace Dental.Api;
 public static class MedicalFileEndpoints
 {
     public const int MaxFileBytes = 64 * 1024 * 1024;
-    private static readonly SemaphoreSlim UploadSlots = new(2, 2);
+    private static readonly SemaphoreSlim TransferSlots = new(2, 2);
 
     public static bool TryDetectContentType(ReadOnlySpan<byte> bytes, out string contentType)
     {
@@ -86,7 +86,7 @@ public static class MedicalFileEndpoints
             if (!store.IsConfigured)
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
 
-            if (!await UploadSlots.WaitAsync(TimeSpan.FromSeconds(2), context.RequestAborted))
+            if (!await TransferSlots.WaitAsync(TimeSpan.FromSeconds(2), context.RequestAborted))
                 return Results.StatusCode(StatusCodes.Status429TooManyRequests);
             try
             {
@@ -200,7 +200,7 @@ public static class MedicalFileEndpoints
             }
             finally
             {
-                UploadSlots.Release();
+                TransferSlots.Release();
             }
         }).RequireAuthorization("medical_write");
 
@@ -211,6 +211,10 @@ public static class MedicalFileEndpoints
             if (!store.IsConfigured)
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
 
+            if (!await TransferSlots.WaitAsync(TimeSpan.FromSeconds(2), context.RequestAborted))
+                return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+            try
+            {
             var clinic = Security.Clinic(user);
             var file = await db.MedicalFiles.AsNoTracking().FirstOrDefaultAsync(
                 f => f.TenantId == clinic.ToString("D") &&
@@ -245,6 +249,11 @@ public static class MedicalFileEndpoints
             context.Response.Headers.Pragma = "no-cache";
             context.Response.Headers["X-Content-Type-Options"] = "nosniff";
             return Results.File(bytes, file.ContentType, file.OriginalFileName);
+            }
+            finally
+            {
+                TransferSlots.Release();
+            }
         }).RequireAuthorization("medical");
 
         return api;
