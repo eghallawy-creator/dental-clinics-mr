@@ -44,7 +44,8 @@ void main() {
         expectedLabel: 'FAKE-CLINIC-A-ONLY',
         forbiddenLabels: const [
           'FAKE-CLINIC-B-ONLY',
-          'FAKE-CROSS-STAFF-DECOY',
+          'FAKE-CLINIC-A-OTHER-STAFF-DECOY',
+          'FAKE-CROSS-CLINIC-STAFF-DECOY',
           'FAKE-CROSS-CLINIC-DECOY',
         ],
       );
@@ -55,7 +56,8 @@ void main() {
         expectedLabel: 'FAKE-CLINIC-B-ONLY',
         forbiddenLabels: const [
           'FAKE-CLINIC-A-ONLY',
-          'FAKE-CROSS-STAFF-DECOY',
+          'FAKE-CLINIC-A-OTHER-STAFF-DECOY',
+          'FAKE-CROSS-CLINIC-STAFF-DECOY',
           'FAKE-CROSS-CLINIC-DECOY',
         ],
       );
