@@ -2,7 +2,7 @@
 
 ## Implemented in PR #47
 - Flutter client: `apps/clinic_app`; shared Android/iOS/Windows codebase.
-- Flutter stable 3.50.1 / Dart >=3.10.0, PowerSync Dart 2.6.2.
+- Flutter stable 3.50.1 (bundled Dart 3.14.0), app minimum Dart 3.13.0, PowerSync Dart 2.6.2 and material_ui 1.11.1.
 - Arabic app shell, session persistence through OS-backed secure storage, API client and existing clinical/financial UI routes.
 - Automated Flutter static analysis and unit/widget tests.
 - Android API 36 emulator QA: debug APK build, install, Maestro UI flow, secure-storage integration test.
@@ -16,10 +16,14 @@
 - Workflow uses immutable action SHAs and read-only repository permissions.
 
 ## Current CI state — 2026-11-22
-Latest mobile workflow run: [run #84](https://github.com/eghallawy-creator/dental-clinics-mr/actions/runs/45033570361).
-Run #84 reports failure in the first Flutter static-test job; Android, iOS and Windows jobs were skipped because they depend on that job. The GitHub Actions job API returned logs_url=null and steps=null for the failed job. Earlier maintainer investigation recorded a runner-allocation failure before any step ran (runner ID 0); this attempt has the same no-step/no-log signature. Confirm the repository/organization Actions policy, hosted-runner quota and billing state before treating this as a code failure. No passing result is claimed for this workflow.
+Latest mobile workflow run: [run #89](https://github.com/eghallawy-creator/dental-clinics-mr/actions/runs/45033772156).
+Run #84 reports failure in the first Flutter static-test job; Android, iOS and Windows jobs were skipped because they depend on that job. The GitHub Actions job API returned logs_url=null and steps=null for the failed job. The latest run and earlier attempts have the same no-step/no-log signature; the failed job has no runner allocation, step records or downloadable logs. Other workflows on the same commit failed before steps too. Confirm the repository/organization Actions policy, hosted-runner quota and billing state before treating this as a code failure. No passing result is claimed for this workflow.
 
 The PR remains Draft. No merge to main, release signing, store upload, or clinical deployment is authorized by this work.
+
+## Flutter/iOS compatibility baseline
+
+Flutter 3.50.1 bundles Dart 3.14.0. The app minimum Dart SDK is 3.13.0 because the selected official `material_ui` 1.11.1 package requires Dart 3.13 or later. Flutter 3.50's supported iOS deployment range starts at iOS 15, so the generated Xcode project and CocoaPods Podfile are both raised to iOS 15.0. Apple's App Store submission policy floor of iOS 13 is not the same as the Flutter framework's supported deployment floor.
 
 ## Reproducibility and release blockers
 1. Resolve GitHub Actions runner allocation / account Actions limits / repository or organization Actions policy. If hosted runners remain unavailable, provision protected self-hosted Linux, macOS and Windows runners; isolate and regularly patch them.
@@ -98,7 +102,7 @@ No production signing secrets, store records, Apple Developer team, Play service
 
 - Ruby syntax check of the Fastfile: passed.
 - Python syntax checks: passed for the Android manifest/API 36 configurator, Android ephemeral-signing configurator, iOS Keychain entitlement/display-name configurator, and Windows product-metadata configurator.
-- Synthetic fixture tests: Android API 36 patch is idempotent; Android release signing patch is idempotent for Kotlin DSL and Groovy Gradle templates and correctly escapes property values; iOS 13+ deployment target, Debug/Release/Profile Keychain entitlements and display-name patch is idempotent; Windows branding patch is idempotent.
+- Synthetic fixture tests: Android API 36 patch is idempotent; Android release signing patch is idempotent for Kotlin DSL and Groovy Gradle templates and correctly escapes property values; iOS 15+ deployment target, Debug/Release/Profile Keychain entitlements and display-name patch is idempotent; Windows branding patch is idempotent.
 - Full Flutter/Dart tests and platform builds were not run locally: Flutter, Dart, Fastlane, Maestro, Xcode and MSBuild are not installed in this execution environment. GitHub Actions could not allocate a hosted runner (runner_id=0), so no substitute build result is claimed.
 
 
