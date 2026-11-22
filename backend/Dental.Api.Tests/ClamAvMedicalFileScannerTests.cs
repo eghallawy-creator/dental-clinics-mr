@@ -64,7 +64,7 @@ public sealed class ClamAvMedicalFileScannerTests
                 await stream.ReadExactlyAsync(chunk);
             }
 
-            await stream.WriteAsync(Encoding.ASCII.GetBytes("stream: OK\\0"));
+            await stream.WriteAsync(Encoding.ASCII.GetBytes("stream: OK\0"));
             // clamd may keep a persistent connection alive after its complete verdict.
             await Task.Delay(TimeSpan.FromMilliseconds(1500));
         });
