@@ -43,8 +43,10 @@ PostgreSQL integration test. It uses synthetic clinics and verifies:
 - transaction-local context does not survive commit;
 - platform-only identity tables reject clinic-owner access.
 
-The startup guard independently checks the expected role-scoped permissive
-policy plus the PUBLIC restrictive floor on every protected relation.
+The startup guard independently checks that the permissive policy targets
+exactly `dental_app` and the trusted `dental_migrator` bootstrap/migration role,
+plus the PUBLIC restrictive floor on every protected relation. The API role
+remains `dental_app` only.
 
 ## Interpretation and limits
 
