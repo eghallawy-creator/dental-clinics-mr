@@ -17,7 +17,7 @@ cat > "$work/bin/restic" <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ "${1:-}" == "version" ]]; then
-  printf '%s\\n' 'restic 0.20.0 compiled with go1.23.0'
+  printf '%s\n' 'restic 0.20.0 compiled with go1.23.0'
   exit 0
 fi
 args=("$@")
@@ -25,7 +25,7 @@ options=()
 while (( ${#args[@]} > 0 )); do
   case "${args[0]}" in
     -o|--repo|--password-file)
-      (( ${#args[@]} >= 2 )) || { printf '%s\\n' 'missing global option value' >&2; exit 8; }
+      (( ${#args[@]} >= 2 )) || { printf '%s\n' 'missing global option value' >&2; exit 8; }
       options+=("${args[0]}=${args[1]}")
       args=("${args[@]:2}")
       ;;
@@ -34,26 +34,25 @@ while (( ${#args[@]} > 0 )); do
 done
 command="${args[0]:-}"
 if [[ -n "$command" && ( -n "${AWS_PROFILE:-}" || -n "${AWS_DEFAULT_PROFILE:-}" || -n "${AWS_ENDPOINT_URL:-}" || -n "${AWS_ENDPOINT_URL_S3:-}" ) ]]; then
-  printf '%s\\n' 'ambient AWS profile/endpoint leaked into Restic process' >&2
+  printf '%s\n' 'ambient AWS profile/endpoint leaked into Restic process' >&2
   exit 10
 fi
 if [[ -n "$command" && "${AWS_EC2_METADATA_DISABLED:-}" != "true" ]]; then
-  printf '%s\\n' 'AWS metadata credentials were not disabled' >&2
+  printf '%s\n' 'AWS metadata credentials were not disabled' >&2
   exit 11
 fi
-printf '%s\\n' "${args[*]}" >> "$RESTIC_TEST_LOG"
-printf 'OPTIONS %s\\n' "${options[*]}" >> "$RESTIC_TEST_LOG"
+printf '%s\n' "${args[*]}" >> "$RESTIC_TEST_LOG"
+printf 'OPTIONS %s\n' "${options[*]}" >> "$RESTIC_TEST_LOG"
 case "$command" in
-  snapshots) printf '%s\\n' '[]' ;;
+  snapshots) printf '%s\n' '[]' ;;
   backup)
     [[ "${RESTIC_TEST_FAIL_BACKUP:-0}" == "1" ]] && exit 7
-    printf '%s\\n' '{"message_type":"summary","snapshot_id":"0123456789abcdef","total_files_processed":1,"total_bytes_processed":19}'
+    printf '%s\n' '{"message_type":"summary","snapshot_id":"0123456789abcdef","total_files_processed":1,"total_bytes_processed":19}'
     ;;
-  check) printf '%s\\n' 'repository ok' ;;
-  forget) printf '%s\\n' 'retention ok' ;;
-  *) printf 'unexpected restic command: %s\\n' "$*" >&2; exit 9 ;;
+  check) printf '%s\n' 'repository ok' ;;
+  forget) printf '%s\n' 'retention ok' ;;
+  *) printf 'unexpected restic command: %s\n' "$*" >&2; exit 9 ;;
 esac
-MOCK
 MOCK
 chmod 0755 "$work/bin/restic"
 
