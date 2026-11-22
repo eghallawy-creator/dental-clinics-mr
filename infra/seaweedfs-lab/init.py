@@ -21,6 +21,8 @@ def make_env(image: str, directory: Path = HERE) -> Path:
             handle.write("SEAWEEDFS_IMAGE=" + image + "\n")
             handle.write("DENTAL_S3_ACCESS_KEY=" + secrets.token_hex(12) + "\n")
             handle.write("DENTAL_S3_SECRET_KEY=" + secrets.token_urlsafe(48) + "\n")
+            handle.write("DENTAL_S3_SSE_KEK=" + secrets.token_hex(32) + "\n")
+            handle.write("DENTAL_S3_SSE_KEK_PASSPHRASE=" + secrets.token_urlsafe(48) + "\n")
         if os.name == "posix":
             os.chmod(path, 0o600)
     except BaseException:
@@ -36,4 +38,4 @@ if __name__ == "__main__":
         make_env(args.image)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
-    print("Local lab .env generated. Do not commit it or use real medical data.")
+    print("Local lab .env generated with S3 credentials and SSE-S3 KEK secrets. Keep it private; do not commit it or use real medical data.")
