@@ -76,6 +76,8 @@ class _PowerSyncDevicesPageState extends State<PowerSyncDevicesPage> {
       loading = true;
       error = null;
       notice = null;
+      endpoint = null;
+      expiresAt = null;
     });
     try {
       // Revalidate with the API; a cached, not-yet-expired token may have been revoked remotely.
