@@ -363,7 +363,18 @@ class DentalPowerSyncConnector extends ps.PowerSyncBackendConnector {
           entry.id,
           reason,
           jsonEncode({
-            'entry': entry.toJson(),
+            // Persist a stable, explicit conflict DTO. The review UI needs
+            // the exact changed columns to offer a safe, domain-specific reapply.
+            'entry': {
+              ...entry.toJson(),
+              'op': entry.op.toJson(),
+              'table': entry.table,
+              'id': entry.id,
+              'opData': entry.opData,
+              'previousValues': entry.previousValues,
+              'clientId': entry.clientId,
+              'transactionId': entry.transactionId,
+            },
             'operationId': operationIds[entry.clientId],
           }),
           jsonEncode(serverConflict ?? response),
