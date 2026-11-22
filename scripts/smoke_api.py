@@ -223,6 +223,11 @@ expect(404, call("POST", plan_path, b, {
     "procedureName": "FORBIDDEN", "feeMru": 50
 })[0], "other clinic cannot create plan item")
 plan_id = plan["id"]
+expect(409, call("POST",
+    "/api/v1/billing/patients/" + patient_a + "/treatment-invoices", a, {
+        "operationId": str(uuid.uuid4()),
+        "treatmentPlanItemIds": [plan_id],
+    })[0], "billing cannot invoice an incomplete treatment")
 expect(200, call("PUT", "/api/v1/treatment-plan/" + plan_id + "/status", a, {
     "status": "accepted", "version": 1
 })[0], "doctor accepts treatment plan")
