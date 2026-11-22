@@ -60,7 +60,6 @@ jobs:
         shell: bash
         run: |
           install -d -m 700 /tmp/dental-secrets
-          openssl rand -base64 32 | tr '+/' '-_' | tr -d '=' >> "$GITHUB_ENV"
           key="$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')"
           echo "DENTAL_DEVICE_SECRET_ENCRYPTION_KEY=$key" >> "$GITHUB_ENV"
           openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 \
