@@ -113,7 +113,7 @@ public static class PlatformAdminEndpoints
                 role = Roles.PlatformAdmin,
                 scope = "platform"
             });
-        }).RequireRateLimiting("login");
+        }).RequireRateLimiting("login").AllowAnonymous();
 
         endpoints.MapGet("platform/overview", async (DentalDb db) =>
         {
