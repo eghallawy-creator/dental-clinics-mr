@@ -48,6 +48,7 @@ public static class BillingDetailsEndpoints
                 invoice.PatientId,
                 invoice.TotalMru,
                 invoice.Description,
+                invoice.CreatedAt,
                 LineItems = lineItems,
                 PaidMru = paid,
                 BalanceMru = invoice.TotalMru - paid,
