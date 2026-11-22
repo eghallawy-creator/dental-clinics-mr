@@ -13,6 +13,9 @@ on:
       - 'apps/clinic_app/lib/powersync_device_auth.dart'
       - 'apps/clinic_app/test/powersync_synthetic_e2e_test.dart'
       - 'apps/clinic_app/lib/powersync_lab.dart'
+      - 'apps/clinic_app/lib/device_encrypted_synthetic_lab.dart'
+      - 'apps/clinic_app/lib/synthetic_device_key_vault.dart'
+      - 'apps/clinic_app/test/device_encrypted_synthetic_lab_test.dart'
       - '.github/workflows/powersync-sandbox-guards.yml'
   pull_request:
     paths:
@@ -27,6 +30,9 @@ on:
       - 'apps/clinic_app/lib/powersync_device_auth.dart'
       - 'apps/clinic_app/test/powersync_synthetic_e2e_test.dart'
       - 'apps/clinic_app/lib/powersync_lab.dart'
+      - 'apps/clinic_app/lib/device_encrypted_synthetic_lab.dart'
+      - 'apps/clinic_app/lib/synthetic_device_key_vault.dart'
+      - 'apps/clinic_app/test/device_encrypted_synthetic_lab_test.dart'
       - '.github/workflows/powersync-sandbox-guards.yml'
 jobs:
   verify-synthetic-boundary:
