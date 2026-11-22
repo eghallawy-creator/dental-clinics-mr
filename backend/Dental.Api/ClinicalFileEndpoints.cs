@@ -130,7 +130,7 @@ public static class ClinicalFileEndpoints
                     Security.Audit(db, user, "clinical_file.quarantined", "clinical_file", file.Id);
                     await db.SaveChangesAsync(cancellationToken);
 
-                    return Results.Accepted(collection, new
+                    return Results.Accepted($"/api/v1/patients/{patientId:D}/files", new
                     {
                         file.Id, file.State, file.ByteLength, file.Sha256Hex,
                         message = "Upload stored in quarantine; it is not downloadable until malware scanning and integrity verification pass.",
