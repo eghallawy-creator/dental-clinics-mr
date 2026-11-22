@@ -63,7 +63,10 @@ class ClinicalSyncSession {
       api: api,
       powerSyncEndpoint: powerSyncEndpoint,
       deviceId: keys.deviceId,
-      onDeviceRejected: leaseManager.clear,
+      onDeviceRejected: () async {
+        await leaseManager.clear();
+        api.onUnauthorized?.call();
+      },
     );
     final session = ClinicalSyncSession._(
       database: database,
