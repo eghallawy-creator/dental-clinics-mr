@@ -67,4 +67,31 @@ chairs = streams.get("clinic_dental_chairs", "")
 if '"Active" AS active' not in chairs:
     raise SystemExit("FAIL: chair projection must include active status")
 
-print(f"PASS: {len(streams)} streams have clinic/role filters and explicit safe projections")
+# These rows are created/updated with client-generated operation IDs. Visits
+# do not yet have an OperationId property in the current EF Core model.
+for name in (
+    "clinic_patients",
+    "clinic_appointments",
+    "clinic_invoices",
+    "clinic_payments",
+    "clinic_medical_alerts",
+    "clinic_tooth_findings",
+    "clinic_treatment_plan",
+    "clinic_lab_cases",
+):
+    if '"OperationId" AS operation_id' not in streams[name]:
+        raise SystemExit(f"FAIL: {name} must project its idempotency key")
+
+if '"OperationId" AS operation_id' in streams["clinic_visits"]:
+    raise SystemExit("FAIL: Visits does not currently have an OperationId column")
+
+for name, column in (
+    ("clinic_invoices", "TotalMru"),
+    ("clinic_payments", "AmountMru"),
+    ("clinic_treatment_plan", "FeeMru"),
+    ("clinic_lab_cases", "FeeMru"),
+):
+    if f'"{column}"::text' not in streams[name]:
+        raise SystemExit(f"FAIL: {name} must preserve exact decimal values as text")
+
+print(f"PASS: {len(streams)} streams have tenant/role filters, explicit safe projections and idempotency fields")
