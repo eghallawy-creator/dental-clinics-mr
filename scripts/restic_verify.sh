@@ -35,5 +35,10 @@ password_mode="$(stat -c '%a' "$RESTIC_PASSWORD_FILE")"
 [[ "$password_mode" == "600" || "$password_mode" == "400" ]] ||
   fail "RESTIC_PASSWORD_FILE must have mode 0600 or 0400."
 
+# The systemd production environment supplies a dedicated S3 identity; ignore endpoint/profile overrides.
+unset AWS_PROFILE AWS_DEFAULT_PROFILE AWS_SHARED_CREDENTIALS_FILE AWS_CONFIG_FILE \
+  AWS_ENDPOINT_URL AWS_ENDPOINT_URL_S3 AWS_WEB_IDENTITY_TOKEN_FILE AWS_ROLE_ARN \
+  AWS_CONTAINER_CREDENTIALS_RELATIVE_URI AWS_CONTAINER_CREDENTIALS_FULL_URI AWS_SESSION_TOKEN || true
+
 restic --repo "$RESTIC_REPOSITORY" --password-file "$RESTIC_PASSWORD_FILE" check --read-data
 printf '%s\n' 'PASS: full Restic repository data verification completed.'
