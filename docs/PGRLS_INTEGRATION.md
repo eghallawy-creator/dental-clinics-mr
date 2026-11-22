@@ -14,6 +14,8 @@ database after the core clinic RLS migration, platform subscription RLS migratio
   read another clinic's rows.
 - `pgrls verify --mode write` asks Z3 to prove that a clinic cannot insert,
   update or delete another clinic's rows.
+- `pgrls verify --mode reachability` checks that an anonymous caller cannot
+  reach protected rows indirectly through a definer view.
 - `pgrls.toml` declares `ClinicId` as the project tenant discriminator and
   allowlists only `public.DentalRlsSecrets` from the generic no-RLS table rule.
   That table contains the HMAC key, is not clinic data, and is not readable by
@@ -49,7 +51,8 @@ PostgreSQL integration test. It uses synthetic clinics and verifies:
 
 The startup guard independently checks that the permissive policy targets
 exactly `dental_app` and the trusted `dental_migrator` bootstrap/migration role,
-plus the PUBLIC restrictive floor on every protected relation. The API role
+plus the PUBLIC restrictive floor on every protected relation. The direct
+catalog assertion explicitly includes both subscription tables. The API role
 remains `dental_app` only.
 
 ## Interpretation and limits
