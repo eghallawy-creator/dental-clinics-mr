@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'api.dart';
 import 'clinical_device_key_vault.dart';
@@ -41,7 +40,7 @@ class ClinicalSyncSession {
     required String deviceName,
     required String powerSyncEndpoint,
   }) async {
-    final databaseFileExists = await File(databasePath).exists();
+    final databaseFileExists = await ClinicalOfflineDatabase.hasDatabaseArtifacts(databasePath);
     final keys = await keyVault.loadOrCreate(
       databaseFileExists: databaseFileExists,
     );
@@ -92,7 +91,7 @@ class ClinicalSyncSession {
     required String clinicId,
     required String role,
   }) async {
-    final databaseFileExists = await File(databasePath).exists();
+    final databaseFileExists = await ClinicalOfflineDatabase.hasDatabaseArtifacts(databasePath);
     if (!databaseFileExists) {
       throw StateError('No previously synchronized clinical database exists on this device.');
     }
