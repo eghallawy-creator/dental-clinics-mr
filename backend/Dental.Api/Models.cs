@@ -121,6 +121,8 @@ public sealed class Appointment {
     public string Reason {get;set;}="";
     public string Status {get;set;}="scheduled";
     public int Version {get;set;}=1;
+    public DateTimeOffset? CheckedInAt {get;set;}
+    public DateTimeOffset? CheckedOutAt {get;set;}
     public DateTimeOffset? CancelledAt {get;set;}
 }
 public sealed class Invoice {
