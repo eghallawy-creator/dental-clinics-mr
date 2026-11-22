@@ -61,9 +61,15 @@ find "$source_dir" -xdev -mindepth 1 -type f -print -quit | grep -q . ||
 
 DENTAL_BACKUP_SOURCE_KIND="${DENTAL_BACKUP_SOURCE_KIND:-medical-export}"
 case "$DENTAL_BACKUP_SOURCE_KIND" in
-  medical-export|openbao-snapshot)
-    python3 "$SCRIPT_DIR/validate_restic_source.py" --kind "$DENTAL_BACKUP_SOURCE_KIND" "$source_dir" ||
-      fail "Restic source manifest or staged data did not pass validation."
+  medical-export)
+    : "${DENTAL_MEDICAL_SOURCE_BUCKET:?Set DENTAL_MEDICAL_SOURCE_BUCKET to the configured medical S3 bucket}"
+    python3 "$SCRIPT_DIR/validate_restic_source.py" --kind medical-export \
+      --expected-bucket "$DENTAL_MEDICAL_SOURCE_BUCKET" "$source_dir" ||
+      fail "Medical export manifest or staged data did not pass validation."
+    ;;
+  openbao-snapshot)
+    python3 "$SCRIPT_DIR/validate_restic_source.py" --kind openbao-snapshot "$source_dir" ||
+      fail "OpenBao snapshot manifest or staged data did not pass validation."
     ;;
   *)
     fail "DENTAL_BACKUP_SOURCE_KIND must be medical-export or openbao-snapshot."
