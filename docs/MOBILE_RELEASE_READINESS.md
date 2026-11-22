@@ -8,7 +8,8 @@
 - iOS gate: Simulator build and installation, Maestro UI flow, and the same integration test against the iOS Keychain.
 - Maestro CLI 2.12.1 is pinned and its official release archive SHA-256 is verified before extraction.
 - GitHub Actions dependencies are pinned to immutable commit SHAs.
-- `scripts/test-android-physical.sh` runs the Maestro flow against exactly one explicitly authorized physical Android device.
+- `scripts/test-android-physical.sh` runs the Maestro flow and the OS secure-storage integration test against exactly one explicitly authorized physical Android device.
+- `scripts/test-ios-physical.sh` runs the OS secure-storage integration test against one explicitly selected, connected physical iPhone on macOS/Xcode.
 
 ## Local commands
 ```bash
@@ -24,6 +25,9 @@ Android physical-device Maestro:
 flutter build apk --debug
 chmod +x scripts/test-android-physical.sh
 ANDROID_SERIAL=<DEVICE_ID> ./scripts/test-android-physical.sh
+
+# macOS + Xcode + a trusted physical iPhone
+IOS_DEVICE_ID=<PHYSICAL_DEVICE_UDID> ./scripts/test-ios-physical.sh
 ```
 
 ## Validation state
@@ -43,3 +47,8 @@ ANDROID_SERIAL=<DEVICE_ID> ./scripts/test-android-physical.sh
 
 ## Safety
 Only synthetic test records and synthetic credentials may be used. This prototype is not approved for clinical deployment. The CI pipeline does not authorize store upload, automatic merge, or real-patient use. No signing secrets are present or added.
+
+
+## Physical iPhone execution requirements
+
+The iOS helper requires macOS, Xcode command-line tools, Flutter 3.50.1, a connected/unlocked/trusted iPhone, its exact UDID in `IOS_DEVICE_ID`, and a valid development signing team selected for the Runner target. It verifies the device with `xcrun devicectl` before running the integration test. The helper does not provision certificates, create an App Store record, or upload an IPA.

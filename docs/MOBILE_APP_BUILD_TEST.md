@@ -86,3 +86,21 @@ Use synthetic accounts and generated FAKE records only. The current app is an en
 ## Reproducibility gap still open
 
 At this revision, `apps/clinic_app/pubspec.lock` and the root `Gemfile.lock` are not present in the repository. A hosted runner must resolve the dependencies once, the generated lockfiles must be reviewed and committed, and the release workflow must then use `flutter pub get --enforce-lockfile` and `bundle exec fastlane`. Do not call the mobile release reproducible until this is done.
+
+
+## Physical-device smoke commands
+
+For one authorized physical Android device (USB debugging enabled):
+
+```bash
+flutter build apk --debug
+ANDROID_SERIAL=<DEVICE_ID> ./scripts/test-android-physical.sh
+```
+
+On macOS with Xcode and a connected, trusted physical iPhone, configure the Runner signing team in Xcode, then run:
+
+```bash
+IOS_DEVICE_ID=<PHYSICAL_DEVICE_UDID> ./scripts/test-ios-physical.sh
+```
+
+Both helpers use synthetic data only. The Android helper runs Maestro plus the secure-storage integration test; the iOS helper runs the secure-storage integration test on the connected physical device. Neither helper signs or uploads a store release.

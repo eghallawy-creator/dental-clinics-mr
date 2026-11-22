@@ -6,6 +6,7 @@ FLOW=".maestro/flows/clinic-app-smoke.yaml"
 
 command -v adb >/dev/null || { echo "adb is required" >&2; exit 1; }
 command -v maestro >/dev/null || { echo "Maestro is required" >&2; exit 1; }
+command -v flutter >/dev/null || { echo "Flutter is required" >&2; exit 1; }
 test -s "$APK" || { echo "APK not found: $APK" >&2; exit 1; }
 test -s "$FLOW" || { echo "Maestro flow not found: $FLOW" >&2; exit 1; }
 
@@ -32,4 +33,9 @@ IS_EMULATOR="$(adb -s "$DEVICE" shell getprop ro.kernel.qemu | tr -d '\r')"
 
 adb -s "$DEVICE" install -r "$APK"
 maestro --device "$DEVICE" test "$FLOW"
-echo "Physical Android smoke test passed: $DEVICE"
+(
+  cd apps/clinic_app
+  flutter pub get
+  flutter test integration_test/device_smoke_test.dart -d "$DEVICE"
+)
+echo "Physical Android Maestro and secure-storage integration tests passed: $DEVICE"
