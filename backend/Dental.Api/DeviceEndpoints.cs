@@ -201,7 +201,7 @@ public static class DeviceEndpoints
             var nowSeconds = now.ToUnixTimeSeconds();
             if (input.IssuedAt < nowSeconds - ProofClockSkewSeconds ||
                 input.IssuedAt > nowSeconds + ProofClockSkewSeconds)
-                return Results.Unauthorized();
+                return Results.BadRequest(new { error = "offline_lease_proof_timestamp_invalid" });
 
             byte[] nonce;
             byte[] suppliedProof;
@@ -227,7 +227,7 @@ public static class DeviceEndpoints
             // A proof timestamp can be consumed only once. Monotonic versioning
             // prevents two concurrent requests from both receiving a lease.
             if (input.IssuedAt <= device.LastLeaseIssuedAtUnixSeconds)
-                return Results.Unauthorized();
+                return Results.Conflict(new { error = "offline_lease_proof_already_consumed" });
 
             byte[] deviceSecret;
             try
@@ -252,14 +252,14 @@ public static class DeviceEndpoints
             if (!validProof)
             {
                 CryptographicOperations.ZeroMemory(deviceSecret);
-                return Results.Unauthorized();
+                return Results.Json(new { error = "invalid_device_proof" }, statusCode: StatusCodes.Status403Forbidden);
             }
 
             var role = Role(user);
             if (string.IsNullOrWhiteSpace(role))
             {
                 CryptographicOperations.ZeroMemory(deviceSecret);
-                return Results.Unauthorized();
+                return Results.Json(new { error = "staff_role_invalid" }, statusCode: StatusCodes.Status403Forbidden);
             }
 
             var expires = now.AddSeconds(OfflineLeaseLifetimeSeconds);
