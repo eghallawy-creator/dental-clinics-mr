@@ -61,10 +61,18 @@ public sealed class RlsTenantContextTests
     }
 
     [Fact]
-    public void InvalidHmacKeyIsRejected()
+    public void InvalidHmacKeyLengthIsRejected()
     {
         Assert.Throws<InvalidOperationException>(() =>
             RlsTenantContext.CreateSignature(
                 Guid.NewGuid(), Roles.Owner, Config("not-a-key")));
+    }
+
+    [Fact]
+    public void NonHexHmacKeyIsRejected()
+    {
+        Assert.Throws<InvalidOperationException>(() =>
+            RlsTenantContext.CreateSignature(
+                Guid.NewGuid(), Roles.Owner, Config(new string('z', 64))));
     }
 }
