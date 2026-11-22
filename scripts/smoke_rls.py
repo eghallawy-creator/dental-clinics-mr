@@ -61,11 +61,18 @@ SELECT current_user || '|' ||
        pg_has_role(
            current_user,
            (SELECT datdba FROM pg_database WHERE datname = current_database()),
-           'MEMBER')::text
+           'MEMBER')::text || '|' ||
+       EXISTS (
+           SELECT 1
+           FROM pg_roles member_role
+           WHERE member_role.rolname <> current_user
+             AND NOT member_role.rolsuper
+             AND pg_has_role(member_role.oid, current_user, 'MEMBER')
+       )::text
 FROM pg_roles r WHERE r.rolname = current_user
 """)
-assert role == "dental_app|false|false|false|false|false|true|false|false|false|false|false", role
-print("PASS: API role has no elevated attributes, database/schema CREATE, ownership or role memberships")
+assert role == "dental_app|false|false|false|false|false|true|false|false|false|false|false|false", role
+print("PASS: API role has no elevated attributes, database/schema CREATE, ownership, or inbound/outbound memberships")
 
 migrator_role = run_psql(admin_url, """
 SELECT r.rolsuper::text || '|' || r.rolbypassrls::text || '|' ||
@@ -83,10 +90,16 @@ SELECT r.rolsuper::text || '|' || r.rolbypassrls::text || '|' ||
            SELECT 1 FROM pg_roles candidate
            WHERE candidate.rolname NOT IN ('dental_migrator', 'dental_auth_definer')
              AND pg_has_role('dental_migrator', candidate.oid, 'MEMBER')
+       )::text || '|' ||
+       EXISTS (
+           SELECT 1 FROM pg_roles member_role
+           WHERE member_role.rolname <> 'dental_migrator'
+             AND NOT member_role.rolsuper
+             AND pg_has_role(member_role.oid, 'dental_migrator', 'MEMBER')
        )::text
 FROM pg_roles r WHERE r.rolname = 'dental_migrator'
 """)
-assert migrator_role == "false|false|false|false|false|true|false|false|true|false|false|false", migrator_role
+assert migrator_role == "false|false|false|false|false|true|false|false|true|false|false|false|false", migrator_role
 
 definer_role = run_psql(admin_url, """
 SELECT r.rolcanlogin::text || '|' || r.rolsuper::text || '|' ||
