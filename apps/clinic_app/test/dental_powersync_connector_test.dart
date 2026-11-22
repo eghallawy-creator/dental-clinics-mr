@@ -119,6 +119,7 @@ void main() {
 
       final request = await received.future;
       expect(request['clientId'], isA<String>());
+      expect(request['deviceId'], 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f2');
       final operations = request['operations'] as List<dynamic>;
       expect(operations, hasLength(1));
       expect(operations.single['table'], 'patients');
