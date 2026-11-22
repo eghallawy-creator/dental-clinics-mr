@@ -65,7 +65,10 @@ powersync.yaml must use the same key ID, HS256 algorithm and Base64URL key.
 
 The current ordinary API token is not reused as the PowerSync token. This
 prevents an API audience or expiry policy from being silently assumed to fit
-the replication service.
+the replication service. Deactivation and clinic suspension prevent new sync
+tokens from being issued. Do not assume that an already-open Service connection
+is instantly revoked; implement and test disconnect/re-authentication plus the
+separate bounded offline lease before production.
 
 ## Data boundaries in the example
 
