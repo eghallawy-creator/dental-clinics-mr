@@ -335,6 +335,9 @@ class _DentalAppState extends State<DentalApp> {
     }
     try {
       await api!.call('POST', '/api/v1/visits', {
+        // Keep the same operation ID if the server response is lost and the
+        // operator retries this clinical write; never create a duplicate visit.
+        'operationId': newOperationId(),
         'patientId': patient['id'],
         'toothFdi': number,
         'note': result['note'],
