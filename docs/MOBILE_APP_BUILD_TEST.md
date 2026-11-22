@@ -66,7 +66,7 @@ The current workflow produces a **debug APK** for emulator and controlled device
 
 The current workflow builds and installs an **iOS Simulator app**. It does not produce a distribution-signed IPA and cannot be installed on a physical iPhone. Physical iPhone installation/TestFlight requires an Apple Developer team, a confirmed unique bundle ID, signing certificate, provisioning profile, and App Store Connect credentials stored as protected GitHub secrets. None are present in this repository, so no signing or upload is attempted.
 
-The generated Android manifest is patched by `scripts/configure_android_manifest.py` to set the Arabic app label and disable OS backup, preventing Android backup/restore from separating secure-storage ciphertext from its key. The CI-generated iOS project is patched by `scripts/configure_ios_keychain_entitlements.py` to set the Arabic display name and add the Keychain Sharing entitlements required by `flutter_secure_storage`. The iOS script fails closed if the generated Runner project does not contain the expected three build configurations.
+The generated Android manifest is patched by `scripts/configure_android_manifest.py` to set the Arabic app label and disable OS backup, preventing Android backup/restore from separating secure-storage ciphertext from its key. The CI-generated iOS project is patched by `scripts/configure_ios_keychain_entitlements.py` to set the Arabic display name, set both Xcode and CocoaPods deployment targets to iOS 15.0 (the minimum supported by Flutter 3.50), and add the Keychain Sharing entitlements required by `flutter_secure_storage`. The iOS script fails closed if the generated Runner project does not contain the expected three build configurations.
 
 Before production distribution, add the platform-native directories to source control after review, configure app icons, privacy usage descriptions and deployment targets, and complete device testing on supported physical Android and iPhone models.
 
@@ -77,7 +77,7 @@ Use synthetic accounts and generated FAKE records only. The current app is an en
 
 ## Pinned toolchain and expanded CI coverage
 
-- Flutter SDK is pinned to stable **3.50.1**; the app's minimum Dart SDK is **3.10.0**, matching the PowerSync Dart 2.6.2 package constraint.
+- Flutter SDK is pinned to stable **3.50.1**; Flutter 3.50.1 bundles Dart **3.14.0**; the app minimum Dart SDK is **3.13.0** to satisfy `material_ui` 1.11.1 and PowerSync Dart 2.6.2.
 - Maestro CLI is pinned to **2.12.1** and downloaded from its official GitHub release. CI verifies SHA-256 `54dbb0716425626604973cbb374c585ca30272375d9ce15177a1152765ddd9d7` before extraction.
 - GitHub Actions dependencies are pinned to reviewed immutable commit SHAs in the workflow.
 - The workflow now runs Flutter analysis, widget/unit tests, the Maestro flow, and the OS secure-storage integration test on the Android API 36 emulator and iOS Simulator. These are simulator/emulator tests, not physical-device certification.
@@ -127,7 +127,7 @@ Output is under `build/windows/x64/runner/Release`. The folder must be distribut
 ## Store submission SDK requirements (current)
 
 - Google Play new apps and updates: target Android API 36 or higher from 31 August 2026. The Android QA scaffold patch sets compileSdk at least 36 and targetSdk 36; CI uses an API 36 emulator.
-- App Store Connect: uploads since 28 April 2026 must be built with Xcode 26+ and iOS 26 SDK. The CI iOS job selects Xcode 26.6 and verifies the SDK before compiling.
+- App Store Connect: uploads since 28 April 2026 must be built with Xcode 26+ and iOS 26 SDK. The CI iOS job selects Xcode 26.6 and verifies the SDK before compiling. Flutter 3.50.1 supports iOS 15–27; this app therefore targets iOS 15.0 even though Apple's submission-policy minimum is iOS 13.
 - These policy-compliant SDK settings do not make the builds store-ready: production signing, store records, privacy declarations, assets, metadata and device testing remain mandatory.
 
 
