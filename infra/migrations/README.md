@@ -91,3 +91,14 @@ This remains an engineering prototype. No real patient data, clinical rollout,
 or public deployment is approved by this migration.
 
 The subscription schema migration repairs both validated `ClinicSubscriptions` foreign keys when the table already exists; `CREATE TABLE IF NOT EXISTS` alone does not add missing constraints. The trusted-device migration adds composite clinic/user and clinic/device references, encrypted-secret envelope constraints and RLS floors. The final append-only migration protects clinical audit, platform audit and sync receipt history. The Development bootstrap, EF model, startup guard and direct PostgreSQL smoke test verify these boundaries.
+
+
+## Phase 6 medication request migration
+
+Apply this additive migration after the core tenant RLS, platform subscription RLS, PowerSync device-security and append-only audit migrations, using the dental_migrator connection only:
+
+```bash
+psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_phase6_medication_requests.sql
+```
+
+The migration creates tenant-scoped MedicationRequests, validates same-clinic Patient and Prescriber foreign keys, adds integrity checks and FORCE RLS, and grants dental_app only SELECT/INSERT plus lifecycle-column UPDATE. It does not grant DELETE, TRUNCATE or prescription-content UPDATE. Re-run the API startup guard and smoke_rls.py after applying it. This is a first prescription lifecycle slice, not clinical decision support or dispensing.
