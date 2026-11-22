@@ -42,7 +42,13 @@ if [[ "$volume_project" != "dental-seaweedfs-lab" || "$volume_key" != "seaweed_d
 fi
 
 cleanup() {
-  rm -rf "$RESTORE_DIR"
+  local status=$?
+  if [[ "$status" -eq 0 ]]; then
+    rm -rf "$RESTORE_DIR"
+  else
+    echo "Restore drill failed (exit $status); keep the synthetic Restic snapshot at $RESTORE_DIR for manual recovery." >&2
+  fi
+  return "$status"
 }
 trap cleanup EXIT
 
