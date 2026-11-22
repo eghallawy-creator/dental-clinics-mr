@@ -314,6 +314,10 @@ class ClinicalDeviceKeyVault {
 
     final encodedKey = base64UrlEncode(clearKey).replaceAll('=', '');
     final deviceId = _newUuid();
+    // A recovered database key belongs to a new installation identity.
+    // Never carry over the old device proof key or its offline lease.
+    await store.delete(deviceSecretName);
+    await store.delete(offlineLeaseName);
     try {
       await store.write(databaseKeyName, encodedKey);
       await store.write(keyIdName, keyId);
