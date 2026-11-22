@@ -150,6 +150,7 @@ def start() -> None:
         )
         print("PASS: synthetic PowerSync service is live with clinic and role-scoped patient fixtures")
     except Exception:
+        cleanup_succeeded = False
         if (LAB / ".env").exists():
             try:
                 compose("logs", "--no-color")
@@ -157,20 +158,23 @@ def start() -> None:
                 pass
             try:
                 compose("down", "--volumes", "--remove-orphans")
+                cleanup_succeeded = True
             except Exception:
                 pass
-        (LAB / ".env").unlink(missing_ok=True)
-        (LAB / "jwks.json").unlink(missing_ok=True)
+        if cleanup_succeeded:
+            (LAB / ".env").unlink(missing_ok=True)
+            (LAB / "jwks.json").unlink(missing_ok=True)
+        elif (LAB / ".env").exists():
+            print("WARNING: cleanup could not be confirmed; keep .env and jwks.json and retry the explicit stop command")
         raise
 
 
 def stop() -> None:
     if (LAB / ".env").exists():
-        try:
-            compose("down", "--volumes", "--remove-orphans")
-        finally:
-            (LAB / ".env").unlink(missing_ok=True)
-            (LAB / "jwks.json").unlink(missing_ok=True)
+        # Keep credentials and JWKS on failure so cleanup can be retried safely.
+        compose("down", "--volumes", "--remove-orphans")
+        (LAB / ".env").unlink(missing_ok=True)
+        (LAB / "jwks.json").unlink(missing_ok=True)
     else:
         (LAB / "jwks.json").unlink(missing_ok=True)
 
