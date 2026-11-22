@@ -94,7 +94,7 @@ Implemented in this PR:
 - clinic-scoped metadata listing; no endpoint returns quarantined object bytes;
 - tenant-isolation unit test for ClinicalFile metadata;
 - file-signature tests for PDF, JPEG, PNG and DICOM, including rejection of mismatched declared media types;
-- ClamAV INSTREAM protocol tests for clean, infected, and unknown/error verdicts.
+- ClamAV INSTREAM protocol tests for clean, infected, and unknown/error verdicts; the route rejects files above its explicit 20 MiB scan cap before accepting the body.
 
 Not implemented or validated yet:
 - CI has not produced a passing Backend/API run; do not infer compile/test success from commits.
@@ -119,7 +119,7 @@ Do not merge as a production-ready storage feature and do not upload real patien
 - The upload endpoint returns `202 Accepted` after a clean scan/promotion, or `422` for a detected malware verdict. The metadata listing returns no object bytes. There is deliberately no download endpoint.
 - The route is exposed only when SeaweedFS and ClamAV are both enabled, ASP.NET is Development, and `DENTAL_DEMO_SCHEMA=true`. For a local API process on the host, configure `ObjectStorage:ClamAv:Host=127.0.0.1` and port `3310`; Compose publishes clamd on loopback only. A future API container must use the private Docker service name instead and must not publish clamd publicly.
 - Upload routes are mapped only in Development with `DENTAL_DEMO_SCHEMA=true`; never enable this experimental flow for real patient data.
-- The adapter uses one S3 PutObject request and is capped at 5 GB; TUS/multipart is not implemented.
+- The adapter uses one S3 PutObject request and supports up to 5 GB at the object-store layer; the current Development upload endpoint deliberately caps each file at 20 MiB to stay below ClamAV's common default INSTREAM limit. TUS/multipart and larger-file scanning configuration are not implemented.
 
 The metadata-only PostgreSQL addition is in `backend/Dental.Api/SqlMigrations/20261122_ClinicalFiles.sql`. Its conditional foreign-key block uses a named PostgreSQL dollar-quote delimiter and was statically checked after correcting a malformed delimiter discovered during review. It creates the ClinicId-scoped table, idempotency unique index, patient/time lookup index, positive version/length and SHA-256/state constraints, and clinic-aware foreign keys to Clinics, Patients (composite clinic/patient reference), and Staff (composite clinic/author reference), ensuring the recorded author belongs to the same clinic. It does not configure RLS or apply itself. Apply only through the controlled migration process after review; verify the EF model and schema against PostgreSQL before deployment.
 
