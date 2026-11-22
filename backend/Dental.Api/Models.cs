@@ -171,6 +171,8 @@ public sealed class TrustedDevice {
     [JsonIgnore]
     public byte[] SecretTag {get;set;}=[];
     public bool Active {get;set;}=true;
+    public int Version {get;set;}=1;
+    public long LastLeaseIssuedAtUnixSeconds {get;set;}
     public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
     public DateTimeOffset LastSeenAt {get;set;}=DateTimeOffset.UtcNow;
     public DateTimeOffset? RevokedAt {get;set;}
@@ -468,6 +470,7 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<TrustedDevice>().HasIndex(x=>new{x.TenantId,x.UserId,x.Active});
         b.Entity<TrustedDevice>().Property(x=>x.DeviceName).HasMaxLength(100).IsRequired();
         b.Entity<TrustedDevice>().Property(x=>x.SecretKeyVersion).HasMaxLength(16).IsRequired();
+        b.Entity<TrustedDevice>().Property(x=>x.Version).IsConcurrencyToken();
         b.Entity<SyncOperationReceipt>().HasKey(x=>x.Id);
         b.Entity<SyncOperationReceipt>().HasIndex(x=>new{x.TenantId,x.ClientId,x.ClientOperationId}).IsUnique();
         b.Entity<SyncOperationReceipt>().Property(x=>x.PayloadSha256).HasMaxLength(64).IsRequired();
