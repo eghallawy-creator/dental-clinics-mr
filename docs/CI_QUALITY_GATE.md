@@ -133,3 +133,87 @@ This repository is private. A direct GitHub rulesets API check returned HTTP 403
 - [ ] The final JSON/Markdown report shows all four suites as success.
 - [ ] main has an active branch protection rule requiring the final CI gate.
 - [ ] No real patient data or production secrets are used.
+
+
+## Verified runner-triage update — November 22, 2026 (23:28 UTC)
+
+The PR #54 CI Quality Gate run
+[45041390447](https://github.com/eghallawy-creator/dental-clinics-mr/actions/runs/45041390447),
+at commit `a23b65cb9211a3ea7f1e62ac92d51a4cbc1d4b8d`, has exactly five
+failed jobs. Each has `runner_id=0`, an empty `runner_name`, zero
+recorded steps, and finished within about 2–3 seconds. The workflow
+contains tests and artifact-upload steps, **but none of them executed**.
+The run returned an empty artifact list. A job-log request returned
+`BlobNotFound`. A separate Backend CI run, 45083381412, also failed
+without recorded steps. These observations narrow the failure to
+GitHub-hosted job dispatch / eligibility before runner assignment; they
+do **not** identify whether the specific account is blocked by billing,
+budget, account policy, or a service-side issue.
+
+### Official docs and matching public incidents
+
+- [GitHub: Troubleshooting workflows](https://docs.github.com/en/actions/how-tos/troubleshoot-workflows)
+- [GitHub: Actions billing and usage](https://docs.github.com/en/actions/concepts/billing-and-usage)
+- [GitHub: Set up budgets](https://docs.github.com/en/billing/how-tos/set-up-budgets)
+- [GitHub: Manage Actions permissions](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository)
+- [GitHub Community #213180](https://github.com/orgs/community/discussions/213180):
+  same no-runner symptom in a private repository, with an exhausted
+  included compute allowance and blocked budget in that *other* account
+- [GitHub Community #213474](https://github.com/orgs/community/discussions/213474):
+  same symptoms; contributors advise checking the annotation and billing,
+  escalating to Support if account settings do not explain the block
+
+These cases are comparisons, **not proof** of the cause in this account.
+
+### Owner actions to identify and remove the external blocker
+
+1. Sign in as the owner at
+   https://github.com/eghallawy-creator/dental-clinics-mr/actions/runs/45041390447.
+   Open the Backend job and read the job-level red annotation/banner. Save
+   its exact wording (remove any private account information before sharing).
+2. Open https://github.com/settings/billing and examine **Usage**,
+   **Budgets and alerts**, available Actions included compute and whether
+   usage is blocked. A budget hard stop can reject new hosted jobs. Review
+   the cost and payment implications before changing any budget.
+3. Open
+   https://github.com/eghallawy-creator/dental-clinics-mr/settings/actions
+   and check whether Actions are enabled and third-party / SHA-pinned actions
+   and reusable workflows are permitted. A GitHub account-side disable
+   state may require Support even when repository settings look enabled.
+4. Only once the actual restriction has been addressed, trigger **one**
+   fresh CI Quality Gate run via Actions → CI Quality Gate → Run workflow
+   (select the PR branch), or rerun the failed run once. Verify that
+   `runner_id` is nonzero and steps execute **before** interpreting .NET,
+   PostgreSQL, Flutter or Odontogram test results.
+5. If the error is unexplained despite sufficient included usage,
+   [contact GitHub Support](https://support.github.com/contact) under
+   Actions/Billing. Include the run URL, UTC timestamp, job IDs
+   137266419860, 137266420040, 137266420097, 137266420161,
+   137266434986, all with `runner_id=0`, `steps=[]`, and
+   `BlobNotFound`.
+
+### Read-only diagnostic utility (added in this PR)
+
+From a Python 3 environment outside GitHub Actions, execute:
+
+~~~bash
+python3 scripts/diagnose_runner_allocation.py \
+  --repo eghallawy-creator/dental-clinics-mr \
+  --run-id 45041390447
+~~~
+
+For private-repo API access, supply a minimally scoped `GITHUB_TOKEN`
+with `Actions: read` through the environment, **never** in a URL,
+log, chat, or commit. The utility paginates jobs and prints only
+job metadata (no application logs, secrets or patient data), distinguishing
+pre-runner failure from a test failure. Its offline synthetic unit tests
+are included in `tests/test_diagnose_runner_allocation.py` and are
+invoked by Backend CI when a real runner becomes available. Run them locally:
+
+~~~bash
+python3 -m unittest discover -s tests -v
+~~~
+
+No workflow edit, alternative runner label, or reinstall of dependencies
+can be asserted to cure an account-side billing block. Do not publish the
+private medical repository to obtain free hosted minutes.
