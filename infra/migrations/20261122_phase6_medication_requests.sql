@@ -1,0 +1,50 @@
+BEGIN;
+CREATE TABLE IF NOT EXISTS public."MedicationRequests" (
+    "Id" uuid NOT NULL CONSTRAINT "PK_MedicationRequests" PRIMARY KEY,
+    "ClinicId" uuid NOT NULL, "PatientId" uuid NOT NULL, "PrescriberId" uuid NOT NULL,
+    "OperationId" uuid NOT NULL, "MedicationCode" varchar(64) NULL,
+    "MedicationName" varchar(200) NOT NULL, "Strength" varchar(80) NOT NULL,
+    "Form" varchar(80) NOT NULL, "Dose" varchar(120) NOT NULL, "Route" varchar(80) NOT NULL,
+    "Frequency" varchar(120) NOT NULL, "DurationDays" integer NOT NULL,
+    "Quantity" numeric(12,3) NOT NULL, "QuantityUnit" varchar(24) NOT NULL,
+    "RefillsAllowed" integer NOT NULL, "Instructions" varchar(1000) NOT NULL DEFAULT '',
+    "Intent" varchar(24) NOT NULL DEFAULT 'order', "Priority" varchar(16) NOT NULL DEFAULT 'routine',
+    "SubstitutionAllowed" boolean NOT NULL DEFAULT false, "Status" varchar(24) NOT NULL DEFAULT 'draft',
+    "StatusReason" varchar(500) NULL, "AuthoredAt" timestamp with time zone NOT NULL,
+    "ValidUntil" timestamp with time zone NULL, "SignedAt" timestamp with time zone NULL,
+    "Version" integer NOT NULL DEFAULT 1, "CreatedAt" timestamp with time zone NOT NULL,
+    "UpdatedAt" timestamp with time zone NOT NULL,
+    CONSTRAINT "CK_MedicationRequests_ClinicId" CHECK ("ClinicId" <> '00000000-0000-0000-0000-000000000000'::uuid),
+    CONSTRAINT "CK_MedicationRequests_Status" CHECK ("Status" IN ('draft','active','on_hold','cancelled','completed','entered_in_error')),
+    CONSTRAINT "CK_MedicationRequests_DurationDays" CHECK ("DurationDays" BETWEEN 1 AND 365),
+    CONSTRAINT "CK_MedicationRequests_Quantity" CHECK ("Quantity" > 0 AND "Quantity" <= 10000),
+    CONSTRAINT "CK_MedicationRequests_RefillsAllowed" CHECK ("RefillsAllowed" BETWEEN 0 AND 12),
+    CONSTRAINT "CK_MedicationRequests_Priority" CHECK ("Priority" IN ('routine','urgent','asap')),
+    CONSTRAINT "CK_MedicationRequests_ValidUntil" CHECK ("ValidUntil" IS NULL OR "ValidUntil" > "AuthoredAt"),
+    CONSTRAINT "CK_MedicationRequests_SignatureState" CHECK (("Status" <> 'draft' OR "SignedAt" IS NULL) AND ("Status" NOT IN ('active','completed') OR "SignedAt" IS NOT NULL)),
+    CONSTRAINT "CK_MedicationRequests_Version" CHECK ("Version" >= 1),
+    CONSTRAINT "FK_MedicationRequests_Patients_ClinicId_PatientId"
+        FOREIGN KEY ("ClinicId","PatientId") REFERENCES public."Patients" ("ClinicId","Id") ON DELETE RESTRICT,
+    CONSTRAINT "FK_MedicationRequests_Staff_ClinicId_PrescriberId"
+        FOREIGN KEY ("ClinicId","PrescriberId") REFERENCES public."Staff" ("ClinicId","Id") ON DELETE RESTRICT,
+    CONSTRAINT "UQ_MedicationRequests_ClinicId_Id" UNIQUE ("ClinicId","Id")
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "UX_MedicationRequests_ClinicId_OperationId" ON public."MedicationRequests" ("ClinicId","OperationId");
+CREATE INDEX IF NOT EXISTS "IX_MedicationRequests_ClinicId_PatientId_AuthoredAt" ON public."MedicationRequests" ("ClinicId","PatientId","AuthoredAt" DESC);
+CREATE INDEX IF NOT EXISTS "IX_MedicationRequests_ClinicId_Status_AuthoredAt" ON public."MedicationRequests" ("ClinicId","Status","AuthoredAt" DESC);
+CREATE INDEX IF NOT EXISTS "IX_MedicationRequests_ClinicId_PrescriberId" ON public."MedicationRequests" ("ClinicId","PrescriberId");
+ALTER TABLE public."MedicationRequests" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public."MedicationRequests" FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS clinic_isolation ON public."MedicationRequests";
+DROP POLICY IF EXISTS clinic_isolation_floor ON public."MedicationRequests";
+CREATE POLICY clinic_isolation ON public."MedicationRequests"
+    AS PERMISSIVE FOR ALL TO dental_app, dental_migrator
+    USING ("ClinicId" = (SELECT public.dental_current_clinic_id()))
+    WITH CHECK ("ClinicId" = (SELECT public.dental_current_clinic_id()));
+CREATE POLICY clinic_isolation_floor ON public."MedicationRequests"
+    AS RESTRICTIVE FOR ALL TO PUBLIC
+    USING ("ClinicId" = (SELECT public.dental_current_clinic_id()))
+    WITH CHECK ("ClinicId" = (SELECT public.dental_current_clinic_id()));
+REVOKE ALL ON TABLE public."MedicationRequests" FROM PUBLIC;
+GRANT SELECT, INSERT, UPDATE ON TABLE public."MedicationRequests" TO dental_app;
+COMMIT;

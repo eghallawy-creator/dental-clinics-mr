@@ -434,6 +434,7 @@ api.MapSyntheticImages();
 api.MapClinicalModules();
 api.MapAuditEvents();
 api.MapMedicalAlerts();
+api.MapMedicationRequests();
 api.MapPlatformAdminRoutes();
 api.MapFhirPreview();
 await RlsStartupGuard.VerifyAsync(connection,app.Logger);
