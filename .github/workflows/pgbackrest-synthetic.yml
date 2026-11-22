@@ -45,7 +45,7 @@ jobs:
       PGBACKREST_S3_SECRET_KEY: synthetic-backup-secret-key-only
       PGBACKREST_S3_CIPHER_PASS: "Synthetic-CI-pgBackRest-Remote-Encryption-Passphrase-Only-0123456789"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
 
       - name: Check script syntax and opt-in safety guard
         run: |
@@ -91,7 +91,7 @@ jobs:
 
       - name: Upload machine-readable remote S3 PITR evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: pgbackrest-s3-pitr-evidence
           path: ${{ runner.temp }}/pgbackrest-s3-drill-result.json
@@ -100,7 +100,7 @@ jobs:
 
       - name: Upload machine-readable local PITR evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: pgbackrest-pitr-evidence
           path: ${{ runner.temp }}/pgbackrest-drill-result.json
