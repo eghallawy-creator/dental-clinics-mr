@@ -1,18 +1,49 @@
 name: Backend CI
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_call:
+  workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   build:
+    name: Backend build and unit tests
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - run: dotnet restore backend/Dental.Api/Dental.Api.csproj
-      - run: dotnet build backend/Dental.Api/Dental.Api.csproj -c Release --no-restore
-      - run: dotnet test backend/Dental.Api.Tests/Dental.Api.Tests.csproj -c Release
+      - name: Prepare evidence directory
+        run: mkdir -p artifacts/backend/test-results
+      - name: Record .NET toolchain
+        run: dotnet --info > artifacts/backend/dotnet-info.txt
+      - name: Restore backend and test dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet restore backend/Dental.Api.Tests/Dental.Api.Tests.csproj 2>&1 | tee artifacts/backend/restore.log
+      - name: Build API and test assembly
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet build backend/Dental.Api.Tests/Dental.Api.Tests.csproj -c Release --no-restore --verbosity minimal 2>&1 | tee artifacts/backend/build.log
+      - name: Run backend unit tests and write TRX report
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet test backend/Dental.Api.Tests/Dental.Api.Tests.csproj \
+            -c Release --no-build --no-restore \
+            --logger "trx;LogFileName=backend-tests.trx" \
+            --results-directory artifacts/backend/test-results \
+            --verbosity normal 2>&1 | tee artifacts/backend/test.log
+      - name: Upload backend build and test evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: backend-ci-results-${{ github.run_id }}
+          path: artifacts/backend/**
+          if-no-files-found: warn
+          retention-days: 14
