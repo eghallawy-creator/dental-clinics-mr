@@ -32,7 +32,7 @@ void main() {
     const patientId = '0f50a8c0-01f2-4d67-99e8-3a9e3a9c2f71';
 
     try {
-      final clinical = ClinicalOfflineDatabase(path: path, keyVault: vault);
+      final clinical = ClinicalOfflineDatabase(path: path, keyVault: vault, authorizeOpen: () async {});
       await clinical.open();
       expect(clinical.isOpen, isTrue);
       expect(clinical.deviceKeys.deviceId, isNotEmpty);
@@ -81,7 +81,7 @@ void main() {
       expect(fileBytes, isNotEmpty);
       expect(utf8.decode(fileBytes, allowMalformed: true).contains(fakeName), isFalse);
 
-      final reopened = ClinicalOfflineDatabase(path: path, keyVault: vault);
+      final reopened = ClinicalOfflineDatabase(path: path, keyVault: vault, authorizeOpen: () async {});
       await reopened.open();
       final rows = await reopened.database.getAll(
         'SELECT name FROM patients WHERE id = ?',
@@ -106,7 +106,7 @@ void main() {
     try {
       final originalPath = ClinicalOfflineDatabase.testFilePath(originalFolder);
       final originalVault = ClinicalDeviceKeyVault(MemoryClinicalSecretStore());
-      final original = ClinicalOfflineDatabase(path: originalPath, keyVault: originalVault);
+      final original = ClinicalOfflineDatabase(path: originalPath, keyVault: originalVault, authorizeOpen: () async {});
       await original.open();
       await original.database.execute(
         'INSERT INTO patients (id, operation_id, name, phone, version, updated_at) '
@@ -132,7 +132,7 @@ void main() {
       );
       await File(originalPath).copy(restoredPath);
 
-      final restored = ClinicalOfflineDatabase(path: restoredPath, keyVault: restoredVault);
+      final restored = ClinicalOfflineDatabase(path: restoredPath, keyVault: restoredVault, authorizeOpen: () async {});
       await restored.open();
       final rows = await restored.database.getAll(
         'SELECT name FROM patients WHERE id = ?',
@@ -179,6 +179,7 @@ void main() {
       final clinical = ClinicalOfflineDatabase(
         path: path,
         keyVault: ClinicalDeviceKeyVault(MemoryClinicalSecretStore()),
+        authorizeOpen: () async {},
       );
       await expectLater(clinical.open(), throwsStateError);
       expect(clinical.isOpen, isFalse);
