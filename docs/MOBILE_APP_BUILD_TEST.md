@@ -4,7 +4,7 @@
 
 The Flutter client remains the single shared Android/iOS application. This QA pipeline generates the missing native platform scaffold at build time, creates an Android debug APK, creates an iOS Simulator app, installs each build on an emulator/simulator, and runs the same Maestro UI smoke flow on both platforms.
 
-- Proposed Android application ID / iOS bundle ID: `com.dentalclinics.mr`.
+- Proposed Android application ID / iOS bundle ID: `com.dentalclinics.mr`.\n- App display name: `عيادات الأسنان MR` on both platforms.
 - Flutter project: `apps/clinic_app`.
 - Fastlane version used by CI: `2.242.0` (MIT).
 - Maestro UI test flow: `.maestro/flows/clinic-app-smoke.yaml` (Apache-2.0 CLI; flow is project-owned YAML).
@@ -14,11 +14,14 @@ The workflow is triggered for relevant pull requests or manually with `workflow_
 
 ## Local build commands
 
-Generate the Android platform scaffold and build a debug APK:
+Generate the Android platform scaffold, set its Arabic display label and disable OS backup for secure-storage safety, then build a debug APK:
 
 ```bash
 cd apps/clinic_app
 flutter create --platforms=android --org=com.dentalclinics --project-name=mr --no-pub .
+cd ../..
+python3 scripts/configure_android_manifest.py
+cd apps/clinic_app
 flutter pub get
 flutter build apk --debug
 ```
@@ -62,7 +65,7 @@ The current workflow produces a **debug APK** for emulator and controlled device
 
 The current workflow builds and installs an **iOS Simulator app**. It does not produce a distribution-signed IPA and cannot be installed on a physical iPhone. Physical iPhone installation/TestFlight requires an Apple Developer team, a confirmed unique bundle ID, signing certificate, provisioning profile, and App Store Connect credentials stored as protected GitHub secrets. None are present in this repository, so no signing or upload is attempted.
 
-The CI-generated iOS project is patched by `scripts/configure_ios_keychain_entitlements.py` to add the Keychain Sharing entitlements required by `flutter_secure_storage`. The script fails closed if the generated Runner project does not contain the expected three build configurations.
+The generated Android manifest is patched by `scripts/configure_android_manifest.py` to set the Arabic app label and disable OS backup, preventing Android backup/restore from separating secure-storage ciphertext from its key. The CI-generated iOS project is patched by `scripts/configure_ios_keychain_entitlements.py` to set the Arabic display name and add the Keychain Sharing entitlements required by `flutter_secure_storage`. The iOS script fails closed if the generated Runner project does not contain the expected three build configurations.
 
 Before production distribution, add the platform-native directories to source control after review, configure app icons, privacy usage descriptions and deployment targets, and complete device testing on supported physical Android and iPhone models.
 
