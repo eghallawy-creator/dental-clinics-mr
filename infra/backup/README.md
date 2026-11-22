@@ -85,6 +85,26 @@ or file hashes. All four CI drills upload short-retention, machine-readable JSON
 evidence when their restore assertions complete; reports contain synthetic metadata,
 backup/snapshot IDs, timings and hashes only — never credentials or patient data.
 
+## External off-site Restic repository
+
+The SeaweedFS CI drill proves S3-compatible backup/restore against a disposable
+lab. For a real deployment, use an independent off-site S3 provider rather than
+the same SeaweedFS cluster that stores active medical files.
+
+- `infra/backup/restic.s3.env.example` shows the required environment shape.
+- `scripts/restic_backup_offsite.sh` requires an `s3:https://` repository,
+  Restic 0.20.0, a mounted password file with mode 0600/0400, and a restricted
+  S3 identity supplied by a secret manager.
+- The source must be a completed medical-object export, never a live PostgreSQL
+  data directory or Docker volume. pgBackRest remains responsible for PostgreSQL.
+- The wrapper refuses to initialize repositories implicitly and never runs
+  `forget --prune`; retention and legal-hold rules require explicit approval.
+- `DENTAL_RESTIC_VERIFY_FULL=1` requests a full `restic check --read-data`.
+
+The external provider, bucket versioning/Object Lock, credentials, restore target,
+and clean-host restore drill are not configured or tested here. The wrapper is
+not evidence of production off-site readiness.
+
 ## Production architecture requirements — not yet configured
 
 Before any real clinic data is stored, production must have all of the following:
