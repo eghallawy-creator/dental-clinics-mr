@@ -133,7 +133,7 @@ fi
 cp "$work/marker.good" "$work/source/.dental-export-complete"
 chmod 600 "$work/source/.dental-export-complete"
 cp "$work/source/medical-files/0123456789abcdef0123456789abcdef" "$work/object.good"
-printf '%s\n' 'tampered-object' > "$work/source/medical-files/0123456789abcdef0123456789abcdef"
+printf '%s\n' 'synthetic medical objecT' > "$work/source/medical-files/0123456789abcdef0123456789abcdef"
 chmod 600 "$work/source/medical-files/0123456789abcdef0123456789abcdef"
 if bash "$script" >/dev/null 2>&1; then
   printf '%s\n' 'FAIL: Restic accepted a medical object whose SHA-256 differed from the manifest.' >&2
