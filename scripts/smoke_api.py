@@ -453,11 +453,12 @@ invoice_draft = {
     "operationId": str(uuid.uuid4()),
     "patientId": patient_a, "totalMru": 200, "description": "Synthetic treatment"
 }
-expect(201, call("POST", "/api/v1/invoices", a, invoice_draft)[0], "create invoice")
+code, invoice_created = call("POST", "/api/v1/invoices", a, invoice_draft)
+expect(201, code, "create invoice")
 expect(200, call("POST", "/api/v1/invoices", a, invoice_draft)[0], "invoice idempotent retry")
 expect(409, call("POST", "/api/v1/invoices", a,
     dict(invoice_draft, totalMru=400))[0], "reject conflicting invoice retry")
-invoice = call("GET", "/api/v1/invoices", a)[1][0]["id"]
+invoice = invoice_created["id"]
 payment = {
     "invoiceId": invoice, "operationId": str(uuid.uuid4()),
     "amountMru": 50, "method": "cash",
