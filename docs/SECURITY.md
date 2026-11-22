@@ -12,6 +12,7 @@ migration is `infra/migrations/20261121_postgres_rls_tenant_isolation.sql`.
   `FORCE ROW LEVEL SECURITY`.
 - Policies compare the existing UUID `ClinicId` column to a transaction-local
   `app.clinic_id` value.
+- Each protected relation has a permissive policy for `dental_app` and `dental_migrator` plus a restrictive `PUBLIC` tenant floor; any future permissive policy remains constrained by the floor.
 - The shared clinic directory permits a clinic to resolve only its own row.
   Platform administrators can view/update clinic metadata, but not clinical rows.
 - PlatformAdmins and PlatformAuditEvents require the
