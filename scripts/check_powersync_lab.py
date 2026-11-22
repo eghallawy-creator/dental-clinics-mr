@@ -28,7 +28,7 @@ def check() -> None:
     queries = re.findall(r"(?m)^\s*-\s*(SELECT\s+[^\n]+)", rules, flags=re.I)
     assert len(queries) == 1, "Expected exactly one explicit FAKE-only stream query"
     validate_query(queries[0])
-    assert not re.search(r"(?m)^\s+query\s*:, rules), "No secondary sync queries allowed"
+    assert not re.search(r"(?m)^\s+query\s*:", rules), "No secondary sync queries allowed"
     assert "edition: 3" in rules
     assert "auth.user_id()" in rules and "auth.parameter('clinic_id')" in rules
     assert "port: 80" in rules and "disable_telemetry_sharing: true" in rules
