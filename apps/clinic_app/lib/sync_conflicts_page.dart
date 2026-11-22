@@ -129,11 +129,12 @@ class _SyncConflictsPageState extends State<SyncConflictsPage> {
       ) as Map<String, dynamic>;
 
       if (reapplyLocal) {
-        final name = patch!.containsKey('name')
-            ? patch['name']
+        final localPatch = patch!;
+        final name = localPatch.containsKey('name')
+            ? localPatch['name']
             : current['name'];
-        final phone = patch.containsKey('phone')
-            ? patch['phone']
+        final phone = localPatch.containsKey('phone')
+            ? localPatch['phone']
             : current['phone'];
         final version = current['version'];
         if (name is! String || name.trim().isEmpty || name.length > 120 ||
@@ -196,6 +197,7 @@ class _SyncConflictsPageState extends State<SyncConflictsPage> {
     required bool reapplyLocal,
   }) async {
     if (!await _confirmResolution(row, reapplyLocal: reapplyLocal)) return;
+    if (!mounted) return;
     await _resolve(row, reapplyLocal: reapplyLocal);
   }
 
