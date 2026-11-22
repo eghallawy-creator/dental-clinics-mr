@@ -71,7 +71,7 @@ FROM (
                  AND cardinality(p.polroles) = 1
                  AND 0::oid = ANY (p.polroles)
            ) AS public_restrictive
-    FROM unnest(ARRAY['Clinics', 'PlatformAdmins', 'PlatformAuditEvents', 'Staff', 'Patients', 'Visits', 'DentalChairs', 'Appointments', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts', 'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages', 'TrustedDevices', 'SyncOperationReceipts']::text[]) AS expected(name)
+    FROM unnest(ARRAY['Clinics', 'PlatformAdmins', 'PlatformAuditEvents', 'Staff', 'Patients', 'Visits', 'DentalChairs', 'Appointments', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts', 'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages', 'TrustedDevices', 'SyncOperationReceipts', 'MedicalFiles']::text[]) AS expected(name)
     LEFT JOIN pg_class c
       ON c.relname = expected.name
      AND c.relnamespace = 'public'::regnamespace
@@ -181,9 +181,8 @@ WHERE p.polrelid = 'public."MedicalFiles"'::regclass
   AND (
       (p.polname = 'clinic_isolation'
        AND p.polpermissive
-       AND cardinality(p.polroles) = 2
+       AND cardinality(p.polroles) = 1
        AND 'dental_app'::regrole::oid = ANY (p.polroles)
-       AND 'dental_migrator'::regrole::oid = ANY (p.polroles)
        AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_current_clinic_id%'
        AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_current_clinic_id%')
       OR
@@ -195,7 +194,7 @@ WHERE p.polrelid = 'public."MedicalFiles"'::regclass
   )
 """)
 assert medical_policy_shape == "2", medical_policy_shape
-print("PASS: MedicalFiles has both the permissive app/migrator policy and restrictive PUBLIC tenant floor")
+print("PASS: MedicalFiles has the permissive dental_app policy and restrictive PUBLIC tenant floor")
 file_visibility = run_psql(app_url, f"""
 BEGIN;
 SELECT set_config('app.clinic_id', '{clinic_a}', true);
