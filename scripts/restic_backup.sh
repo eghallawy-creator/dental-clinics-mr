@@ -56,7 +56,7 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   resolved="$(realpath -e -- "$line")" ||
     fail "A configured Restic source path does not exist."
   case "$resolved" in
-    /var/lib/postgresql|/var/lib/postgresql/*|/var/lib/docker|/var/lib/docker/*|/proc|/proc/*|/sys|/sys/*|/dev|/dev/*|/run|/run/*)
+    /var/lib/postgresql|/var/lib/postgresql/*|/var/lib/pgbackrest|/var/lib/pgbackrest/*|/var/lib/docker|/var/lib/docker/*|/proc|/proc/*|/sys|/sys/*|/dev|/dev/*|/run|/run/*)
       fail "A configured Restic source resolves to a protected system/database path."
       ;;
   esac
