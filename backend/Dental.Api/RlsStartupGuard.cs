@@ -93,6 +93,7 @@ public static class RlsStartupGuard
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_platform_admin%'
                              WHEN 'Staff' THEN
                                  coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_current_clinic_id%'
+                                 AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') NOT LIKE '%dental_is_platform_admin%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_current_clinic_id%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_platform_admin%'
                              ELSE
@@ -127,6 +128,7 @@ public static class RlsStartupGuard
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_platform_admin%'
                              WHEN 'Staff' THEN
                                  coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_current_clinic_id%'
+                                 AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') NOT LIKE '%dental_is_platform_admin%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_current_clinic_id%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_platform_admin%'
                              ELSE
@@ -284,6 +286,7 @@ public static class RlsStartupGuard
             var definition = (string?)await platformContextCommand.ExecuteScalarAsync(cancellationToken);
             if (definition is null ||
                 !definition.Contains(Security.PlatformTenantId, StringComparison.Ordinal) ||
+                !definition.Contains("platform_admin", StringComparison.Ordinal) ||
                 !definition.Contains("app.actor_role", StringComparison.Ordinal) ||
                 !definition.Contains("platform_admin", StringComparison.Ordinal) ||
                 !definition.Contains("dental_context_is_valid", StringComparison.Ordinal))
