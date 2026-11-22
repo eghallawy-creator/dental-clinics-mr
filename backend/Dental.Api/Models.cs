@@ -302,6 +302,11 @@ public sealed class ClinicalFile
     public string MediaType { get; set; } = "application/octet-stream";
     public long ByteLength { get; set; }
     public string Sha256Hex { get; set; } = "";
+    public long CiphertextByteLength { get; set; }
+    public string CiphertextSha256Hex { get; set; } = "";
+    public string EncryptionKeyId { get; set; } = "";
+    public string EncryptedDataKeyBase64 { get; set; } = "";
+    public string EncryptionAlgorithm { get; set; } = "";
     public string State { get; set; } = "uploading";
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? VerifiedAt { get; set; }
