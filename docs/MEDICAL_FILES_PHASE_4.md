@@ -30,6 +30,8 @@ The current maximum file size remains **64 MiB**, matching the existing medical-
 
 The upload is not a medical record until finalization commits. An incomplete upload is never returned by the medical-file list endpoint. Finalization is idempotent using the tus upload ID plus the existing operation ID. The additive migration 20261122_medical_files_tus_upload_id.sql adds the upload identifier and a tenant-scoped unique index; existing rows remain null.
 
+The Flutter client resumes by issuing HEAD and using the server's offset. A successful PATCH must return the exact expected Upload-Offset; a missing or malformed offset is treated as an error rather than guessed, preventing silent byte skipping.
+
 ### Staging storage requirements
 
 The selected tus implementation is tusdotnet 2.12.0 using its built-in disk store and disk file-lock provider. The separate tusdotnet S3 adapter was not adopted because its EUPL terms are unsuitable for this proprietary product; final object writes use the project's own SeaweedFS S3 adapter.
@@ -40,6 +42,14 @@ The selected tus implementation is tusdotnet 2.12.0 using its built-in disk stor
 - In production, set MedicalStorage__TusStagingVolumeEncrypted=true only after the operator verifies the underlying disk encryption. This setting is an attestation, not a cryptographic measurement.
 - In the current deployment shape, run one API replica against the staging directory. Horizontal scale-out requires a shared persistent RWX filesystem with verified atomic file-lock semantics or a distributed tus lock provider; never point multiple replicas at unrelated local disks.
 - Incomplete uploads expire after 24 hours. A hosted cleanup service removes expired incomplete uploads. Finalized or rejected staging files are deleted after their streams are closed.
+
+## HTTPS and trusted reverse proxies
+
+Medical upload, download and TUS endpoints reject plaintext HTTP outside Development. If TLS terminates at Caddy, Nginx or another reverse proxy, configure only the proxy's exact IP address in `ForwardedHeaders:KnownProxies`, for example:
+
+    ForwardedHeaders__KnownProxies__0=10.0.0.10
+
+The API accepts one forwarded hop and processes `X-Forwarded-For` and `X-Forwarded-Proto` only from those configured proxy IPs. An empty list means forwarded headers are ignored. Never trust all networks, arbitrary client-supplied forwarded headers, or a wildcard proxy range. The reverse proxy must overwrite these headers and the API must remain unreachable directly from untrusted networks.
 
 ## ClamAV behavior
 
@@ -62,7 +72,9 @@ The lab's OpenBao -dev mode is **disposable and in-memory**. It is only for CI/l
 
 ### Rotation
 
-The lab uploads an object using SSE-KMS, rotates the Transit key, downloads the old object (proving old key versions still decrypt), then uploads and downloads a new object. This is the expected behavior: key rotation changes the version used for new encryption, while older versions must remain available for decrypt until all corresponding ciphertext has been rewrapped or retired.
+The lab uploads an object using SSE-KMS, rotates the Transit key, downloads the old object, then uploads and downloads a new object. It then retrieves a Transit backup in memory, advances the key again, restores the backup using the OpenBao restore API, and verifies that both pre- and post-first-rotation objects remain decryptable. The backup is never written to logs or CI artifacts. This tests the Transit key backup/restore API against a disposable synthetic OpenBao instance; it is not a substitute for production Raft snapshot, recovery-material or off-site backup testing.
+
+This is the expected rotation behavior: new encryption uses the latest key version, while older versions must remain available for decrypt until all corresponding ciphertext has been rewrapped or retired.
 
 Production rotation must be an operator-controlled change with a change record and a recovery test. Do not lower min_decryption_version, delete old key versions, or destroy the OpenBao key while any SeaweedFS object may still depend on it. Keep the OpenBao backup/recovery material separate from SeaweedFS object backups.
 
@@ -79,7 +91,7 @@ infra/seaweedfs-lab/restore_smoke.sh:
 5. Restarts SeaweedFS while keeping the disposable OpenBao process and Transit key alive.
 6. Downloads the object through S3, verifies the SSE-KMS key ID and SHA-256, then deletes the fixture.
 
-The API smoke workflow also uploads a synthetic medical file and records its metadata ID. After the SeaweedFS volume restore, scripts/verify_medical_restore.py downloads the same file through the API and compares the bytes and SHA-256. PostgreSQL remains running during this test, so it validates object restoration plus API retrieval against the existing metadata row; it does **not** claim to test PostgreSQL disaster recovery or OpenBao disaster recovery.
+The API smoke workflow also uploads synthetic medical files for two different clinics and records both metadata IDs. After the SeaweedFS volume restore, scripts/verify_medical_restore.py downloads both files through the API, compares bytes and SHA-256, and verifies that neither clinic can read the other's restored object. PostgreSQL remains running during this test, so it validates object restoration plus API retrieval against existing metadata rows; it does **not** claim to test PostgreSQL disaster recovery or production OpenBao disaster recovery.
 
 ### Production restore sequence
 
@@ -142,7 +154,7 @@ The full API workflow additionally applies the PostgreSQL migrations, starts Cla
 
 ## Acceptance gates and remaining operational work
 
-- GitHub Actions must pass for both api-smoke.yml and seaweedfs-lab-ci.yml. A code change or a configured workflow is not proof of a passing runtime test.
+- GitHub Actions must pass for both api-smoke.yml and seaweedfs-lab-ci.yml. The API smoke suite covers TUS checksum mismatch (460), stale offset (409), invalid PATCH media type (415), oversize uploads (413), incomplete finalization (409), cross-clinic access and ClamAV EICAR rejection. A code change or a configured workflow is not proof of a passing runtime test.
 - Before production, replace OpenBao dev mode with HA Raft + TLS and validate key snapshot recovery.
 - Before horizontal API scale-out, implement and test shared durable tus staging and distributed file locking.
 - Before production, configure SeaweedFS multi-node metadata/data backup and execute a coordinated PostgreSQL + SeaweedFS + OpenBao disaster-recovery exercise.
@@ -167,19 +179,3 @@ Production deployment rules:
 These templates improve least-privilege design but do not constitute a production KMS deployment or key-recovery test.
 
 
-## Production least-privilege reference templates
-
-The following examples are placeholders, not deployable credentials:
-
-- infra/seaweedfs-lab/production/openbao-policy.hcl grants the SeaweedFS KMS provider only read access to the named Transit key metadata and update access to that key's encrypt/decrypt endpoints.
-- infra/seaweedfs-lab/production/s3-config.production.example.json separates the S3 object identity from the KMS AppRole. The S3 identity is restricted to Read/Write on the medical-files bucket; it is not granted Admin, bucket creation or broad List/Tagging permissions.
-
-Production deployment rules:
-
-1. Keep the API S3 access key/secret and the SeaweedFS KMS AppRole role_id/secret_id as separate identities, each delivered by the production secret manager.
-2. Use HTTPS for the OpenBao address, pin a trusted CA certificate, and keep the SeaweedFS S3 endpoint private. Never place the OpenBao root token in s3.json or security.toml.
-3. Confirm the exact SeaweedFS image digest and the OpenBao provider's AppRole token renewal/reload behavior for that pinned version. Do not assume the provider automatically renews a short-lived token; define and test a controlled credential refresh/restart procedure before expiry.
-4. Validate the S3 identity's exact required actions against the deployed API operations. Add only a specific bucket action if a tested operation requires it; do not grant Admin as a workaround.
-5. Test old-object decryption after Transit key rotation and a full OpenBao key/snapshot recovery before any production data is written.
-
-These templates improve least-privilege design but do not constitute a production KMS deployment or key-recovery test.
