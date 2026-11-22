@@ -47,7 +47,6 @@ void main() {
           'FAKE-CROSS-STAFF-DECOY',
           'FAKE-CROSS-CLINIC-DECOY',
         ],
-        encryptionKey: 'FAKE-CLINIC-A-ENCRYPTION-KEY-32-CHARS',
       );
       await _verifyClinic(
         baseUrl: base,
@@ -59,7 +58,6 @@ void main() {
           'FAKE-CROSS-STAFF-DECOY',
           'FAKE-CROSS-CLINIC-DECOY',
         ],
-        encryptionKey: 'FAKE-CLINIC-B-ENCRYPTION-KEY-32-CHARS',
       );
     },
     skip: !_enabled,
@@ -73,7 +71,6 @@ Future<void> _verifyClinic({
   required String password,
   required String expectedLabel,
   required List<String> forbiddenLabels,
-  required String encryptionKey,
 }) async {
   final api = DentalApi(baseUrl);
   final login = await api.call('POST', '/api/v1/auth/login', {
@@ -85,6 +82,8 @@ Future<void> _verifyClinic({
   final staffId = me['id'] as String;
 
   final store = MemorySecureStore();
+  final vault = SyntheticDeviceKeyVault(store);
+  await vault.createIfMissing();
   final deviceIds = DentalSyncDeviceIdStore(store);
   final auth = DentalPowerSyncAuthenticator(
     staffId: staffId,
@@ -103,11 +102,11 @@ Future<void> _verifyClinic({
   ]);
   var databaseOpen = false;
 
-  final database = ps.PowerSyncDatabase(
+  final database = await vault.withExistingDemoKey((key) async => ps.PowerSyncDatabase(
     schema: schema,
     path: path,
-    encryption: ps.EncryptionOptions(key: encryptionKey),
-  );
+    encryption: ps.EncryptionOptions(key: key),
+  ));
 
   try {
     await database.initialize();
@@ -144,11 +143,11 @@ Future<void> _verifyClinic({
     }
 
     // Reopen with the same device-held key and confirm the offline cache persists.
-    final reopened = ps.PowerSyncDatabase(
+    final reopened = await vault.withExistingDemoKey((key) async => ps.PowerSyncDatabase(
       schema: schema,
       path: path,
-      encryption: ps.EncryptionOptions(key: encryptionKey),
-    );
+      encryption: ps.EncryptionOptions(key: key),
+    ));
     await reopened.initialize();
     final persistedRows = await reopened.getAll(
       'SELECT fake_label FROM fake_events ORDER BY fake_label',
@@ -156,6 +155,7 @@ Future<void> _verifyClinic({
     expect(persistedRows.map((row) => row['fake_label'] as String).toList(), [expectedLabel]);
     await reopened.disconnectAndClear();
     await reopened.close();
+    await vault.clearDemoKey();
 
     await auth.revokeCurrentDevice();
   } finally {
@@ -170,6 +170,11 @@ Future<void> _verifyClinic({
       } catch (_) {
         // Preserve the original test failure; cleanup is best-effort.
       }
+    }
+    try {
+      await vault.clearDemoKey();
+    } catch (_) {
+      // Best-effort deletion of the synthetic local encryption key.
     }
     try {
       await auth.revokeCurrentDevice();
