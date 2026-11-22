@@ -145,16 +145,29 @@ The Fastfile now defines two explicitly gated release lanes:
 
 Both lanes require `CONFIRM_*_UPLOAD=true`, a production `API_BASE_URL` using public HTTPS, and committed `apps/clinic_app/pubspec.lock` and root `Gemfile.lock`. The lane fails closed when the lockfile or required credentials are missing.
 
-Android protected secrets:
-- `ANDROID_KEYSTORE_BASE64`
-- `ANDROID_STORE_PASSWORD`
-- `ANDROID_KEY_PASSWORD`
-- `ANDROID_KEY_ALIAS`
-- `PLAY_STORE_JSON_KEY`
-- `API_BASE_URL`
-- `CONFIRM_PLAY_UPLOAD=true`
+Android protected configuration:
+- ANDROID_KEYSTORE_BASE64
+- ANDROID_STORE_PASSWORD
+- ANDROID_KEY_PASSWORD
+- ANDROID_KEY_ALIAS
+- API_BASE_URL — production HTTPS API endpoint, not localhost.
+- CONFIRM_PLAY_UPLOAD=true — set only by the protected manual release workflow after explicit dispatch confirmation.
 
-The Android lane writes the upload keystore to a temporary path outside the repository, writes ignored `android/key.properties`, and removes both after the run.
+Preferred Google Play authentication: **Workload Identity Federation (WIF), with no long-lived JSON key**.
+
+Set these GitHub repository variables:
+- GCP_WORKLOAD_IDENTITY_PROVIDER — full Workload Identity Provider resource name.
+- GCP_SERVICE_ACCOUNT — dedicated service-account email linked to the Play Console app.
+
+The Android release job requests id-token: write only for this job and uses the pinned google-github-actions/auth v3 action to create an Application Default Credentials file for Fastlane. Restrict the provider's attribute condition to the exact repository and approved release ref:
+- Repository: eghallawy-creator/dental-clinics-mr
+- Ref: refs/heads/main
+
+Grant the federated principal permission to impersonate only the dedicated service account. Grant that service account only the Google Play Console permissions needed to upload to Internal testing; do not grant production-release permission unless separately approved.
+
+**Fallback only:** PLAY_STORE_JSON_KEY may contain a Google service-account JSON key if WIF is not configured. This is a long-lived credential: store it only as a protected secret, restrict its Play Console permissions, rotate it and revoke it when no longer needed. Never commit it.
+
+The Fastlane lane prefers GOOGLE_APPLICATION_CREDENTIALS from WIF when present; otherwise it requires the JSON fallback. The Android signing script writes the upload keystore to a temporary path outside the repository, creates ignored android/key.properties, and removes both after the run. Never commit a keystore, password, service-account JSON or key.properties.
 
 iOS protected secrets:
 - `APP_STORE_CONNECT_API_KEY_ID`
