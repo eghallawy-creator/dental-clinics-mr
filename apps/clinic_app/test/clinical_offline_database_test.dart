@@ -74,6 +74,8 @@ void main() {
         ],
       );
       expect(await clinical.pendingUploadCount(), 1);
+      await expectLater(clinical.disconnectAndClear(), throwsStateError);
+      expect(await clinical.pendingUploadCount(), 1);
 
       await clinical.close();
 
