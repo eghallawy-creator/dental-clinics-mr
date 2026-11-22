@@ -152,8 +152,11 @@ jobs:
           export DENTAL_API_DLL="$GITHUB_WORKSPACE/backend/Dental.Api/bin/Release/net10.0/Dental.Api.dll"
           export DENTAL_API_PID_FILE=/tmp/dental-api.pid
           export DENTAL_API_LOG=/tmp/dental-api.log
+          export DENTAL_API_WORKING_DIRECTORY="$GITHUB_WORKSPACE/backend/Dental.Api"
+          pushd "$DENTAL_API_WORKING_DIRECTORY"
           dotnet "$DENTAL_API_DLL" > "$DENTAL_API_LOG" 2>&1 &
           echo $! > "$DENTAL_API_PID_FILE"
+          popd
           for i in $(seq 1 35); do
             if curl -fsS http://127.0.0.1:5000/health >/dev/null; then break; fi
             sleep 2
