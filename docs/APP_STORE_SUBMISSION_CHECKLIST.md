@@ -56,7 +56,7 @@ This document is a preparation checklist, not evidence that the application has 
 - [ ] Set up a private encrypted Fastlane match repository and MATCH_PASSWORD. Use read-only match in CI; create/rotate certificates and profiles through a controlled maintainer workflow.
 - [ ] Set APPLE_TEAM_ID, MATCH_GIT_URL and IOS_BUNDLE_ID in the protected macOS release environment.
 - [ ] Build with Xcode 26 or later and the iOS 26 SDK. Current CI selects Xcode 26.6.
-- [ ] Confirm the minimum deployment target is iOS 13 or later under Apple's current upload requirement.
+- [ ] Confirm the minimum deployment target is supported by the pinned Flutter/plugins and matches the declared device support; Apple's upload requirement concerns the SDK, not the minimum deployment target.
 - [ ] Use unique build numbers and verify the distribution-signed IPA before TestFlight upload.
 
 ### App Store listing and privacy
