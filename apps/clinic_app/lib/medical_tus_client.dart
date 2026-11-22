@@ -378,7 +378,7 @@ class MedicalTusClient {
       _storage.write(key, jsonEncode(state.toJson()));
 
   Future<String> _sha256File(File file) async {
-    final output = AccumulatorSink<Digest>();
+    final output = _DigestSink();
     final input = sha256.startChunkedConversion(output);
     final source = await file.open(mode: FileMode.read);
     try {
@@ -391,7 +391,7 @@ class MedicalTusClient {
       await source.close();
     }
     input.close();
-    return output.events.single.toString();
+    return output.value?.toString() ?? (throw StateError('تعذر حساب بصمة الملف.'));
   }
 
   Map<String, dynamic> _jwtClaims(String token) {
@@ -501,4 +501,16 @@ class _UploadState {
 class MedicalFileRejectedException implements Exception {
   @override
   String toString() => 'The medical file was rejected by the antivirus scanner.';
+}
+
+class _DigestSink implements Sink<Digest> {
+  Digest? value;
+
+  @override
+  void add(Digest digest) {
+    value = digest;
+  }
+
+  @override
+  void close() {}
 }
