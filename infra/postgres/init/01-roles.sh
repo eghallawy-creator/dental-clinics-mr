@@ -36,7 +36,7 @@ ALTER ROLE dental_auth_definer NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREP
 
 -- Runtime and migration logins must not inherit or SET ROLE into unrelated groups.
 -- Preserve only the deliberate dental_migrator -> dental_auth_definer membership.
-DO $
+DO $$
 DECLARE
     item record;
 BEGIN
@@ -58,9 +58,27 @@ BEGIN
     LOOP
         EXECUTE format('REVOKE %I FROM dental_migrator', item.rolname);
     END LOOP;
-END
-$;
 
+    FOR item IN
+        SELECT DISTINCT member_role.rolname
+        FROM pg_auth_members membership
+        JOIN pg_roles member_role ON member_role.oid = membership.member
+        WHERE membership.roleid = 'dental_auth_definer'::regrole
+          AND member_role.rolname <> 'dental_migrator'
+    LOOP
+        EXECUTE format('REVOKE dental_auth_definer FROM %I', item.rolname);
+    END LOOP;
+
+    FOR item IN
+        SELECT DISTINCT granted.rolname
+        FROM pg_auth_members membership
+        JOIN pg_roles granted ON granted.oid = membership.roleid
+        WHERE membership.member = 'dental_auth_definer'::regrole
+    LOOP
+        EXECUTE format('REVOKE %I FROM dental_auth_definer', item.rolname);
+    END LOOP;
+END
+$$;
 GRANT dental_auth_definer TO dental_migrator WITH INHERIT FALSE, SET TRUE;
 GRANT CONNECT ON DATABASE :"database_name" TO dental_migrator, dental_app;
 REVOKE CREATE ON DATABASE :"database_name" FROM dental_app;
