@@ -8,6 +8,9 @@ permissions:
 jobs:
   smoke:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
     services:
       postgres:
         image: postgres:17
