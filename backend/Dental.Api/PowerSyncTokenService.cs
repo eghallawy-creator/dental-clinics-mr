@@ -84,8 +84,9 @@ public sealed class PowerSyncTokenService
         {
             throw new InvalidOperationException("PowerSync RSA private key is invalid.");
         }
-        if (rsa.KeySize < 2048)
-            throw new InvalidOperationException("PowerSync RSA key must be at least 2048 bits.");
+        if (rsa.KeySize < 2048 || rsa.ExportParameters(includePrivateParameters: true).D is null)
+            throw new InvalidOperationException(
+                "PowerSync signing key must be a private RSA key of at least 2048 bits.");
     }
 
     public string Issue(
