@@ -55,6 +55,13 @@ mkdir -p "$RESTIC_CACHE_DIR"
   fail "RESTIC_CACHE_DIR must resolve to a real directory."
 chmod 700 "$RESTIC_CACHE_DIR"
 export RESTIC_REPOSITORY RESTIC_PASSWORD_FILE RESTIC_CACHE_DIR
+RESTIC_S3_BUCKET_LOOKUP="${RESTIC_S3_BUCKET_LOOKUP:-auto}"
+case "$RESTIC_S3_BUCKET_LOOKUP" in
+  auto|dns|path) ;;
+  *) fail "RESTIC_S3_BUCKET_LOOKUP must be auto, dns or path." ;;
+esac
+restic_cmd=(restic --repo "$RESTIC_REPOSITORY" --password-file "$RESTIC_PASSWORD_FILE" \
+  -o "s3.region=$AWS_DEFAULT_REGION" -o "s3.bucket-lookup=$RESTIC_S3_BUCKET_LOOKUP")
 
-restic --repo "$RESTIC_REPOSITORY" --password-file "$RESTIC_PASSWORD_FILE" check --read-data
+"${restic_cmd[@]}" check --read-data
 printf '%s\n' 'PASS: full Restic repository data verification completed.'
