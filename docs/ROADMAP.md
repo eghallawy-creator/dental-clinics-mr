@@ -20,12 +20,12 @@
 - [x] Added real PostgreSQL CI stream-query test for two clinics/five roles (awaiting successful GitHub Actions execution).
 - [x] Trusted-device registry with encrypted per-device HMAC proof keys, owner listing/revocation and replay-resistant offline lease issuance (12-hour maximum).
 - [x] Flutter offline lease signature/identity/role/expiry verifier and mandatory database-open authorization callback.
-- [x] ClinicalSyncSession coordinator for online/offline opening, device registration/lease renewal, PowerSync connection and logout cleanup (not yet wired to login UI).
+- [x] Wire ClinicalSyncSession into Flutter login/restore/logout with offline restart, scoped encrypted database, local patient/visit/appointment/invoice reads and patient-only offline creation (POWER_SYNC_ENDPOINT build flag required).
 - [x] Chunked AES-256-GCM clinical backup/restore helper with clinic-bound AAD and synthetic multi-chunk/tamper tests.
 - [ ] Connect encrypted clinical DB and PowerSync connector to Flutter login/session lifecycle.
 - [ ] Validate PowerSync Service YAML and streams using the pinned Service runtime.
 - [ ] Extend transactional uploads to appointments, visits, billing, alerts, odontogram, treatment plans and lab cases.
-- [ ] Wire ClinicalSyncSession into the existing login/logout screens and lock the clinical workspace after a device-revoked response.
+- [ ] Run Android/iOS/Windows acceptance tests for offline restart, lease expiry, revocation, conflict handling and recovery.
 - [ ] Production key rotation/migration, encrypted backup/restore orchestration and recovery-code UX.
 - [x] Prototype UUID retry guards for patients, appointments, invoices, payments, tooth findings.
 - [x] Finbuckle signed-claim tenant resolution and EF global filters on clinic-owned entities (draft; CI/security review pending).
