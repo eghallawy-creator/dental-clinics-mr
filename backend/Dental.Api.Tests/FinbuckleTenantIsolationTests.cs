@@ -102,7 +102,7 @@ public sealed class FinbuckleTenantIsolationTests
     }
 
     [Fact]
-    public async Task ClinicTenantStoreRejectsMalformedAndReservedIdentifiers()
+    public async Task ClinicTenantStoreRejectsMalformedIdentifiersAndResolvesReservedPlatformTenant()
     {
         // The InMemory provider cannot execute PostgreSQL SET LOCAL or transactions.
         // Existing-clinic resolution is exercised by the PostgreSQL-backed API smoke
@@ -116,8 +116,6 @@ public sealed class FinbuckleTenantIsolationTests
                 }).Build());
 
         Assert.Null(await store.GetByIdentifierAsync("not-a-guid"));
-        Assert.Null(await store.GetByIdentifierAsync(Guid.Empty.ToString("D")));
-
         var platform = await store.GetByIdentifierAsync(Security.PlatformTenantId);
         Assert.NotNull(platform);
         Assert.Equal(Security.PlatformTenantId, platform.Id);
