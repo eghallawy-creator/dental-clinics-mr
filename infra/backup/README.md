@@ -213,10 +213,11 @@ an in-place production overwrite. For a disaster-recovery rehearsal:
    (`--repo=2`) and choose a recorded UTC target time. Use
    `--type=time --target=... --target-action=promote`; ensure the generated
    `restore_command` reads WAL from the same repository used for the restore.
-3. Start the restored PostgreSQL cluster with archiving disabled until the
-   operator deliberately promotes it. Confirm recovery completed
-   (`pg_is_in_recovery() = false`), run `pgbackrest check`, inspect the
-   restore logs, and compare application-level record counts and integrity checks.
+3. Start the restored PostgreSQL cluster in an isolated network with
+   `archive_mode=off`; keep it disconnected from the production primary. Wait
+   until recovery has completed and the target action has promoted it
+   (`pg_is_in_recovery() = false`). Run `pgbackrest check`, inspect the restore
+   logs, and compare application-level record counts and integrity checks.
 4. Restore Restic data to a staging directory, never over the live object store.
    Verify the repository, manifest and SHA-256 hashes before any object is made
    available to the application.
