@@ -369,7 +369,12 @@ class ClinicWorkflowDialogs {
                                     redraw(() {
                                       final id = item['id'].toString();
                                       if (checked == true) {
+                                        if (selectedIds.length >= 25) {
+                                          error = 'يمكن اختيار 25 بندًا كحد أقصى للفاتورة.';
+                                          return;
+                                        }
                                         selectedIds.add(id);
+                                        error = null;
                                       } else {
                                         selectedIds.remove(id);
                                       }
