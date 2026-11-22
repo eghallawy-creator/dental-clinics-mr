@@ -1,6 +1,6 @@
 # Phase 6 — Clinical and Financial Completion Blueprint
 
-**Status: design and release-gate document only. No Phase 6 business module is implemented by this document.**
+**Status: blueprint and release-gate document. Draft PR #58 now contains the first prescription API slice; it is unmerged and unvalidated because CI runners are not being allocated. No Phase 6 module is complete or production-ready.**
 **Data policy: synthetic fixtures only. The repository remains an engineering prototype; do not use real patient data.**
 
 ## 1. Objective and dependency order
@@ -28,9 +28,15 @@ The implementation must preserve:
 3. Validate PR #43 and its security-hardening child PR #53. PR #53 adds append-only audit permissions and authentication regression tests; integrate it into the RLS branch only after all PostgreSQL, pgrls and API checks pass.
 4. Validate PR #31 and integrate the complete RLS stack into `main` only after explicit owner approval.
 5. Rebase/reconcile PR #51 and PR #52 onto the approved RLS baseline; preserve their treatment-to-invoice and appointment-queue behavior and resolve any `Models.cs` / `Program.cs` overlap.
-6. Build Phase 6 feature slices on that unified baseline. Do not create production tables outside the RLS registry.
+6. Reconcile the isolated prescription slice in PR #58 with the approved RLS baseline and PR #51/#52 before merging; PR #58 is currently stacked on PR #53, not on the treatment-billing/appointment-queue chain.
+7. Build the remaining Phase 6 feature slices on that unified baseline. Do not create production tables outside the RLS registry.
 
-PR #51 and #52 remain separate draft work. PR #53 and #54 are also drafts. The observed CI failures occurred before job steps ran, so they are not evidence of application test failures or passes.
+### Current implementation snapshot
+
+- PR #58 (draft): tenant-scoped prescription request creation, prescriber signing, cancellation, print-data projection, RLS migration/guard and synthetic API/RLS tests.
+- PR #58 does **not** implement dispensing, patient consent, insurer prior authorization, internal approval queues, drug catalogue/interactions, Flutter prescription screens or a rendered prescription PDF.
+- Accounting/GL, cash sessions, bank reconciliation, suppliers, purchasing, inventory batches/valuation, finance reports and printable finance documents remain unimplemented.
+- PR #51 and #52 remain separate draft work. PR #53 and #54 are also drafts. The observed CI failures occurred before job steps ran, so they are not evidence of application test failures or passes.
 
 ## 2. Clinical prescribing and authorizations
 
