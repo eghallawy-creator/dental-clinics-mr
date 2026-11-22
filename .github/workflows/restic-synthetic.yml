@@ -5,6 +5,11 @@ on:
     paths:
       - "scripts/drill_restic_synthetic.sh"
       - "scripts/drill_restic_s3_synthetic.sh"
+      - "infra/backup/env/**"
+      - "infra/backup/systemd/**"
+      - "scripts/backup_alert.sh"
+      - "scripts/test_restic_backup.sh"
+      - "scripts/restic_backup.sh"
       - ".github/workflows/restic-synthetic.yml"
   workflow_dispatch:
 
@@ -21,6 +26,10 @@ jobs:
         run: |
           bash -n scripts/drill_restic_synthetic.sh
           bash -n scripts/drill_restic_s3_synthetic.sh
+          bash -n scripts/restic_backup.sh
+          bash -n scripts/test_restic_backup.sh
+          bash -n scripts/backup_alert.sh
+          bash scripts/test_restic_backup.sh
           if bash scripts/drill_restic_synthetic.sh 2>/dev/null; then
             echo "ERROR: synthetic backup script bypassed its opt-in safety guard"
             exit 1
