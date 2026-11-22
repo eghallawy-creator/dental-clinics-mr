@@ -99,7 +99,7 @@ def validate_medical_export(root: Path) -> None:
     if not isinstance(manifest.get("snapshot_id"), str) or not manifest["snapshot_id"].strip():
         fail("Medical export manifest must include a snapshot_id.")
     bucket = manifest.get("source_bucket")
-    if not isinstance(bucket, str) or not BUCKET_RE.fullmatch(bucket) or ".." in bucket or IP_ADDRESS_LIKE(bucket):
+    if not isinstance(bucket, str) or not BUCKET_RE.fullmatch(bucket) or ".." in bucket or ".-" in bucket or "-." in bucket or IP_ADDRESS_LIKE(bucket):
         fail("Medical export manifest must include a valid lower-case S3 source_bucket.")
     if manifest.get("source_prefix") != "medical-files/":
         fail("Medical export source_prefix must be exactly medical-files/.")
@@ -204,7 +204,7 @@ def validate_openbao_snapshot(root: Path) -> None:
         raise ValueError("OpenBao snapshot size must be an integer.") from error
     if expected_size < 1 or snapshot_path.stat().st_size != expected_size:
         fail("OpenBao snapshot byte length does not match its manifest.")
-    if hashlib.sha256(snapshot_path.read_bytes()).hexdigest() != values["snapshot_sha256"]:
+    if sha256_file(snapshot_path).lower() != values["snapshot_sha256"]:
         fail("OpenBao snapshot SHA-256 does not match its manifest.")
     print("PASS: verified OpenBao Raft snapshot staging.")
 
