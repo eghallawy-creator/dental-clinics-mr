@@ -15,30 +15,58 @@ psql -X -v ON_ERROR_STOP=1 \
   -v database_name="$POSTGRES_DB" \
   --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
 SELECT format(
-    'CREATE ROLE dental_migrator LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD %L',
+    'CREATE ROLE dental_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT PASSWORD %L',
     :'migrator_password')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'dental_migrator')
 \gexec
 
 SELECT format(
-    'CREATE ROLE dental_app LOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT PASSWORD %L',
+    'CREATE ROLE dental_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT PASSWORD %L',
     :'app_password')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'dental_app')
 \gexec
 
-SELECT 'CREATE ROLE dental_auth_definer NOLOGIN NOSUPERUSER BYPASSRLS'
+SELECT 'CREATE ROLE dental_auth_definer NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS NOINHERIT'
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'dental_auth_definer')
 \gexec
 
-ALTER ROLE dental_migrator LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'migrator_password';
-ALTER ROLE dental_app LOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT PASSWORD :'app_password';
-ALTER ROLE dental_auth_definer NOLOGIN NOSUPERUSER BYPASSRLS;
+ALTER ROLE dental_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT PASSWORD :'migrator_password';
+ALTER ROLE dental_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT PASSWORD :'app_password';
+ALTER ROLE dental_auth_definer NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS NOINHERIT;
+
+-- Runtime and migration logins must not inherit or SET ROLE into unrelated groups.
+-- Preserve only the deliberate dental_migrator -> dental_auth_definer membership.
+DO $
+DECLARE
+    item record;
+BEGIN
+    FOR item IN
+        SELECT DISTINCT granted.rolname
+        FROM pg_auth_members membership
+        JOIN pg_roles granted ON granted.oid = membership.roleid
+        WHERE membership.member = 'dental_app'::regrole
+    LOOP
+        EXECUTE format('REVOKE %I FROM dental_app', item.rolname);
+    END LOOP;
+
+    FOR item IN
+        SELECT DISTINCT granted.rolname
+        FROM pg_auth_members membership
+        JOIN pg_roles granted ON granted.oid = membership.roleid
+        WHERE membership.member = 'dental_migrator'::regrole
+          AND granted.rolname <> 'dental_auth_definer'
+    LOOP
+        EXECUTE format('REVOKE %I FROM dental_migrator', item.rolname);
+    END LOOP;
+END
+$;
 
 GRANT dental_auth_definer TO dental_migrator WITH INHERIT FALSE, SET TRUE;
 GRANT CONNECT ON DATABASE :"database_name" TO dental_migrator, dental_app;
+REVOKE CREATE ON DATABASE :"database_name" FROM dental_app;
 
 ALTER SCHEMA public OWNER TO dental_migrator;
-REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC, dental_app;
 GRANT USAGE, CREATE ON SCHEMA public TO dental_migrator;
 GRANT USAGE ON SCHEMA public TO dental_app, dental_auth_definer;
 
