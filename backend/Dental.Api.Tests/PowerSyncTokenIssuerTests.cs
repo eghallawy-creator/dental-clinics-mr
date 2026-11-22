@@ -40,10 +40,12 @@ public sealed class PowerSyncTokenIssuerTests
         var actorId = Guid.NewGuid();
         var clinicId = Guid.NewGuid();
         var now = DateTimeOffset.UtcNow;
+        var deviceId = Guid.NewGuid();
         var token = PowerSyncTokenIssuer.Issue(
             ClinicUser(actorId, clinicId, Roles.Dentist),
             Configuration(),
-            now);
+            now,
+            deviceId);
 
         var handler = new JwtSecurityTokenHandler();
         var parsed = handler.ReadJwtToken(token);
@@ -63,7 +65,9 @@ public sealed class PowerSyncTokenIssuerTests
         var root = payload.RootElement;
         Assert.Equal(clinicId.ToString("D"), root.GetProperty("clinic_id").GetString());
         Assert.Equal("clinic_sync:read", root.GetProperty("scope").GetString());
+        Assert.Equal(deviceId.ToString("D"), root.GetProperty("device_id").GetString());
         var parameters = root.GetProperty("parameters");
+        Assert.Equal(deviceId.ToString("D"), parameters.GetProperty("device_id").GetString());
         Assert.Equal(clinicId.ToString("D"), parameters.GetProperty("clinic_id").GetString());
         Assert.Equal(Roles.Dentist, parameters.GetProperty("role").GetString());
         Assert.True(root.GetProperty("iat").GetInt64() > 0);
@@ -110,7 +114,7 @@ public sealed class PowerSyncTokenIssuerTests
     {
         var principal = ClinicUser(Guid.NewGuid(), Guid.NewGuid(), Roles.PlatformAdmin);
         Assert.Throws<UnauthorizedAccessException>(
-            () => PowerSyncTokenIssuer.Issue(principal, Configuration()));
+            () => PowerSyncTokenIssuer.Issue(principal, Configuration(), deviceId: Guid.NewGuid()));
     }
 
     [Fact]
@@ -125,7 +129,7 @@ public sealed class PowerSyncTokenIssuerTests
             })
             .Build();
         Assert.Throws<InvalidOperationException>(
-            () => PowerSyncTokenIssuer.Issue(principal, config));
+            () => PowerSyncTokenIssuer.Issue(principal, config, deviceId: Guid.NewGuid()));
     }
 
     [Theory]
@@ -135,6 +139,14 @@ public sealed class PowerSyncTokenIssuerTests
     {
         var principal = ClinicUser(Guid.NewGuid(), Guid.NewGuid(), Roles.Owner);
         Assert.Throws<InvalidOperationException>(
-            () => PowerSyncTokenIssuer.Issue(principal, Configuration(secret)));
+            () => PowerSyncTokenIssuer.Issue(principal, Configuration(secret), deviceId: Guid.NewGuid()));
     }
+    [Fact]
+    public void EmptyDeviceIdIsRejected()
+    {
+        var principal = ClinicUser(Guid.NewGuid(), Guid.NewGuid(), Roles.Owner);
+        Assert.Throws<UnauthorizedAccessException>(() =>
+            PowerSyncTokenIssuer.Issue(principal, Configuration(), deviceId: Guid.Empty));
+    }
+
 }
