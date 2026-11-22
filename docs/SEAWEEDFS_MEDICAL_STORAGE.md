@@ -47,6 +47,8 @@ export MedicalStorage__Region=us-east-1
 export MedicalStorage__Bucket=dental-synthetic-lab
 export MedicalStorage__AccessKey="$DENTAL_S3_ACCESS_KEY"
 export MedicalStorage__SecretKey="$DENTAL_S3_SECRET_KEY"
+export MedicalFileScanner__Host=127.0.0.1
+export MedicalFileScanner__Port=3310
 dotnet run --project backend/Dental.Api
 
 # After stopping the API, return to the first terminal:
@@ -61,7 +63,7 @@ The `.env` is created with mode 0600 on POSIX and is Git-ignored. It contains S3
 - SSE-S3 is requested and tested in the lab, but production KEK custody must move to a managed secret/KMS system with tested rotation and independently protected recovery copies. Losing the KEK can make encrypted objects unrecoverable.
 - Production S3 credentials must be a restricted service identity limited to the intended bucket and object read/write operations; do not use an administrator credential. Bucket policy must deny public access.
 - HTTPS is required outside Development. No public bucket, direct mobile storage credentials or unbounded presigned URLs.
-- Magic-byte checks are not antivirus, deep format validation, PDF sanitization, EXIF stripping or DICOM de-identification. Malware scanning/quarantine and clinical metadata sanitization are not implemented.
+- Upload now sends the bounded payload to ClamAV using the clamd INSTREAM protocol before writing the object to SeaweedFS. An infected verdict returns 422; unavailable, timed-out or malformed scanner responses fail closed with 503. Unscanned content is never persisted. This does not replace deep format validation, PDF sanitization, EXIF stripping or DICOM de-identification.
 - The API currently has no reviewed deletion/retention endpoint, quota management, background orphan reconciliation, immutable audit archive, encrypted offline file cache, or tested backup/restore of both PostgreSQL metadata and object bytes.
 - PostgreSQL migration `20261122_medical_files_rls.sql` must be applied after `20261121_postgres_rls_tenant_isolation.sql`; the startup guard refuses to run if `MedicalFiles` lacks its single clinic-isolation policy.
 - This work is stacked on the draft RLS branch. PR #28's clinic-subscription RLS integration blocker remains unresolved. Do not merge this stack into `main` until all related RLS work is reconciled and the owner explicitly approves.
@@ -72,7 +74,7 @@ The `.env` is created with mode 0600 on POSIX and is Git-ignored. It contains S3
 - [ ] Verify two-clinic upload/list/download and guessed-ID denial against real PostgreSQL
 - [ ] Review S3 service account policy, private bucket policy, TLS and network isolation
 - [ ] External KMS/secret manager, key rotation and recovery drill
-- [ ] Malware scanning, safe PDF/DICOM parsing and metadata sanitization
+- [x] Fail-closed ClamAV malware scan before object persistence (scanner protocol unit tests and synthetic CI service)\n- [ ] Safe PDF/DICOM parsing and metadata sanitization
 - [ ] Durable upload/finalize/outbox/orphan-reconciliation workflow
 - [ ] Object+database backup consistency and full restore rehearsal
 - [ ] Retention, legal hold, deletion and audit policy
