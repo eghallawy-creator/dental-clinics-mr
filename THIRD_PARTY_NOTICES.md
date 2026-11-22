@@ -105,6 +105,20 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 - The upstream NuGet notice says its .NET 11/v11+ Open Source Maintenance Fee does not apply to v10; verify current terms before upgrading major versions.
 - No Finbuckle source files were vendored into this repository.
 
+## SeaweedFS 4.54 (external S3-compatible object storage service)
+- Source: https://github.com/seaweedfs/seaweedfs
+- Runtime image: `chrislusf/seaweedfs:4.54` in the synthetic lab; production must pin and verify an OCI digest.
+- Role: `infra/seaweedfs-lab` and `backend/Dental.Api/MedicalObjectStorage.cs` private medical object storage prototype.
+- License: Apache-2.0; full text: `third_party/licenses/APACHE_2.0.txt`.
+- The user-supplied `seaweedfs 2.zip` source snapshot is not vendored into this repository. Its SHA-256 is recorded in `docs/SEAWEEDFS_MEDICAL_STORAGE.md`; the archive did not contain an authenticated Git commit SHA. The runtime image is pulled from the upstream project.
+- No separate upstream NOTICE file was present at tag 4.54. Re-check upstream LICENSE/NOTICE and bundled dependencies before redistributing the container image or a modified build.
+
+## AWS SDK for .NET — AWSSDK.S3 4.0.104.12
+- Source: https://github.com/aws/aws-sdk-net
+- NuGet package: `AWSSDK.S3` pinned to 4.0.104.12.
+- Role: backend-only S3-compatible client; credentials are never sent to Flutter/web clients.
+- License: Apache-2.0; full text: `third_party/licenses/APACHE_2.0.txt`.
+
 ## No GPL source imported
 
 Apexo, OpenEMR, and ERPNext were studied as references, but no substantial GPL-3.0 code was copied to this branch. Original Dental MR application source remains distinct.
