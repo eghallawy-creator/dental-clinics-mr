@@ -108,6 +108,12 @@ snapshot_file="$stage_dir/openbao-raft.snapshot"
 # This command follows the OpenBao leader redirect by default. Do not set BAO_DISABLE_REDIRECTS.
 BAO_TOKEN="$BAO_TOKEN" bao operator raft snapshot save "$snapshot_file"
 [[ -s "$snapshot_file" ]] || fail "OpenBao returned an empty Raft snapshot."
+# Revoke immediately after the snapshot stream closes; the Restic process never receives the token.
+if BAO_TOKEN="$BAO_TOKEN" bao token revoke -self >/dev/null 2>&1; then
+  unset BAO_TOKEN
+else
+  printf '%s\n' "WARNING: immediate OpenBao token revocation failed; cleanup will retry." >&2
+fi
 
 snapshot_sha256="$(sha256sum "$snapshot_file" | awk '{print $1}')"
 snapshot_size="$(stat -c '%s' "$snapshot_file")"
