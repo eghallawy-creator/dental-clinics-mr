@@ -57,7 +57,7 @@ public static class PowerSyncTokenEndpoints
                 x.DeviceId == input.DeviceId &&
                 x.Active);
             if (device is null)
-                return Results.Forbid();
+                return Results.Json(new { error = "device_not_active" }, statusCode: StatusCodes.Status403Forbidden);
 
             try
             {
