@@ -153,6 +153,12 @@ assert {"full", "diff", "incr"} <= types, f"missing backup types: {types}"
 ' <<< "$backup_info"
 
 "${compose[@]}" exec -T -u postgres postgres pgbackrest --repo=2 --stanza=dental verify
+if "${compose[@]}" exec -T \
+  -e PGBACKREST_REPO2_CIPHER_PASS=invalid-synthetic-remote-cipher-pass \
+  -u postgres postgres pgbackrest --repo=2 --stanza=dental verify >/dev/null 2>&1; then
+  printf '%s\n' 'FAIL: pgBackRest accepted an incorrect remote repository cipher passphrase.' >&2
+  exit 1
+fi
 
 docker volume create "$restore_volume" >/dev/null
 docker run --rm --user root --entrypoint bash \
@@ -244,6 +250,7 @@ report = {
     "compose_project": project,
     "remote_repository": f"s3://{bucket}/dental-clinics",
     "backup_types_verified": ["full", "diff", "incr"],
+    "wrong_cipher_passphrase_rejected": True,
     "wal_archived_before": int(archived_before),
     "wal_archived_after": int(archived_after),
     "pitr_target_utc": target_time,
