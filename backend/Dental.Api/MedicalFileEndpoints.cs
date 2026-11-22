@@ -349,12 +349,12 @@ public static class MedicalFileEndpoints
                 lease.Dispose();
                 return Task.CompletedTask;
             });
+            transferSlotHandedOff = true;
             context.Response.OnCompleted(() =>
             {
                 lease.Dispose();
                 return Task.CompletedTask;
             });
-            transferSlotHandedOff = true;
             return new ZeroingFileResult(lease, file.ContentType, file.OriginalFileName);
             }
             finally
