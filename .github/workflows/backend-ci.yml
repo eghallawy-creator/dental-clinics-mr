@@ -20,6 +20,11 @@ jobs:
         run: mkdir -p artifacts/backend/test-results
       - name: Record .NET toolchain
         run: dotnet --info > artifacts/backend/dotnet-info.txt
+      - name: Verify runner diagnostic utility (synthetic offline tests)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -v 2>&1 | tee artifacts/backend/runner-diagnostic-tests.log
       - name: Restore backend and test dependencies
         shell: bash
         run: |
