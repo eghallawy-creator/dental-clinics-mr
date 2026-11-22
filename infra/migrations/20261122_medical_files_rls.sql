@@ -31,6 +31,24 @@ CREATE TABLE IF NOT EXISTS public."MedicalFiles" (
     CONSTRAINT "CK_MedicalFiles_ContentType" CHECK ("ContentType" IN ('image/png', 'image/jpeg', 'application/pdf', 'application/dicom'))
 );
 
+DO $
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public."MedicalFiles"'::regclass AND conname = 'CK_MedicalFiles_ByteLength') THEN
+        ALTER TABLE public."MedicalFiles"
+            ADD CONSTRAINT "CK_MedicalFiles_ByteLength"
+            CHECK ("ByteLength" BETWEEN 1 AND 67108864) NOT VALID;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public."MedicalFiles"'::regclass AND conname = 'CK_MedicalFiles_ContentType') THEN
+        ALTER TABLE public."MedicalFiles"
+            ADD CONSTRAINT "CK_MedicalFiles_ContentType"
+            CHECK ("ContentType" IN ('image/png', 'image/jpeg', 'application/pdf', 'application/dicom')) NOT VALID;
+    END IF;
+END
+$;
+
+ALTER TABLE public."MedicalFiles" VALIDATE CONSTRAINT "CK_MedicalFiles_ByteLength";
+ALTER TABLE public."MedicalFiles" VALIDATE CONSTRAINT "CK_MedicalFiles_ContentType";
+
 CREATE UNIQUE INDEX IF NOT EXISTS "UX_MedicalFiles_ClinicId_Id"
     ON public."MedicalFiles" ("ClinicId", "Id");
 CREATE UNIQUE INDEX IF NOT EXISTS "UX_MedicalFiles_ClinicId_OperationId"
