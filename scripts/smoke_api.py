@@ -202,6 +202,10 @@ code, _, _ = call_bytes("POST", medical_path_a, a, b"not an image", "image/png",
     "X-Operation-Id": str(uuid.uuid4()), "X-File-Name": "bad.png"
 })
 expect(400, code, "medical file content signature is validated")
+code, _, _ = call_bytes("POST", medical_path_a, a, synthetic_png_bytes, "image/png", {
+    "X-Operation-Id": str(uuid.uuid4()), "X-File-Name": "synthetic-xray.exe"
+})
+expect(415, code, "medical file extension must match the detected PNG signature")
 
 # The standard EICAR antivirus test signature is harmless test data. Embed it
 # after a PNG signature so format detection passes and ClamAV must reject it.
@@ -346,6 +350,39 @@ expect(200, code, "clinic A downloads the finalized resumable medical file")
 assert tus_bytes == synthetic_png_bytes
 expect(404, call_bytes("GET", medical_path_a + "/" + tus_record["id"], b)[0],
        "clinic B cannot download a finalized clinic A tus file")
+
+# The TUS metadata filename is untrusted too: reject a PNG payload named .exe.
+tus_mismatch_operation = str(uuid.uuid4())
+tus_mismatch_values = dict(tus_values)
+tus_mismatch_values.update({
+    "operationId": tus_mismatch_operation,
+    "filename": "resumable-synthetic.exe",
+})
+tus_mismatch_headers = dict(tus_headers)
+tus_mismatch_headers["Upload-Metadata"] = tus_metadata(tus_mismatch_values)
+code, _, tus_mismatch_response_headers = call_bytes(
+    "POST", tus_base, a, extra_headers=tus_mismatch_headers)
+expect(201, code, "tus creates an upload for server-side filename validation")
+mismatch_location = next(
+    (value for key, value in tus_mismatch_response_headers.items() if key.lower() == "location"), None)
+assert mismatch_location, tus_mismatch_response_headers
+tus_mismatch_path = urllib.parse.urlparse(mismatch_location).path if "://" in mismatch_location else mismatch_location
+if not tus_mismatch_path.startswith("/"):
+    tus_mismatch_path = "/" + tus_mismatch_path
+mismatch_checksum = base64.b64encode(hashlib.sha1(synthetic_png_bytes).digest()).decode("ascii")
+code, _, _ = call_bytes(
+    "PATCH", tus_mismatch_path, a, synthetic_png_bytes, "application/offset+octet-stream",
+    {"Tus-Resumable": "1.0.0", "Upload-Offset": "0", "Upload-Checksum": "sha1 " + mismatch_checksum})
+expect(204, code, "tus accepts bytes before final signature/filename validation")
+mismatch_upload_id = tus_mismatch_path.rstrip("/").split("/")[-1]
+mismatch_finalize = (
+    "/api/v1/patients/" + patient_a + "/medical-file-uploads/" +
+    mismatch_upload_id + "/finalize")
+expect(415, call("POST", mismatch_finalize, a, {"operationId": tus_mismatch_operation})[0],
+       "tus finalization rejects a filename extension that conflicts with the detected signature")
+code, medical_after_mismatch = call("GET", medical_path_a, a)
+expect(200, code, "clinic A can still list valid files after a rejected TUS finalization")
+assert all(item["originalFileName"] != "resumable-synthetic.exe" for item in medical_after_mismatch)
 
 # Incomplete uploads are not promoted to the MedicalFiles table and can be terminated.
 incomplete_operation = str(uuid.uuid4())
