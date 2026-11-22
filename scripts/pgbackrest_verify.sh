@@ -26,7 +26,11 @@ case "${DENTAL_BACKUP_S3:-0}" in
   *) printf '%s\n' 'DENTAL_BACKUP_S3 must be 0 or 1.' >&2; exit 2 ;;
 esac
 
-"${compose[@]}" up --detach postgres
+if ! docker image inspect dental-postgres-pgbackrest:2.60.1 >/dev/null 2>&1; then
+  "${compose[@]}" up --detach --build postgres
+else
+  "${compose[@]}" up --detach postgres
+fi
 ready=0
 for _ in $(seq 1 60); do
   if "${compose[@]}" exec -T postgres pg_isready -U dental_dev -d dental_demo >/dev/null 2>&1; then ready=1; break; fi
