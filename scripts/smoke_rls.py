@@ -61,9 +61,10 @@ FROM (
            count(p.oid) FILTER (
                WHERE p.polcmd = '*'
                  AND p.polpermissive
-                 AND cardinality(p.polroles) = 1
+                 AND cardinality(p.polroles) = 2
                  AND 'dental_app'::regrole::oid = ANY (p.polroles)
-           ) AS app_permissive,
+                 AND 'dental_migrator'::regrole::oid = ANY (p.polroles)
+           ) AS app_migrator_permissive,
            count(p.oid) FILTER (
                WHERE p.polcmd = '*'
                  AND NOT p.polpermissive
@@ -78,7 +79,7 @@ FROM (
     GROUP BY expected.name
 ) AS policy_shape
 WHERE total_policies <> 2
-   OR app_permissive <> 1
+   OR app_migrator_permissive <> 1
    OR public_restrictive <> 1
 """)
 assert protected_policy_shape == "0", protected_policy_shape
