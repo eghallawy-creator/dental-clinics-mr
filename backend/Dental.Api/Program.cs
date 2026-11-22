@@ -24,6 +24,12 @@ var migratorConnection=config.GetConnectionString("Migrator");
 var bootstrapDbOptions=string.IsNullOrWhiteSpace(migratorConnection)
     ? null
     : new DbContextOptionsBuilder<DentalDb>().UseNpgsql(migratorConnection).Options;
+// Schema creation uses the migrator connection. Demo seed data must use dental_app
+// with the same signed platform/clinic contexts as normal API writes, under FORCE RLS.
+var appDbOptions=new DbContextOptionsBuilder<DentalDb>()
+    .UseNpgsql(connection)
+    .AddInterceptors(new TenantCommandGuardInterceptor())
+    .Options;
 var systemTenant=new TenantInfo {Id="dental-system-directory",Identifier="dental-system-directory",Name="Directory/bootstrap context"};
 builder.Services.AddMultiTenant<TenantInfo>()
     .WithClaimStrategy("clinic_id")
@@ -82,8 +88,7 @@ if(args.Contains("--ensure-demo-schema")){
 if(args.Contains("--bootstrap-demo")){
     if(!app.Environment.IsDevelopment()||config["DENTAL_DEMO_SCHEMA"]!="true")
         throw new InvalidOperationException("Demo bootstrap only");
-    var options=bootstrapDbOptions??throw new InvalidOperationException(
-        "Set ConnectionStrings__Migrator for the one-time demo bootstrap");
+    var options=appDbOptions;
     var email=config["DENTAL_BOOTSTRAP_EMAIL"]?.Trim().ToUpperInvariant();
     var pw=config["DENTAL_BOOTSTRAP_PASSWORD"];
     if(string.IsNullOrEmpty(email)||string.IsNullOrEmpty(pw)||pw.Length<12)
@@ -132,8 +137,7 @@ if(args.Contains("--bootstrap-demo")){
 if(args.Contains("--bootstrap-platform-admin")){
     if(!app.Environment.IsDevelopment()||config["DENTAL_DEMO_SCHEMA"]!="true")
         throw new InvalidOperationException("Platform-admin bootstrap is Development-only");
-    var options=bootstrapDbOptions??throw new InvalidOperationException(
-        "Set ConnectionStrings__Migrator for the one-time platform-admin bootstrap");
+    var options=appDbOptions;
     var email=config["DENTAL_PLATFORM_ADMIN_EMAIL"]?.Trim().ToUpperInvariant();
     var password=config["DENTAL_PLATFORM_ADMIN_PASSWORD"];
     var displayName=config["DENTAL_PLATFORM_ADMIN_NAME"]?.Trim();
