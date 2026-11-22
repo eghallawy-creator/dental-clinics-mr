@@ -79,7 +79,7 @@ public sealed class SeaweedS3OptionsTests
     public void ObjectLimitAboveSinglePutLimit_IsRejected()
     {
         var options = Valid();
-        options.MaxObjectBytes = 5L * 1024 * 1024 * 1024 + 1;
+        options.MaxObjectBytes = 5_000_000_000L + 1;
 
         Assert.False(options.IsValid(out _));
     }
