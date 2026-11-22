@@ -18,7 +18,7 @@ sync_config:
         synthetic_patient_summaries:
           auto_subscribe: true
           queries:
-            - SELECT id, fake_name, fake_phone, created_at FROM fake_patients WHERE clinic_id = auth.parameter('clinic_id')::uuid AND auth.parameter('scope') = 'clinic_sync:read' AND auth.parameter('device_id') IS NOT NULL AND auth.parameter('role') IN ('owner', 'dentist', 'assistant', 'reception')
+            - SELECT id, fake_name, fake_phone, created_at FROM fake_patients WHERE clinic_id = auth.parameter('clinic_id') AND auth.parameter('scope') = 'clinic_sync:read' AND auth.parameter('device_id') IS NOT NULL AND auth.parameter('role') IN ('owner', 'dentist', 'assistant', 'reception')
 client_auth:
   jwks_uri: http://jwks-synthetic/jwks.json
   audience: ["dental-powersync"]
