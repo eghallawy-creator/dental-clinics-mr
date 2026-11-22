@@ -112,7 +112,7 @@ Future<void> _verifyStaff({
       ps.Column.text('created_at'),
     ]),
   ]);
-  var databaseOpen = false;
+  var databaseOpen = true;
 
   final database = await vault.withExistingDemoKey((key) async => ps.PowerSyncDatabase(
     schema: schema,
@@ -122,7 +122,6 @@ Future<void> _verifyStaff({
 
   try {
     await database.initialize();
-    databaseOpen = true;
     await auth.connectReadOnly(database);
     await database.waitForFirstSync().timeout(const Duration(seconds: 60));
 
