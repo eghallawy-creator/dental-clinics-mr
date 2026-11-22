@@ -23,7 +23,7 @@ local container configuration and a narrowly scoped fake-data sync stream.
   `127.0.0.1:8088:80` port binding; PowerSync itself listens on port 80.
 - Disposable independent HS256 lab secret, no clinical JWT signing key.
   Telemetry sharing is disabled in this lab.
-- Static CI rejects broadened sync SQL and validates Compose syntax.
+- Static CI rejects broadened sync SQL and validates Compose syntax. A separate runtime CI job starts the isolated PostgreSQL 17, MongoDB replica set and PowerSync 1.29.1 containers, checks `/probes/liveness`, and validates both five-minute synthetic JWT fixtures. This is a service-startup check, not proof of an authenticated client sync stream or two-device convergence.
 
 **This is only synthetic test authorization.** A real app needs a separately
 verified JWKS/issuer/audience model, enrolled devices, approved clinic claims,
@@ -58,8 +58,10 @@ secret must never be embedded in an app.
    ```
 
 4. Check service/container logs and a real authenticated sync stream before
-   asserting the replica is working. A successful Compose startup or static
-   guard **does not establish** working device-to-device synchronization.
+   asserting the replica is working. CI now verifies service liveness and token
+   fixture scope only; it **does not establish** working device-to-device
+   synchronization or prove that the two synthetic records are delivered only
+   to their intended clients.
 5. Stop the containers with:
 
    ```sh
