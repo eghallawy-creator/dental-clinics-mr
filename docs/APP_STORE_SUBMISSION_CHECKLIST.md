@@ -18,6 +18,7 @@ This document is a preparation checklist, not evidence that the application has 
 
 - [ ] Verify Play Console developer account and legal publisher identity.
 - [ ] Create the app record using the confirmed package ID; configure app name, default language and distribution countries.
+- [ ] For the first Fastlane integration, complete the initial app setup and first AAB upload manually in Play Console; Fastlane supply expects an app that has already received an initial build.
 - [ ] Enable Play App Signing and securely back up the upload keystore and recovery material.
 - [ ] Create a least-privilege service account for Fastlane upload; store its JSON as PLAY_STORE_JSON_KEY in a protected environment.
 - [ ] Store ANDROID_KEYSTORE_BASE64, ANDROID_STORE_PASSWORD, ANDROID_KEY_PASSWORD and ANDROID_KEY_ALIAS as protected secrets. Never commit the JKS or key.properties.
