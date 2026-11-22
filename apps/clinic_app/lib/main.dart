@@ -652,7 +652,7 @@ class _DentalAppState extends State<DentalApp> {
                 ' · الكرسي: ' + appointment['chairName'].toString()) +
               ' · ' + statusLabel,
             ),
-            trailing: Wrap(mainAxisSize: MainAxisSize.min, children: [
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
               if (scheduled && canBook) IconButton(
                 icon: const Icon(Icons.how_to_reg_outlined),
                 tooltip: 'تسجيل وصول المريض',
