@@ -46,6 +46,8 @@ password_mode="$(stat -c '%a' "$RESTIC_PASSWORD_FILE")"
 restic version | grep -F "restic 0.20.0" >/dev/null ||
   fail "This production wrapper requires the reviewed Restic 0.20.0 binary."
 
+[[ "$DENTAL_BACKUP_SOURCE_DIR" == /* && -d "$DENTAL_BACKUP_SOURCE_DIR" && ! -L "$DENTAL_BACKUP_SOURCE_DIR" ]] ||
+  fail "Backup source must be an absolute, existing, non-symlink directory."
 source_dir="$(realpath -e -- "$DENTAL_BACKUP_SOURCE_DIR")"
 [[ -d "$source_dir" && "$source_dir" != "/" ]] ||
   fail "Backup source must be an existing non-root directory."
@@ -56,6 +58,17 @@ case "$source_dir" in
 esac
 find "$source_dir" -xdev -mindepth 1 -type f -print -quit | grep -q . ||
   fail "Backup source contains no regular files."
+
+DENTAL_BACKUP_SOURCE_KIND="${DENTAL_BACKUP_SOURCE_KIND:-medical-export}"
+case "$DENTAL_BACKUP_SOURCE_KIND" in
+  medical-export|openbao-snapshot)
+    python3 "$SCRIPT_DIR/validate_restic_source.py" --kind "$DENTAL_BACKUP_SOURCE_KIND" "$source_dir" ||
+      fail "Restic source manifest or staged data did not pass validation."
+    ;;
+  *)
+    fail "DENTAL_BACKUP_SOURCE_KIND must be medical-export or openbao-snapshot."
+    ;;
+esac
 
 export RESTIC_REPOSITORY RESTIC_PASSWORD_FILE
 RESTIC_TAG="${RESTIC_TAG:-dental-medical-files}"
