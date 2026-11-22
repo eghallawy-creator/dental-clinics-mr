@@ -482,7 +482,7 @@ entry_a = str(uuid.uuid4())
 
 def insert_period(clinic, period_id, code):
     run_psql(admin_url, f"""
-SELECT set_config('app.actor_role','owner',true);
+SELECT set_config('app.actor_role','owner',false);
 INSERT INTO public."FiscalPeriods"
     ("Id","ClinicId","Code","StartsOn","EndsOn","Status","Version","CreatedAt","UpdatedAt")
 VALUES
@@ -491,7 +491,7 @@ VALUES
 
 def insert_ledger_account(clinic, account_id, code):
     run_psql(admin_url, f"""
-SELECT set_config('app.actor_role','owner',true);
+SELECT set_config('app.actor_role','owner',false);
 INSERT INTO public."LedgerAccounts"
     ("Id","ClinicId","Code","Name","AccountClass","NormalBalance","PcmVersion",
      "IsPostable","Active","CreatedAt","UpdatedAt")
@@ -505,7 +505,7 @@ insert_ledger_account(clinic_a, account_a, "RLS-CASH-A")
 insert_ledger_account(clinic_b, account_b, "RLS-CASH-B")
 
 run_psql(admin_url, f"""
-SELECT set_config('app.actor_role','owner',true);
+SELECT set_config('app.actor_role','owner',false);
 INSERT INTO public."JournalEntries"
     ("Id","ClinicId","FiscalPeriodId","OperationId","EntryNumber","AccountingDate",
      "Description","SourceType","CreatedBy")
