@@ -170,3 +170,10 @@ iOS protected secrets:
 For a private HTTPS match repository, add its Git authentication as a protected secret. Use a Team App Store Connect API key with provisioning permissions. Never paste any of these credentials into chat or commit them.
 
 No production signing keys, Play service-account credentials, Apple team/API credentials, Match repository, Windows code-signing certificate, or store records are currently configured. The release lanes are prepared but **not executed**. Store listing metadata, icons, screenshots, privacy policy, privacy/data-safety declarations, age/content ratings, review access and physical-device acceptance remain release blockers.
+
+
+### Manual protected store workflow
+
+After PR #47 is reviewed and merged to the default branch, use .github/workflows/mobile-app-release.yml through GitHub Actions → Run workflow. Select the destination, enter a unique positive build number and explicitly confirm the upload. The workflow requires the protected android-release or ios-release Environment, with required reviewers and the documented secrets configured. Android uploads to Play Internal as a draft; iOS uploads to TestFlight. It does not publish a public production release.
+
+The workflow cannot be dispatched from this Draft PR branch: GitHub requires workflow_dispatch definitions to exist on the default branch. Do not merge just to enable it; merge only after owner approval and all release gates pass.
