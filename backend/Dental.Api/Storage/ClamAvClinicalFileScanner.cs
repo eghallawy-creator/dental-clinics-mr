@@ -11,6 +11,8 @@ public sealed class ClamAvOptions
     public int Port { get; set; } = 3310;
     public int TimeoutSeconds { get; set; } = 60;
     public int MaxResponseBytes { get; set; } = 4096;
+    // Keep below clamd's common default StreamMaxLength (25 MiB) unless its config is explicitly changed.
+    public long MaxScanBytes { get; set; } = 20L * 1024 * 1024;
 
     public bool IsValid(out string error)
     {
@@ -18,7 +20,8 @@ public sealed class ClamAvOptions
             Host.Contains('/') || Host.Contains('\\') ||
             Port is < 1 or > 65535 ||
             TimeoutSeconds is < 1 or > 600 ||
-            MaxResponseBytes is < 64 or > 16384)
+            MaxResponseBytes is < 64 or > 16384 ||
+            MaxScanBytes is < 1 or > 20L * 1024 * 1024)
         {
             error = "Invalid ClamAV host, port, timeout, or response limit.";
             return false;
@@ -61,10 +64,14 @@ public sealed class ClamAvClinicalFileScanner(IOptions<ClamAvOptions> options)
 
         await network.WriteAsync("zINSTREAM\0"u8.ToArray(), timeout.Token);
         var buffer = new byte[64 * 1024];
+        long streamedBytes = 0;
         while (true)
         {
             var read = await content.ReadAsync(buffer.AsMemory(), timeout.Token);
             if (read == 0) break;
+            streamedBytes += read;
+            if (streamedBytes > _options.MaxScanBytes)
+                throw new InvalidDataException("Clinical upload exceeds the configured ClamAV scan size limit.");
             var length = new byte[4];
             BinaryPrimitives.WriteInt32BigEndian(length, read);
             await network.WriteAsync(length, timeout.Token);
