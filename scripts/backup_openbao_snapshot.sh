@@ -30,7 +30,7 @@ python3 - "$BAO_ADDR" <<'PY'
 import sys
 from urllib.parse import urlsplit
 parsed = urlsplit(sys.argv[1])
-if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in ("", "/"):
     raise SystemExit("BAO_ADDR must be a clean HTTPS origin without credentials, query or fragment.")
 try:
     _ = parsed.port
