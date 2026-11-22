@@ -20,6 +20,31 @@ void main() {
       expect(() => DentalApi('http://clinic-api.example.mr'), throwsArgumentError);
     });
 
+    test('clears the bearer session on explicit staff or clinic revocation', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final subscription = server.listen((request) async {
+        request.response.statusCode = HttpStatus.forbidden;
+        request.response.headers.contentType = ContentType.json;
+        request.response.write('{"error":"staff_access_revoked"}');
+        await request.response.close();
+      });
+      var revokedCallbackCalled = false;
+      try {
+        final api = DentalApi('http://127.0.0.1:${server.port}')
+          ..accessToken = 'FAKE_API_ACCESS_TOKEN'
+          ..onAccessRevoked = () { revokedCallbackCalled = true; };
+        await expectLater(
+          api.call('GET', '/api/v1/me'),
+          throwsA(isA<DentalApiException>()),
+        );
+        expect(api.accessToken, isNull);
+        expect(revokedCallbackCalled, isTrue);
+      } finally {
+        await subscription.cancel();
+        await server.close(force: true);
+      }
+    });
+
     test('does not follow API redirects while carrying an authorization header', () async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       var redirectTargetHit = false;
