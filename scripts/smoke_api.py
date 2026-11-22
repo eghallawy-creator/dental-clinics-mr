@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
-"""Black-box API smoke test with synthetic data only (no external packages)."""
+"""Black-box API smoke test with synthetic data only."""
+import base64
+import hashlib
+import hmac
 import json
 import os
+import time
 import uuid
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 base = os.environ.get("DENTAL_TEST_BASE", "http://127.0.0.1:5000")
 
@@ -45,7 +52,179 @@ expect(401, call("POST", "/api/v1/auth/login", data={
 
 a = login("clinic-a@example.invalid")
 b = login("clinic-b@example.invalid")
-assert call("GET", "/api/v1/me", a)[1]["clinicId"] != call("GET", "/api/v1/me", b)[1]["clinicId"]
+me_a = call("GET", "/api/v1/me", a)[1]
+me_b = call("GET", "/api/v1/me", b)[1]
+assert me_a["clinicId"] != me_b["clinicId"]
+
+# Enroll one synthetic device in each clinic before requesting device-bound
+# PowerSync credentials. These are separate from the offline-lease test devices.
+sync_device_id_a = str(uuid.uuid4())
+sync_device_secret_a = "YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODk"
+sync_device_id_b = str(uuid.uuid4())
+sync_device_secret_b = "ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA"
+for token, device_id, device_secret in (
+    (a, sync_device_id_a, sync_device_secret_a),
+    (b, sync_device_id_b, sync_device_secret_b),
+):
+    code, _ = call("POST", "/api/v1/devices/register", token, {
+        "deviceId": device_id,
+        "deviceName": "Synthetic PowerSync Token Device",
+        "deviceSecret": device_secret,
+    })
+    expect(201, code, "enroll synthetic device before issuing PowerSync token")
+
+# PowerSync receives a separate five-minute RS256 token bound to an active
+# TrustedDevice. The API publishes only its public key through JWKS.
+expect(400, call("POST", "/api/v1/sync/token", a, {"deviceId": str(uuid.UUID(int=0))})[0],
+       "empty device identity cannot obtain a PowerSync token")
+expect(403, call("POST", "/api/v1/sync/token", a, {"deviceId": str(uuid.uuid4())})[0],
+       "unregistered device cannot obtain a PowerSync token")
+jwks_status, jwks = call("GET", "/api/v1/sync/jwks")
+expect(200, jwks_status, "public PowerSync JWKS endpoint is available")
+
+def b64url_decode(value):
+    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+def verify_power_sync_token(token):
+    header_b64, payload_b64, signature_b64 = token.split(".")
+    header = json.loads(b64url_decode(header_b64).decode("utf-8"))
+    claims = json.loads(b64url_decode(payload_b64).decode("utf-8"))
+    assert header["alg"] == "RS256", "PowerSync token must use RS256"
+    jwk = next((item for item in jwks["keys"] if item["kid"] == header["kid"]), None)
+    assert jwk is not None, "PowerSync token key ID is absent from JWKS"
+    modulus = int.from_bytes(b64url_decode(jwk["n"]), "big")
+    exponent = int.from_bytes(b64url_decode(jwk["e"]), "big")
+    public_key = rsa.RSAPublicNumbers(exponent, modulus).public_key()
+    public_key.verify(
+        b64url_decode(signature_b64),
+        (header_b64 + "." + payload_b64).encode("ascii"),
+        padding.PKCS1v15(),
+        hashes.SHA256(),
+    )
+    return claims
+
+sync_status, sync_result = call("POST", "/api/v1/sync/token", a, {"deviceId": sync_device_id_a})
+expect(200, sync_status, "clinic staff receives device-bound PowerSync sync token")
+sync_token = sync_result["accessToken"]
+sync_claims = verify_power_sync_token(sync_token)
+assert sync_claims["iss"] == "dental-mr-sync"
+assert sync_claims["aud"] == "dental-powersync"
+assert sync_claims["sub"] == me_a["id"]
+assert sync_claims["clinic_id"] == me_a["clinicId"]
+assert sync_claims["scope"] == "clinic_sync:read"
+assert sync_claims["device_id"] == sync_device_id_a
+assert sync_claims["parameters"] == {
+    "clinic_id": me_a["clinicId"], "role": "owner",
+    "device_id": sync_device_id_a
+}
+assert 0 < sync_claims["exp"] - sync_claims["iat"] <= 300
+assert sync_result["expiresInSeconds"] == 300
+assert sync_result["endpoint"] == os.environ["DENTAL_POWERSYNC_ENDPOINT"]
+code, sync_b_result = call("POST", "/api/v1/sync/token", b, {"deviceId": sync_device_id_b})
+expect(200, code, "second clinic receives its own PowerSync token")
+sync_b_claims = verify_power_sync_token(sync_b_result["accessToken"])
+assert sync_b_claims["parameters"]["clinic_id"] == me_b["clinicId"]
+assert sync_b_claims["device_id"] == sync_device_id_b
+assert sync_b_claims["parameters"]["device_id"] == sync_device_id_b
+assert sync_b_claims["parameters"]["clinic_id"] != sync_claims["parameters"]["clinic_id"]
+print("PASS: RS256 PowerSync tokens are signed, short-lived and clinic-scoped")
+code, sync_audit = call("GET", "/api/v1/audit/events?limit=100", a)
+expect(200, code, "owner can review PowerSync token issuance audit")
+assert any(event["action"] == "sync.token.issued" and
+           event["subject"] == "device" for event in sync_audit)
+assert all("accessToken" not in event and "token" not in event
+           for event in sync_audit), "Sync audit must never contain bearer tokens"
+
+# Trusted-device registration and bounded offline lease use a separate,
+# per-installation secret. Only the encrypted form is persisted by the API.
+device_id = str(uuid.uuid4())
+device_secret = "YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODk"
+device_secret_bytes = base64.urlsafe_b64decode(
+    device_secret + "=" * (-len(device_secret) % 4)
+)
+device_name = "Synthetic CI Device"
+code, registration = call("POST", "/api/v1/devices/register", a, {
+    "deviceId": device_id,
+    "deviceName": device_name,
+    "deviceSecret": device_secret,
+})
+expect(201, code, "register trusted synthetic device over loopback development transport")
+assert registration["deviceId"] == device_id and registration["active"] is True
+
+code, devices = call("GET", "/api/v1/devices", a)
+expect(200, code, "clinic owner lists trusted devices")
+assert any(item["deviceId"] == device_id and item["active"] for item in devices)
+assert all("secret" not in key.lower() and "ciphertext" not in key.lower()
+           for item in devices for key in item), "device list must not expose proof keys"
+expect(200, call("GET", "/api/v1/devices", b)[0],
+       "other clinic can only see its own device registry")
+assert all(item["deviceId"] != device_id for item in call("GET", "/api/v1/devices", b)[1])
+
+device_id_b = str(uuid.uuid4())
+device_secret_b = "ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA"
+code, registration_b = call("POST", "/api/v1/devices/register", b, {
+    "deviceId": device_id_b,
+    "deviceName": "Synthetic CI Device B",
+    "deviceSecret": device_secret_b,
+})
+expect(201, code, "register clinic B's separate trusted device")
+assert registration_b["deviceId"] == device_id_b
+
+issued_at = int(time.time())
+nonce = base64.urlsafe_b64encode(os.urandom(24)).decode("ascii").rstrip("=")
+proof_message = (
+    "dental-offline-lease-request-v1\n"
+    f"{me_a['clinicId']}\n{me_a['id']}\n{device_id}\n{issued_at}\n{nonce}"
+).encode("utf-8")
+proof = base64.urlsafe_b64encode(
+    hmac.new(device_secret_bytes, proof_message, hashlib.sha256).digest()
+).decode("ascii").rstrip("=")
+lease_request = {
+    "deviceId": device_id,
+    "issuedAt": issued_at,
+    "nonce": nonce,
+    "proof": proof,
+}
+code, lease_result = call("POST", "/api/v1/devices/offline-lease", a, lease_request)
+expect(200, code, "issue a device-bound offline authorization lease")
+lease_token = lease_result["leaseToken"]
+lease_header_b64, lease_payload_b64, lease_signature_b64 = lease_token.split(".")
+lease_signing_input = (lease_header_b64 + "." + lease_payload_b64).encode("ascii")
+expected_lease_signature = base64.urlsafe_b64encode(
+    hmac.new(device_secret_bytes, lease_signing_input, hashlib.sha256).digest()
+).decode("ascii").rstrip("=")
+assert hmac.compare_digest(lease_signature_b64, expected_lease_signature)
+lease_header = json.loads(base64.urlsafe_b64decode(
+    lease_header_b64 + "=" * (-len(lease_header_b64) % 4)
+).decode("utf-8"))
+lease_claims = json.loads(base64.urlsafe_b64decode(
+    lease_payload_b64 + "=" * (-len(lease_payload_b64) % 4)
+).decode("utf-8"))
+assert lease_header["alg"] == "HS256" and lease_header["kid"] == device_id
+assert lease_claims["iss"] == "dental-mr-offline"
+assert lease_claims["aud"] == "dental-offline"
+assert lease_claims["sub"] == me_a["id"]
+assert lease_claims["clinic_id"] == me_a["clinicId"]
+assert lease_claims["device_id"] == device_id
+assert lease_claims["role"] == "owner"
+assert lease_claims["scope"] == "clinical_offline:read"
+assert lease_claims["offline_write"] == "patients"
+assert lease_claims["exp"] - lease_claims["iat"] == 12 * 60 * 60
+print("PASS: offline lease is HMAC-signed, role-scoped and expires within 12 hours")
+expect(401, call("POST", "/api/v1/devices/offline-lease", a, lease_request)[0],
+       "offline lease proof nonce and timestamp cannot be replayed")
+
+code, device_sync = call("POST", "/api/v1/sync/token", a, {"deviceId": device_id})
+expect(200, code, "PowerSync token is issued for an active trusted device")
+device_sync_payload = json.loads(base64.urlsafe_b64decode(
+    device_sync["accessToken"].split(".")[1] +
+    "=" * (-len(device_sync["accessToken"].split(".")[1]) % 4)
+).decode("utf-8"))
+assert device_sync_payload["device_id"] == device_id
+assert device_sync_payload["parameters"]["device_id"] == device_id
+
+expect(403, call("POST", "/api/v1/devices/offline-lease", b, lease_request)[0],
+       "another clinic cannot renew a device offline lease")
 
 op_id = str(uuid.uuid4())
 data = {"operationId": op_id, "name": "Synthetic Patient A", "phone": "0000"}
@@ -70,6 +249,147 @@ patient_b = result["id"]
 expect(404, call("GET", "/api/v1/patients/" + patient_b, a)[0], "clinic A cannot read patient B")
 assert len(call("GET", "/api/v1/patients", a)[1]) == 1
 assert len(call("GET", "/api/v1/patients", b)[1]) == 1
+
+# PowerSync API upload lane: client-generated patient IDs, atomic receipts,
+# optimistic concurrency and cross-clinic denial, all against real PostgreSQL.
+offline_patient_id = str(uuid.uuid4())
+offline_operation_id = str(uuid.uuid4())
+offline_client_id = str(uuid.uuid4())
+offline_put = {
+    "opId": 1,
+    "op": "PUT",
+    "table": "patients",
+    "id": offline_patient_id,
+    "data": {
+        "operation_id": offline_operation_id,
+        "name": "FAKE OFFLINE PATIENT",
+        "phone": "00000001",
+        "version": 1,
+        "updated_at": "2026-11-22T00:00:00Z",
+    },
+    "previousValues": None,
+}
+sync_batch = {"clientId": offline_client_id, "deviceId": device_id, "operations": [offline_put]}
+code, uploaded = call("POST", "/api/v1/sync/upload", a, sync_batch)
+expect(200, code, "PowerSync offline patient upload committed")
+assert uploaded["acceptedCount"] == 1
+expect(200, call("POST", "/api/v1/sync/upload", a, sync_batch)[0],
+       "PowerSync upload replay is idempotent")
+created_offline = call("GET", "/api/v1/patients/" + offline_patient_id, a)[1]
+assert created_offline["name"] == "FAKE OFFLINE PATIENT"
+assert created_offline["version"] == 1
+
+# The upload contract is an explicit field allowlist; client-supplied security
+# fields, nested values and malformed scalar types must fail closed.
+forged_patient_id = str(uuid.uuid4())
+forged_put = dict(offline_put)
+forged_put["opId"] = 10
+forged_put["id"] = forged_patient_id
+forged_put["data"] = dict(
+    offline_put["data"],
+    operation_id=str(uuid.uuid4()),
+    password_hash="must-never-be-accepted",
+)
+code, forged_result = call("POST", "/api/v1/sync/upload", a, {
+    "clientId": offline_client_id, "deviceId": device_id, "operations": [forged_put]
+})
+expect(422, code, "PowerSync rejects fields outside the patient upload allowlist")
+assert forged_result["error"] == "invalid_offline_patient_payload"
+expect(404, call("GET", "/api/v1/patients/" + forged_patient_id, a)[0],
+       "rejected PowerSync payload creates no patient")
+
+malformed_phone_put = dict(offline_put)
+malformed_phone_put["opId"] = 11
+malformed_phone_put["id"] = str(uuid.uuid4())
+malformed_phone_put["data"] = dict(
+    offline_put["data"], operation_id=str(uuid.uuid4()), phone=["not", "a", "string"]
+)
+code, malformed_phone_result = call("POST", "/api/v1/sync/upload", a, {
+    "clientId": offline_client_id, "deviceId": device_id, "operations": [malformed_phone_put]
+})
+expect(422, code, "PowerSync rejects malformed phone JSON types")
+
+duplicate_op_a = dict(offline_put)
+duplicate_op_b = dict(offline_put)
+duplicate_op_a["opId"] = duplicate_op_b["opId"] = 12
+duplicate_op_a["id"] = str(uuid.uuid4())
+duplicate_op_b["id"] = str(uuid.uuid4())
+duplicate_op_a["data"] = dict(offline_put["data"], operation_id=str(uuid.uuid4()))
+duplicate_op_b["data"] = dict(offline_put["data"], operation_id=str(uuid.uuid4()))
+expect(400, call("POST", "/api/v1/sync/upload", a, {
+    "clientId": offline_client_id, "deviceId": device_id,
+    "operations": [duplicate_op_a, duplicate_op_b]
+})[0], "PowerSync rejects duplicate operation sequence IDs in one batch")
+
+offline_patch = {
+    "opId": 2,
+    "op": "PATCH",
+    "table": "patients",
+    "id": offline_patient_id,
+    "data": {"name": "FAKE OFFLINE PATIENT UPDATED"},
+    "previousValues": {"version": 1},
+}
+patch_batch = {"clientId": offline_client_id, "deviceId": device_id, "operations": [offline_patch]}
+
+malformed_patch = dict(offline_patch)
+malformed_patch["opId"] = 20
+malformed_patch["data"] = {"name": "FAKE INVALID PATCH", "password_hash": "not-allowed"}
+expect(422, call("POST", "/api/v1/sync/upload", a, {
+    "clientId": offline_client_id, "deviceId": device_id,
+    "operations": [malformed_patch]
+})[0], "PowerSync rejects unknown fields in patient PATCH")
+expect(200, call("POST", "/api/v1/sync/upload", a, patch_batch)[0],
+       "PowerSync patient update applies with matching base version")
+expect(200, call("POST", "/api/v1/sync/upload", a, patch_batch)[0],
+       "PowerSync patient update retry is idempotent")
+updated_offline = call("GET", "/api/v1/patients/" + offline_patient_id, a)[1]
+assert updated_offline["name"] == "FAKE OFFLINE PATIENT UPDATED"
+assert updated_offline["version"] == 2
+
+stale_patch = dict(offline_patch)
+stale_patch["opId"] = 3
+stale_patch["data"] = {"name": "FAKE STALE DEVICE EDIT"}
+stale_batch = {"clientId": offline_client_id, "deviceId": device_id, "operations": [stale_patch]}
+code, stale = call("POST", "/api/v1/sync/upload", a, stale_batch)
+expect(409, code, "stale PowerSync update returns a conflict")
+assert stale["conflicts"][0]["reason"] == "stale_version"
+assert stale["conflicts"][0]["server"]["version"] == 2
+expect(409, call("POST", "/api/v1/sync/upload", a, stale_batch)[0],
+       "stale PowerSync operation remains deterministically rejected")
+
+# Reusing a client operation sequence number with changed content must not be
+# acknowledged as a retry or mutate a second patient.
+changed_replay = dict(offline_put)
+changed_replay["data"] = dict(offline_put["data"], name="FAKE ALTERED REPLAY")
+code, changed_result = call("POST", "/api/v1/sync/upload", a, {
+    "clientId": offline_client_id, "deviceId": device_id, "operations": [changed_replay]
+})
+expect(409, code, "PowerSync client operation ID cannot be reused with new payload")
+assert changed_result["conflicts"][0]["reason"] == "client_operation_id_reused"
+
+# A clinic cannot use a sync upload to read or mutate another clinic's patient.
+cross_tenant_patch = dict(offline_patch)
+cross_tenant_patch["opId"] = 1
+code, cross_tenant = call("POST", "/api/v1/sync/upload", b, {
+    "clientId": str(uuid.uuid4()), "deviceId": device_id_b, "operations": [cross_tenant_patch]
+})
+expect(409, code, "PowerSync upload cannot cross clinic boundaries")
+assert cross_tenant["conflicts"][0]["reason"] == "record_not_found"
+
+# The first upload lane is deliberately patient-only; other clinical tables
+# cannot be made writable by submitting arbitrary table names.
+code, rejected_table = call("POST", "/api/v1/sync/upload", a, {
+    "clientId": str(uuid.uuid4()),
+    "deviceId": device_id,
+    "operations": [{
+        "opId": 1, "op": "PUT", "table": "medical_alerts",
+        "id": str(uuid.uuid4()), "data": {}, "previousValues": None
+    }]
+})
+expect(422, code, "unimplemented clinical upload tables are explicitly rejected")
+assert rejected_table["error"] == "sync_table_not_writable"
+expect(401, call("POST", "/api/v1/sync/upload", None, sync_batch)[0],
+       "anonymous PowerSync upload is denied")
 
 # Experimental synthetic-only PNG gallery (no real patient images or X-rays).
 # Generated 24x24 pixel graphic; this fixture is not copied from Apexo.
@@ -564,6 +884,8 @@ expect(204, call("POST", "/api/v1/staff/" + reception_id + "/deactivate", a)[0],
        "owner deactivates reception")
 expect(401, call("GET", "/api/v1/patients", reception)[0],
        "deactivated JWT immediately rejected")
+expect(401, call("POST", "/api/v1/sync/token", reception, {"deviceId": sync_device_id_a})[0],
+       "deactivated staff cannot refresh a PowerSync token")
 expect(409, call("POST", "/api/v1/staff/" + call("GET","/api/v1/me",a)[1]["id"] + "/deactivate", a)[0],
        "owner cannot deactivate self")
 
@@ -593,6 +915,8 @@ code, admin_login = call("POST", "/api/v1/platform/auth/login", data={
 })
 expect(200, code, "platform admin login")
 platform = admin_login["accessToken"]
+expect(403, call("POST", "/api/v1/sync/token", platform, {"deviceId": sync_device_id_a})[0],
+       "platform admin cannot receive a clinic PowerSync token")
 code, platform_me = call("GET", "/api/v1/me", platform)
 expect(200, code, "platform admin session revalidation")
 assert platform_me["role"] == "platform_admin" and platform_me["scope"] == "platform"
@@ -632,6 +956,8 @@ expect(200, code, "platform suspends clinic A")
 assert suspended["status"] == "suspended"
 expect(403, call("GET", "/api/v1/patients", a)[0],
        "suspension blocks an existing clinic JWT")
+expect(403, call("POST", "/api/v1/sync/token", a, {"deviceId": device_id})[0],
+       "suspended clinic cannot obtain a new PowerSync token")
 expect(403, call("POST", "/api/v1/auth/login", data={
     "email": "clinic-a@example.invalid",
     "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"],
@@ -662,5 +988,20 @@ expect(200, call("GET", "/api/v1/patients", a)[0],
 expect(409, call("POST", "/api/v1/platform/clinics/" + clinic_a_id + "/reactivate",
                  platform, {"reason": "Duplicate reactivation"})[0],
        "duplicate clinic reactivation rejected")
+
+# Device revocation blocks subsequent sync uploads, PowerSync tokens and lease renewals.
+code, revoked = call("POST", "/api/v1/devices/" + device_id + "/revoke", a)
+expect(200, code, "clinic owner revokes trusted device")
+assert revoked["active"] is False
+expect(200, call("POST", "/api/v1/devices/" + device_id + "/revoke", a)[0],
+       "device revocation is idempotent")
+expect(403, call("POST", "/api/v1/sync/token", a, {"deviceId": device_id})[0],
+       "revoked device cannot obtain another PowerSync token")
+expect(403, call("POST", "/api/v1/devices/offline-lease", a, lease_request)[0],
+       "revoked device cannot renew its offline lease")
+expect(403, call("POST", "/api/v1/sync/upload", a, sync_batch)[0],
+       "revoked device cannot upload additional clinical mutations")
+expect(200, call("POST", "/api/v1/devices/" + device_id_b + "/revoke", b)[0],
+       "clinic B owner can revoke its own device")
 
 print("All synthetic API smoke tests passed.")

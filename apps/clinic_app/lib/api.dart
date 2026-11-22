@@ -2,19 +2,55 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+class DentalApiException implements Exception {
+  const DentalApiException(this.statusCode, this.body);
+
+  final int statusCode;
+  final dynamic body;
+
+  @override
+  String toString() => 'HTTP $statusCode: $body';
+}
+
 class DentalApi {
+  DentalApi(String baseUrl) : baseUrl = _validateBaseUrl(baseUrl);
+
   final String baseUrl;
   String? accessToken;
   void Function()? onUnauthorized;
-  DentalApi(this.baseUrl);
+
+  static String _validateBaseUrl(String value) {
+    var normalized = value.trim();
+    while (normalized.endsWith('/')) {
+      normalized = normalized.substring(0, normalized.length - 1);
+    }
+    final uri = Uri.tryParse(normalized);
+    if (uri == null || !uri.hasAuthority || uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty || uri.query.isNotEmpty || uri.fragment.isNotEmpty) {
+      throw ArgumentError.value(value, 'baseUrl', 'A valid API origin is required.');
+    }
+    final host = uri.host.toLowerCase();
+    final loopback = host == 'localhost' || host == '127.0.0.1' || host == '::1';
+    if (uri.scheme != 'https' && !(uri.scheme == 'http' && loopback)) {
+      throw ArgumentError.value(
+        value,
+        'baseUrl',
+        'HTTPS is required except for localhost loopback development URLs.',
+      );
+    }
+    return normalized;
+  }
 
   Future<dynamic> call(String method, String path, [Map<String, dynamic>? input]) async {
     final client = HttpClient();
     client.connectionTimeout = const Duration(seconds: 10);
     try {
       final request = await client.openUrl(method, Uri.parse(baseUrl + path));
+      request.followRedirects = false;
       request.headers.set('Accept', 'application/json');
-      if (accessToken != null) request.headers.set('Authorization', 'Bearer ' + accessToken!);
+      if (accessToken != null) {
+        request.headers.set('Authorization', 'Bearer ' + accessToken!);
+      }
       if (input != null) {
         request.headers.contentType = ContentType.json;
         request.write(jsonEncode(input));
@@ -25,10 +61,19 @@ class DentalApi {
         accessToken = null;
         onUnauthorized?.call();
       }
-      if (response.statusCode >= 400) {
-        throw Exception('HTTP ' + response.statusCode.toString() + ': ' + raw);
+      final dynamic decoded = raw.isEmpty
+          ? null
+          : (() {
+              try {
+                return jsonDecode(raw);
+              } on FormatException {
+                return raw;
+              }
+            })();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw DentalApiException(response.statusCode, decoded);
       }
-      return raw.isEmpty ? null : jsonDecode(raw);
+      return decoded;
     } finally {
       client.close(force: true);
     }

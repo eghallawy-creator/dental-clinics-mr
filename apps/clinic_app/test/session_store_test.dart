@@ -33,6 +33,26 @@ void main() {
     expect(restored?.accessToken, 'short-lived-test-token');
   });
 
+  test('persists only non-secret identity metadata for offline restart', () async {
+    final storage = MemorySecureKeyValueStore();
+    final sessions = DentalSessionStore(storage: storage);
+    await sessions.save(
+      apiBaseUrl: 'https://clinic-api.example.mr',
+      accessToken: 'short-lived-test-token',
+      userId: 'synthetic-user-id',
+      clinicId: 'synthetic-clinic-id',
+      role: 'dentist',
+      userName: 'Synthetic Dentist',
+    );
+
+    final restored = await sessions.read();
+    expect(restored?.userId, 'synthetic-user-id');
+    expect(restored?.clinicId, 'synthetic-clinic-id');
+    expect(restored?.role, 'dentist');
+    expect(restored?.userName, 'Synthetic Dentist');
+    expect(storage.values.keys, isNot(contains('password')));
+  });
+
   test('allows HTTP only for loopback development endpoints', () async {
     final sessions = DentalSessionStore(storage: MemorySecureKeyValueStore());
     await sessions.save(
