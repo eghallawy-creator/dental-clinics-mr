@@ -165,6 +165,41 @@ The Android release job requests id-token: write only for this job and uses the 
 
 Grant the federated principal permission to impersonate only the dedicated service account. Grant that service account only the Google Play Console permissions needed to upload to Internal testing; do not grant production-release permission unless separately approved.
 
+Example WIF setup (replace the project and service-account placeholders; do not commit generated credentials):
+
+~~~bash
+export GCP_PROJECT_ID="<your-google-cloud-project-id>"
+export GCP_PROJECT_NUMBER="$(gcloud projects describe "$GCP_PROJECT_ID" --format='value(projectNumber)')"
+export WIF_POOL_ID="github-actions"
+export WIF_PROVIDER_ID="dental-clinics-mr"
+export GCP_SERVICE_ACCOUNT="dental-clinics-play-upload@$GCP_PROJECT_ID.iam.gserviceaccount.com"
+
+gcloud iam service-accounts create dental-clinics-play-upload --project="$GCP_PROJECT_ID"
+
+gcloud iam workload-identity-pools create "$WIF_POOL_ID" \
+  --project="$GCP_PROJECT_ID" --location="global" \
+  --display-name="GitHub Actions"
+
+gcloud iam workload-identity-pools providers create-oidc "$WIF_PROVIDER_ID" \
+  --project="$GCP_PROJECT_ID" --location="global" \
+  --workload-identity-pool="$WIF_POOL_ID" \
+  --display-name="Dental Clinics MR GitHub release" \
+  --issuer-uri="https://token.actions.githubusercontent.com" \
+  --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.ref=assertion.ref" \
+  --attribute-condition="assertion.repository == 'eghallawy-creator/dental-clinics-mr' && assertion.ref == 'refs/heads/main'"
+
+gcloud iam service-accounts add-iam-policy-binding "$GCP_SERVICE_ACCOUNT" \
+  --project="$GCP_PROJECT_ID" \
+  --role="roles/iam.workloadIdentityUser" \
+  --member="principalSet://iam.googleapis.com/projects/$GCP_PROJECT_NUMBER/locations/global/workloadIdentityPools/$WIF_POOL_ID/attribute.repository/eghallawy-creator/dental-clinics-mr"
+
+gcloud iam workload-identity-pools providers describe "$WIF_PROVIDER_ID" \
+  --project="$GCP_PROJECT_ID" --location="global" \
+  --workload-identity-pool="$WIF_POOL_ID" --format="value(name)"
+~~~
+
+Add the final provider resource name as the GCP_WORKLOAD_IDENTITY_PROVIDER repository/environment variable and the service-account email as GCP_SERVICE_ACCOUNT. Separately invite that service account in Play Console with only the app-level Internal-testing permissions required for uploads. The provider condition intentionally rejects dispatches from branches other than main.
+
 **Fallback only:** PLAY_STORE_JSON_KEY may contain a Google service-account JSON key if WIF is not configured. This is a long-lived credential: store it only as a protected secret, restrict its Play Console permissions, rotate it and revoke it when no longer needed. Never commit it.
 
 The Fastlane lane prefers GOOGLE_APPLICATION_CREDENTIALS from WIF when present; otherwise it requires the JSON fallback. The Android signing script writes the upload keystore to a temporary path outside the repository, creates ignored android/key.properties, and removes both after the run. Never commit a keystore, password, service-account JSON or key.properties.
