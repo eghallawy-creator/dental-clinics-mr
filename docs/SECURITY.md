@@ -46,10 +46,12 @@ The stacked review branch adds a development-only SeaweedFS S3 path:
 - S3 credentials are backend-only; mobile/web clients never receive object keys or presigned URLs.
 - `MedicalFiles` metadata is clinic-scoped, protected by Finbuckle filters, composite patient/staff foreign keys, PostgreSQL FORCE RLS and the startup policy guard.
 - The API checks a signed clinic identity, current staff status, patient membership, file signature and a 64 MiB maximum; it stores random opaque object keys and metadata-only audit events.
+- Before S3 persistence, the backend sends each upload to ClamAV over the clamd INSTREAM protocol. Only an explicit `OK` verdict is accepted; `FOUND` returns 422 and scanner outage, timeout or malformed responses fail closed with 503. CI includes a harmless EICAR test fixture, but runtime execution is pending because GitHub Actions runners are not currently allocated.
+- ClamAV is configured with an 80 MiB stream/file limit and a separate 180-second scan deadline. The development TCP port is loopback-only. ClamAV TCP is unencrypted; production must use a private service network or protected local socket/proxy, never a public or untrusted network.
 - S3 writes request SSE-S3 AES256. The lab injects a persistent KEK and wrapping passphrase from an ignored local file; production must use managed secret/KMS custody and a tested key-recovery/rotation plan.
 - Downloads are authorized through metadata before object reads and verified against stored size and SHA-256. Uploads register a transaction compensation to remove the S3 object when the metadata transaction fails.
 
-This is not production security: magic-byte checks are not malware scanning or deep file parsing; EXIF/DICOM de-identification, TLS S3 deployment, restricted service-account policy, durable orphan reconciliation, retention/deletion, object+database backup drills and encrypted offline cache are not complete. Do not use real patient files.
+This is not production security: magic-byte checks plus antivirus do not provide deep file parsing, safe PDF sanitization or EXIF/DICOM de-identification; production TLS S3 deployment, restricted service-account policy, durable orphan reconciliation, retention/deletion, object+database backup drills and encrypted offline cache are not complete. Do not use real patient files.
 
 ## Still required before clinical use
 
