@@ -146,6 +146,10 @@ public static class MedicalFileEndpoints
             {
                 clean = await scanner.IsCleanAsync(bytes, context.RequestAborted);
             }
+            catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+            {
+                throw;
+            }
             catch (Exception exception)
             {
                 logger.LogError(exception, "Medical file malware scanning is unavailable; upload rejected.");
