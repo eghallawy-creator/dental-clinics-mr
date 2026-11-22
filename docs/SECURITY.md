@@ -5,20 +5,24 @@
 ## Database isolation
 
 The API uses Finbuckle claim-based tenant resolution and EF Core query filters,
-plus PostgreSQL row-level security as the database boundary. The reviewed
-migration is `infra/migrations/20261121_postgres_rls_tenant_isolation.sql`.
+plus PostgreSQL row-level security as the database boundary. The ordered RLS boundary uses:
+- `20261121_postgres_rls_tenant_isolation.sql` for clinical tables and platform identity/audit.
+- `20261122_platform_subscription_management.sql` for the plan/subscription schema.
+- `20261122_platform_subscription_rls.sql` for platform-only plan/subscription access and restricted first-owner provisioning.
 
 - Each protected table uses `ENABLE ROW LEVEL SECURITY` and
   `FORCE ROW LEVEL SECURITY`.
-- Each table has a PERMISSIVE policy granted only to `dental_app`, plus a
-  RESTRICTIVE tenant/platform floor for `PUBLIC`. The floor prevents a future
-  permissive policy from widening access beyond the tenant boundary.
+- Each table has a PERMISSIVE policy granted only to `dental_app` and the
+  trusted `dental_migrator` bootstrap/migration login, plus a RESTRICTIVE
+  tenant/platform floor for `PUBLIC`. The floor prevents a future permissive
+  policy from widening access beyond the tenant boundary. The API never uses
+  the migrator login.
 - Clinic-owned policies compare the existing UUID `ClinicId` column to a
   transaction-local `app.clinic_id` value.
 - The shared clinic directory permits a clinic to resolve only its own row.
   Platform administrators can view/update clinic metadata, but not clinical rows.
-- PlatformAdmins and PlatformAuditEvents require the
-  transaction-local `app.actor_role=platform_admin`.
+- PlatformAdmins, PlatformAuditEvents, SubscriptionPlans and ClinicSubscriptions require a valid signed platform-admin context bound in PostgreSQL to the reserved all-zero platform tenant ID; a platform_admin role signed for an ordinary clinic ID is rejected.
+- Platform admins may INSERT a first clinic owner during provisioning, but the Staff policy's USING predicate remains clinic-scoped, so platform admins cannot SELECT, UPDATE or DELETE cross-clinic Staff rows. Boolean-only SECURITY DEFINER functions check duplicate email and first-owner eligibility; the latter requires a transaction-local target clinic and no existing Staff row.
 - Composite foreign keys include ClinicId, preventing cross-clinic references
   even when an attacker supplies a valid ID belonging to another clinic.
 
@@ -26,7 +30,7 @@ Every authenticated API route starts one transaction, sets tenant and role
 context with parameterized transaction-local settings, revalidates the account,
 and commits before the HTTP result is written. A DbCommandInterceptor rejects
 EF commands outside a transaction. SERIALIZABLE isolation is retained for
-staff provisioning, appointments and payments.
+staff and clinic provisioning, subscription assignment/cancellation, appointments and payments.
 
 ## Database roles
 
@@ -34,10 +38,10 @@ staff provisioning, appointments and payments.
 - `dental_migrator`: owns schema objects and applies migrations.
 - `dental_app`: runtime login only; no SUPERUSER, BYPASSRLS, ownership,
   schema CREATE or membership in privileged roles.
-- `dental_auth_definer`: NOLOGIN BYPASSRLS; column-level reads and five
+- `dental_auth_definer`: NOLOGIN BYPASSRLS; column-level reads and seven
   fixed-search-path SECURITY DEFINER functions for HMAC context validation,
-  secret-presence checks, exact-email login lookup and platform-only grouped
-  staff counts. Their search path pins `pg_temp` last.
+  secret-presence checks, exact-email login lookup, platform-only grouped staff
+  counts and a boolean-only platform duplicate-email check. Their search path pins `pg_temp` last.
 
 The API startup guard checks role flags, object ownership, the exact
 PERMISSIVE/RESTRICTIVE policy structure, unknown ClinicId-bearing tables, and
@@ -45,8 +49,9 @@ the allowlist of executable SECURITY DEFINER functions. It refuses to serve
 traffic if these checks drift.
 
 CI additionally runs the pinned pgrls auditor against the disposable PostgreSQL
-17 database. It lints the live catalog and runs Z3 cross-tenant SELECT and
-write proofs using `public.dental_current_clinic_id` as the project auth helper.
+17 database. It lints the live catalog and runs Z3 anonymous-read, cross-tenant
+SELECT/write and view-reachability proofs using
+`public.dental_current_clinic_id` as the project auth helper.
 The direct HMAC-aware PostgreSQL smoke tests remain authoritative for the
 application's custom transaction context.
 

@@ -39,6 +39,11 @@ jobs:
       DENTAL_MIGRATOR_DATABASE_URL: postgresql://dental_migrator:migrator_ci_password@127.0.0.1:5432/dental_demo
       DENTAL_SUPERUSER_DATABASE_URL: postgresql://dental_root:postgres_ci_root_password@127.0.0.1:5432/dental_demo
       DENTAL_JWT_SECRET: This_is_only_a_synthetic_CI_test_key_Change_Me_987654321
+      DENTAL_SYNC_RSA_PRIVATE_KEY_PATH: /tmp/dental-secrets/powersync-private.pem
+      DENTAL_SYNC_KEY_ID: dental-powersync-ci-v1
+      DENTAL_SYNC_ISSUER: dental-mr-sync
+      DENTAL_SYNC_AUDIENCE: dental-powersync
+      DENTAL_POWERSYNC_ENDPOINT: https://powersync.example.invalid
       DENTAL_JWT_ISSUER: dental-mr
       DENTAL_JWT_AUDIENCE: dental-app
       DENTAL_DEMO_SCHEMA: 'true'
@@ -51,6 +56,15 @@ jobs:
       DENTAL_TEST_BASE: http://127.0.0.1:5000
     steps:
       - uses: actions/checkout@v4
+      - name: Generate synthetic device-encryption and PowerSync signing keys
+        shell: bash
+        run: |
+          install -d -m 700 /tmp/dental-secrets
+          key="$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')"
+          echo "DENTAL_DEVICE_SECRET_ENCRYPTION_KEY=$key" >> "$GITHUB_ENV"
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 \
+            -out /tmp/dental-secrets/powersync-private.pem
+          chmod 600 /tmp/dental-secrets/powersync-private.pem
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
@@ -64,6 +78,12 @@ jobs:
         run: dotnet build backend/Dental.Api -c Release
       - name: Create synthetic schema with migrator role
         run: dotnet run --project backend/Dental.Api --configuration Release --no-build -- --ensure-demo-schema
+      - name: Apply platform subscription schema migration
+        env:
+          PGPASSWORD: ${{ env.DENTAL_DB_MIGRATOR_PASSWORD }}
+        run: |
+          psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
+            -f infra/migrations/20261122_platform_subscription_management.sql
       - name: Provision RLS signing secret after schema creation
         run: sh infra/postgres/provision-rls-secret.sh
       - name: Apply FORCE RLS and composite tenant constraints
@@ -72,8 +92,20 @@ jobs:
         run: |
           psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
             -f infra/migrations/20261121_postgres_rls_tenant_isolation.sql
+      - name: Apply platform subscription RLS policies and grants
+        env:
+          PGPASSWORD: ${{ env.DENTAL_DB_MIGRATOR_PASSWORD }}
+        run: |
+          psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
+            -f infra/migrations/20261122_platform_subscription_rls.sql
           psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
             -f infra/migrations/20261122_powersync_device_security.sql
+      - name: Apply append-only audit evidence permissions
+        env:
+          PGPASSWORD: ${{ env.DENTAL_DB_MIGRATOR_PASSWORD }}
+        run: |
+          psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
+            -f infra/migrations/20261122_audit_append_only.sql
       - name: Bootstrap synthetic tenants and platform administrator
         run: |
           DENTAL_BOOTSTRAP_EMAIL=clinic-a@example.invalid dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-demo
@@ -98,7 +130,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install pinned pgrls auditor
-        run: python -m pip install --disable-pip-version-check "pgrls==0.57.1"
+        run: python -m pip install --disable-pip-version-check "pgrls==0.57.1" cryptography==45.0.7
       - name: Audit PostgreSQL RLS catalog and prove tenant isolation
         shell: bash
         run: |
@@ -114,8 +146,12 @@ jobs:
           cross_tenant_status=$?
           pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode write --auth-function public.dental_current_clinic_id --format json --output artifacts/pgrls/write-isolation.json
           write_status=$?
-          printf 'pgrls exit codes: lint-sarif=%s lint-markdown=%s anon=%s cross-tenant=%s write=%s\\n' "$lint_sarif_status" "$lint_markdown_status" "$anon_status" "$cross_tenant_status" "$write_status"
-          if [ "$lint_sarif_status" -ne 0 ] || [ "$lint_markdown_status" -ne 0 ] || [ "$anon_status" -ne 0 ] || [ "$cross_tenant_status" -ne 0 ] || [ "$write_status" -ne 0 ]; then
+          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode escalation --format json --output artifacts/pgrls/role-escalation.json --probe
+          escalation_status=$?
+          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode reachability --format json --output artifacts/pgrls/view-reachability.json
+          reachability_status=$?
+          printf 'pgrls exit codes: lint-sarif=%s lint-markdown=%s anon=%s cross-tenant=%s write=%s escalation=%s reachability=%s\\n' "$lint_sarif_status" "$lint_markdown_status" "$anon_status" "$cross_tenant_status" "$write_status" "$escalation_status" "$reachability_status"
+          if [ "$lint_sarif_status" -ne 0 ] || [ "$lint_markdown_status" -ne 0 ] || [ "$anon_status" -ne 0 ] || [ "$cross_tenant_status" -ne 0 ] || [ "$write_status" -ne 0 ] || [ "$escalation_status" -ne 0 ] || [ "$reachability_status" -ne 0 ]; then
             exit 1
           fi
       - name: Upload pgrls audit reports

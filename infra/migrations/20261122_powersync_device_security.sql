@@ -56,7 +56,10 @@ BEGIN
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public."TrustedDevices"'::regclass AND conname = 'CK_TrustedDevices_SecretKeyVersion') THEN
         ALTER TABLE public."TrustedDevices" ADD CONSTRAINT "CK_TrustedDevices_SecretKeyVersion"
-            CHECK ("SecretKeyVersion" ~ '^v[1-9][0-9]{0,14}$') NOT VALID;
+            CHECK (char_length("SecretKeyVersion") BETWEEN 2 AND 16
+                   AND left("SecretKeyVersion", 1) = 'v'
+                   AND substring("SecretKeyVersion" from 2) ~ '^[1-9][0-9]{0,14}'
+                   AND regexp_replace(substring("SecretKeyVersion" from 2), '[0-9]', '', 'g') = '') NOT VALID;
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public."TrustedDevices"'::regclass AND conname = 'CK_TrustedDevices_SecretEnvelope') THEN
         ALTER TABLE public."TrustedDevices" ADD CONSTRAINT "CK_TrustedDevices_SecretEnvelope"
@@ -78,7 +81,8 @@ BEGIN
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public."SyncOperationReceipts"'::regclass AND conname = 'CK_SyncOperationReceipts_PayloadSha256') THEN
         ALTER TABLE public."SyncOperationReceipts" ADD CONSTRAINT "CK_SyncOperationReceipts_PayloadSha256"
-            CHECK ("PayloadSha256" ~ '^[0-9A-F]{64}$') NOT VALID;
+            CHECK (char_length("PayloadSha256") = 64
+                   AND regexp_replace("PayloadSha256", '[0-9A-F]', '', 'g') = '') NOT VALID;
     END IF;
 END
 $$;
@@ -130,7 +134,7 @@ ALTER TABLE public."TrustedDevices" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."TrustedDevices" FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS clinic_isolation ON public."TrustedDevices";
 DROP POLICY IF EXISTS clinic_isolation_floor ON public."TrustedDevices";
-CREATE POLICY clinic_isolation ON public."TrustedDevices" AS PERMISSIVE FOR ALL TO dental_app
+CREATE POLICY clinic_isolation ON public."TrustedDevices" AS PERMISSIVE FOR ALL TO dental_app, dental_migrator
     USING ("ClinicId" = (SELECT public.dental_current_clinic_id()))
     WITH CHECK ("ClinicId" = (SELECT public.dental_current_clinic_id()));
 CREATE POLICY clinic_isolation_floor ON public."TrustedDevices" AS RESTRICTIVE FOR ALL TO PUBLIC
@@ -141,7 +145,7 @@ ALTER TABLE public."SyncOperationReceipts" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."SyncOperationReceipts" FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS clinic_isolation ON public."SyncOperationReceipts";
 DROP POLICY IF EXISTS clinic_isolation_floor ON public."SyncOperationReceipts";
-CREATE POLICY clinic_isolation ON public."SyncOperationReceipts" AS PERMISSIVE FOR ALL TO dental_app
+CREATE POLICY clinic_isolation ON public."SyncOperationReceipts" AS PERMISSIVE FOR ALL TO dental_app, dental_migrator
     USING ("ClinicId" = (SELECT public.dental_current_clinic_id()))
     WITH CHECK ("ClinicId" = (SELECT public.dental_current_clinic_id()));
 CREATE POLICY clinic_isolation_floor ON public."SyncOperationReceipts" AS RESTRICTIVE FOR ALL TO PUBLIC

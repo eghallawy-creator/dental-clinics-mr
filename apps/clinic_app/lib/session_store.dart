@@ -28,14 +28,28 @@ class FlutterSecureKeyValueStore implements SecureKeyValueStore {
 }
 
 class DentalSession {
-  const DentalSession({required this.apiBaseUrl, required this.accessToken});
+  const DentalSession({
+    required this.apiBaseUrl,
+    required this.accessToken,
+    this.userId,
+    this.clinicId,
+    this.role,
+    this.userName,
+  });
 
   final String apiBaseUrl;
   final String accessToken;
+
+  /// Non-secret identity metadata used to locate and authorize an offline
+  /// database after process restart. The signed lease remains authoritative.
+  final String? userId;
+  final String? clinicId;
+  final String? role;
+  final String? userName;
 }
 
-/// Persists only the short-lived access token and its API origin.
-/// Passwords and clinical records are deliberately never stored here.
+/// Persists a short-lived access token, API origin and non-secret identity
+/// metadata. Passwords and clinical records are never stored here.
 class DentalSessionStore {
   const DentalSessionStore({
     SecureKeyValueStore storage = const FlutterSecureKeyValueStore(),
@@ -43,12 +57,20 @@ class DentalSessionStore {
 
   static const _tokenKey = 'dental_clinic_mr.session.access_token.v1';
   static const _apiBaseUrlKey = 'dental_clinic_mr.session.api_base_url.v1';
+  static const _userIdKey = 'dental_clinic_mr.session.user_id.v1';
+  static const _clinicIdKey = 'dental_clinic_mr.session.clinic_id.v1';
+  static const _roleKey = 'dental_clinic_mr.session.role.v1';
+  static const _userNameKey = 'dental_clinic_mr.session.user_name.v1';
 
   final SecureKeyValueStore _storage;
 
   Future<void> save({
     required String apiBaseUrl,
     required String accessToken,
+    String? userId,
+    String? clinicId,
+    String? role,
+    String? userName,
   }) async {
     final normalizedUrl = apiBaseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
     if (accessToken.trim().isEmpty) {
@@ -64,6 +86,18 @@ class DentalSessionStore {
 
     await _storage.write(_tokenKey, accessToken);
     await _storage.write(_apiBaseUrlKey, normalizedUrl);
+    await _writeOptional(_userIdKey, userId);
+    await _writeOptional(_clinicIdKey, clinicId);
+    await _writeOptional(_roleKey, role);
+    await _writeOptional(_userNameKey, userName);
+  }
+
+  Future<void> _writeOptional(String key, String? value) async {
+    if (value == null || value.trim().isEmpty) {
+      await _storage.delete(key);
+    } else {
+      await _storage.write(key, value.trim());
+    }
   }
 
   Future<DentalSession?> read() async {
@@ -73,12 +107,23 @@ class DentalSessionStore {
       await clear();
       return null;
     }
-    return DentalSession(apiBaseUrl: apiBaseUrl!, accessToken: token);
+    return DentalSession(
+      apiBaseUrl: apiBaseUrl!,
+      accessToken: token,
+      userId: await _storage.read(_userIdKey),
+      clinicId: await _storage.read(_clinicIdKey),
+      role: await _storage.read(_roleKey),
+      userName: await _storage.read(_userNameKey),
+    );
   }
 
   Future<void> clear() async {
     await _storage.delete(_tokenKey);
     await _storage.delete(_apiBaseUrlKey);
+    await _storage.delete(_userIdKey);
+    await _storage.delete(_clinicIdKey);
+    await _storage.delete(_roleKey);
+    await _storage.delete(_userNameKey);
   }
 
   static bool _isAllowedApiBaseUrl(String? value) {

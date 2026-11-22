@@ -20,6 +20,7 @@ var connection=config.GetConnectionString("Default")??throw new InvalidOperation
 var secret=config["DENTAL_JWT_SECRET"]??throw new InvalidOperationException("Set DENTAL_JWT_SECRET");
 if(Encoding.UTF8.GetByteCount(secret)<32)throw new InvalidOperationException("JWT key too short");
 RlsTenantContext.ValidateKey(config);
+DeviceSecretProtector.ValidateKey(config);
 var migratorConnection=config.GetConnectionString("Migrator");
 var bootstrapDbOptions=string.IsNullOrWhiteSpace(migratorConnection)
     ? null
@@ -39,6 +40,8 @@ builder.Services.AddDbContext<DentalDb>(o=>{
     o.AddInterceptors(new TenantCommandGuardInterceptor());
 });
 builder.Services.AddScoped<ClinicRlsTransactionFilter>();
+if (PowerSyncTokenService.IsConfigured(config))
+    builder.Services.AddSingleton(new PowerSyncTokenService(config));
 builder.Services.AddSingleton<IPasswordHasher<StaffUser>,PasswordHasher<StaffUser>>();
 builder.Services.AddSingleton<IPasswordHasher<PlatformAdmin>,PasswordHasher<PlatformAdmin>>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o=>{
@@ -58,6 +61,8 @@ builder.Services.AddAuthorization(o=>{
     o.AddPolicy("medical_write",p=>p.RequireRole(Roles.Owner,Roles.Dentist));
     o.AddPolicy("booking",p=>p.RequireRole(Roles.Owner,Roles.Dentist,Roles.Reception));
     o.AddPolicy("billing",p=>p.RequireRole(Roles.Owner,Roles.Accountant,Roles.Reception));
+    o.AddPolicy("clinic_staff",p=>p.RequireRole(Roles.Owner,Roles.Dentist,Roles.Assistant,Roles.Reception,Roles.Accountant));
+    o.AddPolicy("clinic_owner",p=>p.RequireRole(Roles.Owner));
     o.AddPolicy("platform_admin",p=>p.RequireRole(Roles.PlatformAdmin));
 });
 builder.Services.AddRateLimiter(o=>{
@@ -65,6 +70,9 @@ builder.Services.AddRateLimiter(o=>{
     o.AddPolicy("login",ctx=>RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString()??"unknown",
         _=>new FixedWindowRateLimiterOptions{PermitLimit=8,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));
+    o.AddPolicy("sync-token",ctx=>RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString()??"unknown",
+        _=>new FixedWindowRateLimiterOptions{PermitLimit=12,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));
 });
 builder.Services.AddProblemDetails();
 var app=builder.Build();
@@ -429,15 +437,18 @@ api.MapPost("/payments",async(CreatePayment input,ClaimsPrincipal user,DentalDb 
 
 api.MapStaffRoutes();
 api.MapSchedulingResources();
-api.MapAppointmentWorkflow();
-api.MapBillingDetails();
 api.MapLabCases();
 api.MapSyntheticImages();
 api.MapClinicalModules();
 api.MapAuditEvents();
 api.MapMedicalAlerts();
+api.MapAppointmentWorkflow();
+api.MapBillingDetails();
 api.MapPlatformAdminRoutes();
 api.MapFhirPreview();
+api.MapDeviceEndpoints();
+api.MapPowerSyncTokenEndpoints();
+api.MapPowerSyncSyncUploadEndpoints();
 await RlsStartupGuard.VerifyAsync(connection,app.Logger);
 app.Run();
 public sealed record Login(string Email,string Password);

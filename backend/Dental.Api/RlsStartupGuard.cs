@@ -12,6 +12,7 @@ public static class RlsStartupGuard
     private static readonly string[] RequiredTables =
     [
         "Clinics", "PlatformAdmins", "PlatformAuditEvents",
+        "SubscriptionPlans", "ClinicSubscriptions",
         "Staff", "Patients", "Visits", "DentalChairs", "Appointments",
         "Invoices", "Payments", "Audit", "MedicalAlerts", "ToothFindings",
         "TreatmentPlanItems", "LabCases", "SyntheticPatientImages",
@@ -23,6 +24,8 @@ public static class RlsStartupGuard
         "dental_lookup_staff_for_login",
         "dental_lookup_platform_admin_for_login",
         "dental_platform_clinic_staff_counts",
+        "dental_staff_email_exists",
+        "dental_is_first_owner_provisioning",
         "dental_context_is_valid",
         "dental_rls_secret_is_configured"
     ];
@@ -70,8 +73,9 @@ public static class RlsStartupGuard
                        WHERE p.polrelid = c.oid
                          AND p.polcmd = '*'
                          AND p.polpermissive
-                         AND cardinality(p.polroles) = 1
+                         AND cardinality(p.polroles) = 2
                          AND 'dental_app'::regrole::oid = ANY (p.polroles)
+                         AND 'dental_migrator'::regrole::oid = ANY (p.polroles)
                          AND CASE c.relname
                              WHEN 'Clinics' THEN
                                  coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_current_clinic_id%'
@@ -83,6 +87,20 @@ public static class RlsStartupGuard
                              WHEN 'PlatformAuditEvents' THEN
                                  coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_is_platform_admin%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_platform_admin%'
+                             WHEN 'SubscriptionPlans' THEN
+                                 coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_is_platform_admin%'
+                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_platform_admin%'
+                             WHEN 'ClinicSubscriptions' THEN
+                                 coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_is_platform_admin%'
+                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_platform_admin%'
+                             WHEN 'Staff' THEN
+                                 coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_current_clinic_id%'
+                                 AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') NOT LIKE '%dental_is_platform_admin%'
+                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_current_clinic_id%'
+                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_platform_admin%'
+                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_first_owner_provisioning%'
+                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%"Role"%'
+                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%owner%'
                              ELSE
                                  coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_current_clinic_id%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_current_clinic_id%'
@@ -107,6 +125,20 @@ public static class RlsStartupGuard
                              WHEN 'PlatformAuditEvents' THEN
                                  coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_is_platform_admin%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_platform_admin%'
+                             WHEN 'SubscriptionPlans' THEN
+                                 coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_is_platform_admin%'
+                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_platform_admin%'
+                             WHEN 'ClinicSubscriptions' THEN
+                                 coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_is_platform_admin%'
+                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_platform_admin%'
+                             WHEN 'Staff' THEN
+                                 coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_current_clinic_id%'
+                                 AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') NOT LIKE '%dental_is_platform_admin%'
+                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_current_clinic_id%'
+                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_platform_admin%'
+                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_first_owner_provisioning%'
+                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%"Role"%'
+                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%owner%'
                              ELSE
                                  coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_current_clinic_id%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_current_clinic_id%'
@@ -137,6 +169,28 @@ public static class RlsStartupGuard
             throw new InvalidOperationException(
                 "PostgreSQL RLS guard failed. Missing tables: [" + string.Join(", ", missing) +
                 "]; unsafe RLS/policy/ownership tables: [" + string.Join(", ", badTables) + "].");
+        }
+
+        await using (var subscriptionForeignKeys = new NpgsqlCommand("""
+            SELECT count(*)
+            FROM pg_constraint
+            WHERE conrelid = 'public."ClinicSubscriptions"'::regclass
+              AND contype = 'f'
+              AND convalidated
+              AND (
+                  (conname = 'FK_ClinicSubscriptions_Clinics_ClinicId'
+                   AND confrelid = 'public."Clinics"'::regclass)
+                  OR
+                  (conname = 'FK_ClinicSubscriptions_SubscriptionPlans_PlanId'
+                   AND confrelid = 'public."SubscriptionPlans"'::regclass)
+              )
+            """, connection))
+        {
+            var count = Convert.ToInt32(
+                await subscriptionForeignKeys.ExecuteScalarAsync(cancellationToken));
+            if (count != 2)
+                throw new InvalidOperationException(
+                    "ClinicSubscriptions must have validated restrictive foreign keys to Clinics and SubscriptionPlans.");
         }
 
         await using (var unknownTenantTableCommand = new NpgsqlCommand("""
@@ -253,6 +307,35 @@ public static class RlsStartupGuard
             var count = Convert.ToInt32(await helperCommand.ExecuteScalarAsync(cancellationToken));
             if (count != 2)
                 throw new InvalidOperationException("RLS helper functions are missing or have unexpected security mode.");
+        }
+
+        await using (var platformContextCommand = new NpgsqlCommand(
+            "SELECT pg_get_functiondef('public.dental_is_platform_admin()'::regprocedure)",
+            connection))
+        {
+            var definition = (string?)await platformContextCommand.ExecuteScalarAsync(cancellationToken);
+            if (definition is null ||
+                !definition.Contains(Security.PlatformTenantId, StringComparison.Ordinal) ||
+                !definition.Contains("app.clinic_id", StringComparison.Ordinal) ||
+                !definition.Contains("app.actor_role", StringComparison.Ordinal) ||
+                !definition.Contains("platform_admin", StringComparison.Ordinal) ||
+                !definition.Contains("dental_context_is_valid", StringComparison.Ordinal))
+                throw new InvalidOperationException(
+                    "RLS platform-admin helper must require a valid signature, platform role and reserved platform tenant ID.");
+        }
+
+        await using (var firstOwnerCommand = new NpgsqlCommand(
+            "SELECT pg_get_functiondef('public.dental_is_first_owner_provisioning(uuid)'::regprocedure)",
+            connection))
+        {
+            var definition = (string?)await firstOwnerCommand.ExecuteScalarAsync(cancellationToken);
+            if (definition is null ||
+                !definition.Contains("app.provisioning_clinic_id", StringComparison.Ordinal) ||
+                !definition.Contains("dental_is_platform_admin", StringComparison.Ordinal) ||
+                !definition.Contains("NOT EXISTS", StringComparison.Ordinal) ||
+                !definition.Contains("Staff", StringComparison.Ordinal))
+                throw new InvalidOperationException(
+                    "RLS first-owner helper must require a signed platform context, an explicit target clinic and no existing Staff rows.");
         }
 
         logger.LogInformation(

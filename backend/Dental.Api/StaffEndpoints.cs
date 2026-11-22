@@ -3,6 +3,7 @@ using System.Net.Mail;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Dental.Api;
 
@@ -65,7 +66,19 @@ public static class StaffEndpoints
             user.PasswordHash = hasher.HashPassword(user, input.Password);
             db.Staff.Add(user);
             Security.Audit(db, principal, "staff.created", "staff", user.Id);
-            await db.SaveChangesAsync();
+            try
+            {
+                await db.SaveChangesAsync();
+            }
+            catch (DbUpdateException exception) when (
+                exception.InnerException is PostgresException postgres &&
+                postgres.SqlState == "23505" &&
+                postgres.ConstraintName == "IX_Staff_EmailNormalized")
+            {
+                // Email is globally unique for unambiguous login, while RLS intentionally
+                // hides other clinics' Staff rows from this endpoint's duplicate pre-check.
+                return Results.Conflict(new { error = "email_already_used" });
+            }
 
             return Results.Created("/api/v1/staff", new { user.Id, user.Name, user.Role });
         }).RequireAuthorization(policy => policy.RequireRole(Roles.Owner))

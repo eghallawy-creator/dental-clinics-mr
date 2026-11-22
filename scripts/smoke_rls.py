@@ -61,16 +61,17 @@ FROM (
            count(p.oid) FILTER (
                WHERE p.polcmd = '*'
                  AND p.polpermissive
-                 AND cardinality(p.polroles) = 1
+                 AND cardinality(p.polroles) = 2
                  AND 'dental_app'::regrole::oid = ANY (p.polroles)
-           ) AS app_permissive,
+                 AND 'dental_migrator'::regrole::oid = ANY (p.polroles)
+           ) AS app_migrator_permissive,
            count(p.oid) FILTER (
                WHERE p.polcmd = '*'
                  AND NOT p.polpermissive
                  AND cardinality(p.polroles) = 1
                  AND 0::oid = ANY (p.polroles)
            ) AS public_restrictive
-    FROM unnest(ARRAY['Clinics', 'PlatformAdmins', 'PlatformAuditEvents', 'Staff', 'Patients', 'Visits', 'DentalChairs', 'Appointments', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts', 'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages', 'TrustedDevices', 'SyncOperationReceipts']::text[]) AS expected(name)
+    FROM unnest(ARRAY['Clinics', 'PlatformAdmins', 'PlatformAuditEvents', 'SubscriptionPlans', 'ClinicSubscriptions', 'Staff', 'Patients', 'Visits', 'DentalChairs', 'Appointments', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts', 'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages', 'TrustedDevices', 'SyncOperationReceipts']::text[]) AS expected(name)
     LEFT JOIN pg_class c
       ON c.relname = expected.name
      AND c.relnamespace = 'public'::regnamespace
@@ -78,11 +79,28 @@ FROM (
     GROUP BY expected.name
 ) AS policy_shape
 WHERE total_policies <> 2
-   OR app_permissive <> 1
+   OR app_migrator_permissive <> 1
    OR public_restrictive <> 1
 """)
 assert protected_policy_shape == "0", protected_policy_shape
-print("PASS: all protected tables have a dental_app permissive policy and PUBLIC restrictive floor")
+print("PASS: protected tables grant permissive RLS only to dental_app/dental_migrator and retain the PUBLIC restrictive floor")
+
+subscription_foreign_keys = run_psql(admin_url, """
+SELECT count(*)
+FROM pg_constraint
+WHERE conrelid = 'public."ClinicSubscriptions"'::regclass
+  AND contype = 'f'
+  AND convalidated
+  AND (
+      (conname = 'FK_ClinicSubscriptions_Clinics_ClinicId'
+       AND confrelid = 'public."Clinics"'::regclass)
+      OR
+      (conname = 'FK_ClinicSubscriptions_SubscriptionPlans_PlanId'
+       AND confrelid = 'public."SubscriptionPlans"'::regclass)
+  )
+""")
+assert subscription_foreign_keys == "2", subscription_foreign_keys
+print("PASS: subscription history has validated FKs to clinics and plans")
 
 assert run_psql(app_url, 'SELECT count(*) FROM public."Patients"') == "0"
 assert run_psql(app_url, 'SELECT count(*) FROM public."Clinics"') == "0"
@@ -166,13 +184,14 @@ COMMIT;
 """, expect_success=False)
 print("PASS: composite foreign key blocks A linking a visit to B patient")
 
-# Device keys and sync idempotency receipts are tenant-owned database records.
+# Trusted devices and append-only sync receipts are clinic-owned security records.
 device_a = str(uuid.uuid4())
 device_b = str(uuid.uuid4())
 device_a_row = str(uuid.uuid4())
 device_b_row = str(uuid.uuid4())
 client_id = str(uuid.uuid4())
-receipt_id = str(uuid.uuid4())
+receipt_a = str(uuid.uuid4())
+receipt_b = str(uuid.uuid4())
 nonce_hex = "00" * 12
 cipher_hex = "11" * 32
 tag_hex = "22" * 16
@@ -198,17 +217,23 @@ COMMIT;
 
 insert_trusted_device(clinic_a, staff_a, device_a_row, device_a, "RLS SYNTHETIC DEVICE A")
 insert_trusted_device(clinic_b, staff_b, device_b_row, device_b, "RLS SYNTHETIC DEVICE B")
-run_psql(app_url, f"""
+
+def insert_sync_receipt(clinic, device_id, receipt_id, client_id, operation_id):
+    signature = rls_signature(clinic, "owner")
+    run_psql(app_url, f"""
 BEGIN;
-SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.clinic_id', '{clinic}', true);
 SELECT set_config('app.actor_role', 'owner', true);
-SELECT set_config('app.clinic_signature', '{signature_a}', true);
+SELECT set_config('app.clinic_signature', '{signature}', true);
 INSERT INTO public."SyncOperationReceipts"
     ("Id", "ClinicId", "DeviceId", "ClientId", "ClientOperationId", "PayloadSha256", "CreatedAt")
 VALUES
-    ('{receipt_id}', '{clinic_a}', '{device_a}', '{client_id}', 1, '{payload_hash}', now());
+    ('{receipt_id}', '{clinic}', '{device_id}', '{client_id}', {operation_id}, '{payload_hash}', now());
 COMMIT;
 """)
+
+insert_sync_receipt(clinic_a, device_a, receipt_a, client_id, 1)
+insert_sync_receipt(clinic_b, device_b, receipt_b, str(uuid.uuid4()), 1)
 device_visibility = run_psql(app_url, f"""
 BEGIN;
 SELECT set_config('app.clinic_id', '{clinic_a}', true);
@@ -218,11 +243,13 @@ SELECT (SELECT count(*) FROM public."TrustedDevices" WHERE "DeviceId" = '{device
        || '|' ||
        (SELECT count(*) FROM public."TrustedDevices" WHERE "DeviceId" = '{device_b}')
        || '|' ||
-       (SELECT count(*) FROM public."SyncOperationReceipts" WHERE "DeviceId" = '{device_a}');
+       (SELECT count(*) FROM public."SyncOperationReceipts" WHERE "Id" = '{receipt_a}')
+       || '|' ||
+       (SELECT count(*) FROM public."SyncOperationReceipts" WHERE "Id" = '{receipt_b}');
 COMMIT;
 """).splitlines()
-assert device_visibility[-2] == "1|0|1", device_visibility
-print("PASS: trusted devices and sync receipts are visible only inside their clinic")
+assert device_visibility[-2] == "1|0|1|0", device_visibility
+print("PASS: trusted devices and sync receipts are isolated across clinics")
 
 run_psql(app_url, f"""
 BEGIN;
@@ -253,7 +280,7 @@ VALUES
     ('{uuid.uuid4()}', '{clinic_a}', '{device_b}', '{uuid.uuid4()}', 2, '{payload_hash}', now());
 COMMIT;
 """, expect_success=False)
-print("PASS: sync receipt cannot reference a device owned by another clinic")
+print("PASS: sync receipt cannot reference another clinic's device")
 
 run_psql(app_url, f"""
 BEGIN;
@@ -273,8 +300,8 @@ BEGIN;
 SELECT set_config('app.clinic_id', '{clinic_a}', true);
 SELECT set_config('app.actor_role', 'owner', true);
 SELECT set_config('app.clinic_signature', '{signature_a}', true);
-UPDATE public."SyncOperationReceipts" SET "PayloadSha256" = '{'B' * 64}'
-WHERE "Id" = '{receipt_id}';
+UPDATE public."SyncOperationReceipts" SET "PayloadSha256" = '{"B" * 64}'
+WHERE "Id" = '{receipt_a}';
 COMMIT;
 """, expect_success=False)
 print("PASS: sync receipts are append-only for the API role")
@@ -310,6 +337,22 @@ COMMIT;
 assert int(platform_role[-2]) >= 1, platform_role
 print("PASS: platform identity tables are isolated from clinic roles")
 
+forged_platform_signature = rls_signature(clinic_a, "platform_admin")
+forged_platform_visibility = run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{forged_platform_signature}', true);
+SELECT (SELECT count(*) FROM public."PlatformAdmins") || '|' ||
+       (SELECT count(*) FROM public."PlatformAuditEvents") || '|' ||
+       (SELECT count(*) FROM public."SubscriptionPlans") || '|' ||
+       (SELECT count(*) FROM public."ClinicSubscriptions") || '|' ||
+       (SELECT count(*) FROM public."Clinics");
+COMMIT;
+""").splitlines()
+assert forged_platform_visibility[-2] == "0|0|0|0|1", forged_platform_visibility
+print("PASS: a signed platform_admin role cannot escalate from a clinic tenant ID")
+
 assert run_psql(app_url, """
 SELECT count(*) FROM public.dental_lookup_staff_for_login('CLINIC-A@EXAMPLE.INVALID')
 """) == "1"
@@ -323,5 +366,215 @@ COMMIT;
 """).splitlines()
 assert int(counts[-2]) >= 2, counts
 print("PASS: only approved SECURITY DEFINER functions expose login identity and grouped counts")
+
+
+# Platform-only subscription tables and narrowly scoped first-owner provisioning.
+provisioned_staff_id = str(uuid.uuid4())
+provisioned_email = "RLS-PROVISIONED-" + uuid.uuid4().hex.upper() + "@EXAMPLE.INVALID"
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{platform_signature}', true);
+SELECT set_config('app.provisioning_clinic_id', '{clinic_a}', true);
+INSERT INTO public."Staff"
+    ("Id", "ClinicId", "Name", "EmailNormalized", "PasswordHash", "Role", "Active")
+VALUES
+    ('{provisioned_staff_id}', '{clinic_a}', 'RLS SYNTHETIC OWNER',
+     '{provisioned_email}', 'SYNTHETIC HASH ONLY', 'owner', true);
+COMMIT;
+""")
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{platform_signature}', true);
+SELECT set_config('app.provisioning_clinic_id', '{clinic_a}', true);
+INSERT INTO public."Staff"
+    ("Id", "ClinicId", "Name", "EmailNormalized", "PasswordHash", "Role", "Active")
+VALUES
+    ('{uuid.uuid4()}', '{clinic_a}', 'RLS SECOND OWNER MUST FAIL',
+     'RLS-SECOND-OWNER@example.invalid', 'SYNTHETIC HASH ONLY', 'owner', true);
+COMMIT;
+""", expect_success=False)
+print("PASS: platform context can create exactly the first owner, not a second Staff row")
+
+platform_cannot_read_staff = run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{platform_signature}', true);
+SELECT count(*) FROM public."Staff" WHERE "EmailNormalized" = '{provisioned_email}';
+COMMIT;
+""").splitlines()
+assert platform_cannot_read_staff[-2] == "0", platform_cannot_read_staff
+
+# A platform context must not update or delete a clinic's Staff row.
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{platform_signature}', true);
+UPDATE public."Staff"
+SET "Name" = 'RLS PLATFORM UPDATE MUST NOT APPLY'
+WHERE "Id" = '{provisioned_staff_id}';
+DELETE FROM public."Staff" WHERE "Id" = '{provisioned_staff_id}';
+COMMIT;
+""")
+clinic_can_read_provisioned_owner = run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+SELECT count(*) || '|' || min("Name") FROM public."Staff" WHERE "EmailNormalized" = '{provisioned_email}';
+COMMIT;
+""").splitlines()
+assert clinic_can_read_provisioned_owner[-2] == "1|RLS SYNTHETIC OWNER", clinic_can_read_provisioned_owner
+email_exists_platform = run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{platform_signature}', true);
+SELECT CASE WHEN public.dental_staff_email_exists('{provisioned_email}') THEN 'true' ELSE 'false' END;
+COMMIT;
+""").splitlines()
+assert email_exists_platform[-2] == "true", email_exists_platform
+email_exists_clinic = run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+SELECT CASE WHEN public.dental_staff_email_exists('{provisioned_email}') THEN 'true' ELSE 'false' END;
+COMMIT;
+""").splitlines()
+assert email_exists_clinic[-2] == "false", email_exists_clinic
+print("PASS: platform may provision one clinic owner but cannot read cross-clinic Staff rows")
+
+plan_id = str(uuid.uuid4())
+subscription_id = str(uuid.uuid4())
+plan_code = "rls-smoke-" + uuid.uuid4().hex[:10]
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{platform_signature}', true);
+INSERT INTO public."SubscriptionPlans"
+    ("Id", "Code", "Name", "Description", "MonthlyPriceMru", "MaxUsers",
+     "Active", "CreatedAt", "UpdatedAt")
+VALUES
+    ('{plan_id}', '{plan_code}', 'RLS synthetic plan', NULL, 19.00, 3,
+     true, now(), now());
+INSERT INTO public."ClinicSubscriptions"
+    ("Id", "ClinicId", "PlanId", "Status", "MonthlyPriceMru", "MaxUsers",
+     "StartsAt", "TrialEndsAt", "EndsAt", "IsCurrent", "CreatedAt", "UpdatedAt")
+VALUES
+    ('{subscription_id}', '{clinic_a}', '{plan_id}', 'active', 19.00, 3,
+     now(), NULL, NULL, true, now(), now());
+COMMIT;
+""")
+clinic_subscription_visibility = run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+SELECT (SELECT count(*) FROM public."SubscriptionPlans") || '|' ||
+       (SELECT count(*) FROM public."ClinicSubscriptions");
+COMMIT;
+""").splitlines()
+assert clinic_subscription_visibility[-2] == "0|0", clinic_subscription_visibility
+platform_subscription_visibility = run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{platform_signature}', true);
+SELECT (SELECT count(*) FROM public."SubscriptionPlans") || '|' ||
+       (SELECT count(*) FROM public."ClinicSubscriptions");
+COMMIT;
+""").splitlines()
+assert platform_subscription_visibility[-2] == "1|1", platform_subscription_visibility
+
+# Database constraints protect subscription invariants even if an API validation
+# path is bypassed or a future writer is added.
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{platform_signature}', true);
+INSERT INTO public."SubscriptionPlans"
+    ("Id", "Code", "Name", "MonthlyPriceMru", "MaxUsers", "Active", "CreatedAt", "UpdatedAt")
+VALUES
+    ('{uuid.uuid4()}', 'bad--plan', 'Invalid slug', 1.00, 1, true, now(), now());
+COMMIT;
+""", expect_success=False)
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{platform_signature}', true);
+INSERT INTO public."ClinicSubscriptions"
+    ("Id", "ClinicId", "PlanId", "Status", "MonthlyPriceMru", "MaxUsers",
+     "StartsAt", "IsCurrent", "CreatedAt", "UpdatedAt")
+VALUES
+    ('{uuid.uuid4()}', '{clinic_b}', '{plan_id}', 'trial', 1.00, 1,
+     now(), true, now(), now());
+COMMIT;
+""", expect_success=False)
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{platform_signature}', true);
+INSERT INTO public."ClinicSubscriptions"
+    ("Id", "ClinicId", "PlanId", "Status", "MonthlyPriceMru", "MaxUsers",
+     "StartsAt", "TrialEndsAt", "EndsAt", "IsCurrent", "CreatedAt", "UpdatedAt")
+VALUES
+    ('{uuid.uuid4()}', '{clinic_b}', '{plan_id}', 'trial', 1.00, 1,
+     now(), now() + interval '14 days', now() + interval '7 days', true, now(), now());
+COMMIT;
+""", expect_success=False)
+print("PASS: database constraints reject malformed plan codes and invalid trial windows")
+
+# A valid HMAC and platform_admin role are insufficient unless the reserved
+# all-zero platform tenant ID is also used.
+wrong_platform_signature = rls_signature(clinic_a, "platform_admin")
+wrong_platform_context = run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{wrong_platform_signature}', true);
+SELECT CASE WHEN public.dental_is_platform_admin() THEN 'true' ELSE 'false' END || '|' ||
+       (SELECT count(*) FROM public."Clinics") || '|' ||
+       (SELECT count(*) FROM public."SubscriptionPlans") || '|' ||
+       (SELECT count(*) FROM public."ClinicSubscriptions");
+COMMIT;
+""").splitlines()
+assert wrong_platform_context[-2] == "false|1|0|0", wrong_platform_context
+print("PASS: platform-admin role cannot escape a clinic context without the reserved platform tenant ID")
+
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+INSERT INTO public."SubscriptionPlans"
+    ("Id", "Code", "Name", "MonthlyPriceMru", "MaxUsers", "Active", "CreatedAt", "UpdatedAt")
+VALUES
+    ('{uuid.uuid4()}', 'forbidden-clinic-plan', 'Forbidden', 1.00, 1, true, now(), now());
+COMMIT;
+""", expect_success=False)
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+INSERT INTO public."ClinicSubscriptions"
+    ("Id", "ClinicId", "PlanId", "Status", "MonthlyPriceMru", "MaxUsers",
+     "StartsAt", "IsCurrent", "CreatedAt", "UpdatedAt")
+VALUES
+    ('{uuid.uuid4()}', '{clinic_a}', '{plan_id}', 'active', 1.00, 1,
+     now(), true, now(), now());
+COMMIT;
+""", expect_success=False)
+print("PASS: subscription plans and assignments are visible/writable only to signed platform admins")
 
 print("All direct PostgreSQL RLS smoke tests passed.")
