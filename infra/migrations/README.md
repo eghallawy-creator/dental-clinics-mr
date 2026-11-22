@@ -7,7 +7,7 @@ with the root or migration login. Use distinct roles:
 - `dental_migrator`: owns schema objects and applies reviewed migrations.
 - `dental_app`: runtime API login; no SUPERUSER, BYPASSRLS, table ownership,
   schema CREATE, or membership in either privileged role.
-- `dental_auth_definer`: NOLOGIN BYPASSRLS role. It owns six reviewed SECURITY DEFINER functions and has column-level SELECT on
+- `dental_auth_definer`: NOLOGIN BYPASSRLS role. It owns seven reviewed SECURITY DEFINER functions and has column-level SELECT on
   authentication fields, normalized staff email and the RLS signing secret
   needed by those functions.
 
