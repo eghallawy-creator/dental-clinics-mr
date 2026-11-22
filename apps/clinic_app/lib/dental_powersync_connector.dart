@@ -18,6 +18,7 @@ class DentalPowerSyncConnector extends ps.PowerSyncBackendConnector {
   }) {
     final uri = Uri.tryParse(powerSyncEndpoint);
     if (uri == null || !uri.hasAuthority || uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty || uri.query.isNotEmpty || uri.fragment.isNotEmpty ||
         (uri.scheme != 'https' &&
             !(uri.scheme == 'http' &&
                 (uri.host == 'localhost' ||
@@ -55,7 +56,12 @@ class DentalPowerSyncConnector extends ps.PowerSyncBackendConnector {
         {'deviceId': deviceId},
       ) as Map<String, dynamic>;
     } on DentalApiException catch (exception) {
-      if (exception.statusCode == 403) await onDeviceRejected?.call();
+      final errorCode = exception.body is Map
+          ? (exception.body as Map)['error']
+          : null;
+      if (exception.statusCode == 403 && errorCode == 'device_not_active') {
+        await onDeviceRejected?.call();
+      }
       rethrow;
     }
     if (response['deviceId'] != deviceId) {
@@ -109,13 +115,13 @@ class DentalPowerSyncConnector extends ps.PowerSyncBackendConnector {
         // Never clear the PowerSync CRUD queue before the server has committed it.
         await transaction.complete();
       } on DentalApiException catch (exception) {
-        if (exception.statusCode == 403) {
-          await onDeviceRejected?.call();
-          rethrow;
-        }
         final body = exception.body is Map
             ? Map<String, dynamic>.from(exception.body as Map)
             : <String, dynamic>{};
+        if (exception.statusCode == 403 && body['error'] == 'device_not_active') {
+          await onDeviceRejected?.call();
+          rethrow;
+        }
 
         if (exception.statusCode == 409 &&
             body['error'] == 'sync_retry_same_transaction') {
