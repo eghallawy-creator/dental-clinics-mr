@@ -53,6 +53,8 @@ Le même test EF accepte une base synthétique vide via `DENTAL_TEST_POSTGRES_CO
 | Billing, refunds, queue, waitlist | 60 علامة تحقق ناجحة / 60 validations | `artifacts/api-smoke/smoke_business.txt` |
 | Sync upload API | 5 مجموعات تحقق ناجحة / 5 groupes de validations | `artifacts/api-smoke/smoke_sync.txt`؛ لا تشمل خدمة النسخ عن بعد / hors réplication distante |
 | Production transport | حالتان ناجحتان / 2 scénarios réussis | `artifacts/transport/`؛ HTTPS ورفض انتحال proxy و`no-store` / HTTPS, confiance proxy explicite et absence de cache |
+| Direct PostgreSQL RLS | 24 علامة تحقق ناجحة، 23 جدولًا و46 سياسة / 24 validations, 23 tables et 46 politiques | `artifacts/direct-rls.txt`؛ قراءات وكتابات وأدوار وقيود فعلية / lectures, écritures, rôles et contraintes réels |
+| EF migration lifecycle | ترقية وتراجع وإعادة ترقية ناجحة / montée, retour arrière et réapplication réussis | `scripts/drill_migrations.sh`؛ يحافظ تراجع سياسات الأمان على المنع الافتراضي / rétrogradation avec accès applicatif révoqué |
 
 أُصلحت أثناء التنفيذ ثلاثة أعطال فعلية: توفير مسؤول المنصة كان يحاول الكتابة باستخدام دور تشغيل يملك القراءة فقط؛ مسار اختيار مرضى الفوترة فُقد عند استخراج نقاط النهاية؛ ونقل ملكية دوال SECURITY DEFINER أزال صلاحية تنفيذ الدور المخصص للترحيلات. أُعيد تشغيل مجموعات HTTP بعد الإصلاحات على قاعدة اصطناعية أعيد إنشاؤها باستخدام ترحيلات EF، وتُختبر صلاحيات الدور المخصص للترحيلات في تمرين الترقية والتراجع.
 

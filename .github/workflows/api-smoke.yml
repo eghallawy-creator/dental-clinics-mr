@@ -106,7 +106,8 @@ jobs:
       - name: Verify production HTTPS and proxy boundaries
         run: python3 scripts/smoke_transport.py
       - name: Execute direct PostgreSQL RLS tests
-        run: python3 scripts/smoke_rls.py
+        shell: bash
+        run: python3 scripts/smoke_rls.py | tee artifacts/api-smoke/direct-rls.txt
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
