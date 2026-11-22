@@ -187,6 +187,7 @@ public sealed class SyncOperationReceipt {
         get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
         set=>TenantId=value==Guid.Empty?string.Empty:value.ToString("D");
     }
+    public Guid DeviceId {get;set;}
     public Guid ClientId {get;set;}
     public int ClientOperationId {get;set;}
     public string PayloadSha256 {get;set;}="";
@@ -472,7 +473,7 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<TrustedDevice>().Property(x=>x.SecretKeyVersion).HasMaxLength(16).IsRequired();
         b.Entity<TrustedDevice>().Property(x=>x.Version).IsConcurrencyToken();
         b.Entity<SyncOperationReceipt>().HasKey(x=>x.Id);
-        b.Entity<SyncOperationReceipt>().HasIndex(x=>new{x.TenantId,x.ClientId,x.ClientOperationId}).IsUnique();
+        b.Entity<SyncOperationReceipt>().HasIndex(x=>new{x.TenantId,x.DeviceId,x.ClientId,x.ClientOperationId}).IsUnique();
         b.Entity<SyncOperationReceipt>().Property(x=>x.PayloadSha256).HasMaxLength(64).IsRequired();
         b.Entity<AuditEvent>().HasKey(x=>x.Id);
         b.Entity<AuditEvent>().HasIndex(x=>new{x.TenantId,x.Timestamp});
