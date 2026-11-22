@@ -88,6 +88,14 @@ database exists but its key is missing. It can create an AES-256-GCM encrypted
 recovery bundle protected by a separate high-entropy recovery code. Restoring
 the bundle restores the database key but creates a new installation ID. Tests
 cover wrong/tampered recovery codes and encrypted database backup-file reopen.
+A chunked AES-256-GCM backup/restore helper is now implemented for the
+already-encrypted SQLite file. It derives a separate backup key from the
+database key, authenticates each chunk with clinic-bound associated data,
+rejects tampering and wrong-clinic restores, and writes through temporary files.
+Synthetic tests cover multi-chunk backup, new-device recovery and tampering.
+The helper is not yet connected to backup UI/scheduling or platform-specific
+restore drills.
+
 The recovery-code presentation flow, key rotation, platform hardening and
 production backup/restore orchestration are not yet integrated.
 
@@ -136,7 +144,8 @@ patient data is stored locally.
 - [ ] Add recovery-code UX, key rotation and secure database migration/deletion.
 - [ ] Test interrupted sync, partial upload, duplicate delivery and two-device edits.
 - [ ] Validate encrypted release builds on Android, iOS and Windows.
-- [ ] Run production encrypted backup/restore and key-recovery drills.
+- [x] Add chunked AES-256-GCM encrypted backup/restore helper and synthetic multi-chunk/tamper tests.
+- [ ] Connect backup helper to UI/scheduling and run production Android/iOS/Windows restore and key-recovery drills.
 - [ ] Complete independent security, clinical and Mauritanian data-protection review.
 
 No production clinical data or production deployment is permitted until all
