@@ -10,8 +10,8 @@ vendor the service monorepo.
 
 - A dedicated PostgreSQL database `powersync_fake` contains only
   `fake_patients` with a `clinic_id` UUID and synthetic demographic fields.
-- The only Sync Stream query filters by the signed clinic claim and an explicit
-  role allowlist (`owner`, `dentist`, `assistant`, `reception`). Accountants
+- The only Sync Stream query requires the signed `scope=sync` and clinic claims,
+  plus an explicit role allowlist (`owner`, `dentist`, `assistant`, `reception`). Accountants
   are intentionally excluded from this clinical-demographics stream.
 - The PowerSync service validates short-lived RS256 tokens using the API's
   public JWKS. A small nginx sidecar serves a temporary copy of the public key;
