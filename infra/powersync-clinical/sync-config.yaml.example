@@ -11,6 +11,7 @@ streams:
     query: |
       SELECT
         "Id" AS id,
+        "OperationId" AS operation_id,
         "Name" AS name,
         "Phone" AS phone,
         "Version" AS version,
@@ -24,6 +25,7 @@ streams:
     query: |
       SELECT
         "Id" AS id,
+        "OperationId" AS operation_id,
         "PatientId" AS patient_id,
         "ToothFdi" AS tooth_fdi,
         "ClinicalNote" AS clinical_note,
@@ -37,6 +39,7 @@ streams:
     query: |
       SELECT
         "Id" AS id,
+        "OperationId" AS operation_id,
         "PatientId" AS patient_id,
         "DentistId" AS dentist_id,
         "ChairId" AS chair_id,
@@ -87,8 +90,9 @@ streams:
     query: |
       SELECT
         "Id" AS id,
+        "OperationId" AS operation_id,
         "PatientId" AS patient_id,
-        "TotalMru" AS total_mru,
+        "TotalMru"::text AS total_mru,
         "Description" AS description
       FROM "Invoices"
       WHERE "ClinicId" = auth.parameter('clinic_id')
@@ -99,8 +103,9 @@ streams:
     query: |
       SELECT
         "Id" AS id,
+        "OperationId" AS operation_id,
         "InvoiceId" AS invoice_id,
-        "AmountMru" AS amount_mru,
+        "AmountMru"::text AS amount_mru,
         "Method" AS method
       FROM "Payments"
       WHERE "ClinicId" = auth.parameter('clinic_id')
@@ -111,6 +116,7 @@ streams:
     query: |
       SELECT
         "Id" AS id,
+        "OperationId" AS operation_id,
         "PatientId" AS patient_id,
         "Category" AS category,
         "Name" AS name,
@@ -144,10 +150,11 @@ streams:
     query: |
       SELECT
         "Id" AS id,
+        "OperationId" AS operation_id,
         "PatientId" AS patient_id,
         "ToothFdi" AS tooth_fdi,
         "ProcedureName" AS procedure_name,
-        "FeeMru" AS fee_mru,
+        "FeeMru"::text AS fee_mru,
         "Status" AS status,
         "Version" AS version,
         "CreatedAt" AS created_at
@@ -160,12 +167,13 @@ streams:
     query: |
       SELECT
         "Id" AS id,
+        "OperationId" AS operation_id,
         "PatientId" AS patient_id,
         "LabName" AS lab_name,
         "CaseType" AS case_type,
         "ToothFdi" AS tooth_fdi,
         "Shade" AS shade,
-        "FeeMru" AS fee_mru,
+        "FeeMru"::text AS fee_mru,
         "Note" AS note,
         "Status" AS status,
         "Version" AS version,
