@@ -177,3 +177,19 @@ No production signing keys, Play service-account credentials, Apple team/API cre
 After PR #47 is reviewed and merged to the default branch, use .github/workflows/mobile-app-release.yml through GitHub Actions → Run workflow. Select the destination, enter a unique positive build number and explicitly confirm the upload. The workflow requires the protected android-release or ios-release Environment, with required reviewers and the documented secrets configured. Android uploads to Play Internal as a draft; iOS uploads to TestFlight. It does not publish a public production release.
 
 The workflow cannot be dispatched from this Draft PR branch: GitHub requires workflow_dispatch definitions to exist on the default branch. Do not merge just to enable it; merge only after owner approval and all release gates pass.
+
+
+### Generate and commit dependency lockfiles
+
+Run once on a working machine with the pinned toolchain, review the generated diffs, and commit both lockfiles before any signed release:
+
+~~~bash
+cd apps/clinic_app
+flutter pub get
+cd ../..
+bundle lock
+git diff -- apps/clinic_app/pubspec.lock Gemfile.lock
+git ls-files --error-unmatch apps/clinic_app/pubspec.lock Gemfile.lock
+~~~
+
+Do not use pub upgrade for this release-preparation step. The release workflow checks that both lockfiles are tracked by Git; it will reject a lockfile generated ephemerally during the same CI run.
