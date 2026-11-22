@@ -11,8 +11,10 @@ schema-drift checks and restore rehearsal are approved.
 
 
 `20261122_powersync_clinical_sync.sql` is an additive draft for the existing
-`TrustedDevices` registry, stable `SyncOperationReceipts` and the new
-`Visits.OperationId` idempotency key. It is not auto-applied and does not
+`TrustedDevices` registry, clinic-global stable `SyncOperationReceipts` and the new
+`Visits.OperationId` idempotency key. Operation UUIDs are unique per clinic,
+not per device, so a restored queue replayed from a replacement device cannot
+apply the same mutation twice. It is not auto-applied and does not
 create an EF Core migration baseline. Review the exact production schema,
 tenant RLS policies, backup/restore plan and rollback strategy before controlled
 execution. Do not apply the older `SyncDevices` draft from PR #38: it describes
