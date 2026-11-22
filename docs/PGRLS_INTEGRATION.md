@@ -5,7 +5,7 @@
 The uploaded `pgrls 0.57.1` source archive was reviewed under its MIT license.
 The application does not vendor the 755-file upstream tree. CI installs the
 pinned PyPI package `pgrls==0.57.1` and audits the disposable PostgreSQL 17
-database after the clinic RLS migration and synthetic tenant bootstrap.
+database after the core clinic RLS migration, platform subscription RLS migration and synthetic tenant bootstrap.
 
 - `pgrls lint` inspects the live PostgreSQL catalog and emits SARIF + Markdown.
 - `pgrls verify --mode anon` asks Z3 to prove that an unauthenticated caller
@@ -41,7 +41,8 @@ PostgreSQL integration test. It uses synthetic clinics and verifies:
 - writes stamped for another clinic are rejected;
 - composite foreign keys prevent cross-clinic clinical references;
 - transaction-local context does not survive commit;
-- platform-only identity tables reject clinic-owner access.
+- platform identity, plan and subscription tables reject clinic-owner access;
+- a signed platform context can insert a first clinic owner without gaining Staff read access.
 
 The startup guard independently checks that the permissive policy targets
 exactly `dental_app` and the trusted `dental_migrator` bootstrap/migration role,
