@@ -12,6 +12,8 @@ on:
       - 'scripts/validate_offsite_s3_host.py'
       - 'scripts/validate_restic_source.py'
       - 'scripts/test_offsite_s3_host.py'
+      - 'scripts/drill_clinic_recovery_synthetic.py'
+      - 'scripts/test_clinic_recovery_synthetic.py'
   push:
     branches: [main]
     paths:
@@ -23,6 +25,8 @@ on:
       - 'scripts/validate_offsite_s3_host.py'
       - 'scripts/validate_restic_source.py'
       - 'scripts/test_offsite_s3_host.py'
+      - 'scripts/drill_clinic_recovery_synthetic.py'
+      - 'scripts/test_clinic_recovery_synthetic.py'
   workflow_dispatch:
 
 concurrency:
@@ -50,6 +54,12 @@ jobs:
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
 
+      - name: Test isolated two-clinic recovery contract (SQLite synthetic only)
+        env:
+          DENTAL_CLINIC_RECOVERY_DRILL_CONFIRM: SYNTHETIC_ONLY
+        run: |
+          python3 scripts/test_clinic_recovery_synthetic.py
+          python3 scripts/drill_clinic_recovery_synthetic.py --report "${{ runner.temp }}/clinic-recovery-contract.json"
       - name: Check script syntax and opt-in safety guard
         run: |
           bash -n scripts/drill_pgbackrest_synthetic.sh
@@ -92,6 +102,14 @@ jobs:
           DENTAL_BACKUP_S3_DRILL_REPORT: ${{ runner.temp }}/pgbackrest-s3-drill-result.json
         run: bash scripts/drill_pgbackrest_s3_synthetic.sh
 
+      - name: Upload two-clinic synthetic recovery contract evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: clinic-recovery-contract-evidence
+          path: ${{ runner.temp }}/clinic-recovery-contract.json
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Upload machine-readable remote S3 PITR evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
