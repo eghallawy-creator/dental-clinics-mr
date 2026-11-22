@@ -82,7 +82,6 @@ app.UseRateLimiter();
 app.UseMultiTenant();
 app.UseAuthentication();
 app.UseAuthorization();
-app.UseAuthorization();
 if(args.Contains("--ensure-demo-schema")){
     if(!app.Environment.IsDevelopment()||config["DENTAL_DEMO_SCHEMA"]!="true")
         throw new InvalidOperationException("Demo schema bootstrap is Development-only");
@@ -438,6 +437,8 @@ api.MapPost("/payments",async(CreatePayment input,ClaimsPrincipal user,DentalDb 
 }).RequireAuthorization("billing").WithMetadata(new TenantTransactionMetadata(IsolationLevel.Serializable));
 
 api.MapMedicalFiles();
+api.MapAppointmentWorkflow();
+api.MapBillingDetails();
 api.MapStaffRoutes();
 api.MapSchedulingResources();
 api.MapLabCases();
