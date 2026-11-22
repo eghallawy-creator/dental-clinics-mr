@@ -1,0 +1,64 @@
+# pgrls integration — PostgreSQL clinic isolation
+
+## What is integrated
+
+The uploaded `pgrls 0.57.1` source archive was reviewed under its MIT license.
+The application does not vendor the 755-file upstream tree. CI installs the
+pinned PyPI package `pgrls==0.57.1` and audits the disposable PostgreSQL 17
+database after the clinic RLS migration and synthetic tenant bootstrap.
+
+- `pgrls lint` inspects the live PostgreSQL catalog and emits SARIF + Markdown.
+- `pgrls verify --mode anon` asks Z3 to prove that an unauthenticated caller
+  cannot read protected rows.
+- `pgrls verify --mode cross-tenant` asks Z3 to prove that a clinic cannot
+  read another clinic's rows.
+- `pgrls verify --mode write` asks Z3 to prove that a clinic cannot insert,
+  update or delete another clinic's rows.
+- `pgrls.toml` declares `ClinicId` as the project tenant discriminator and
+  allowlists only `public.DentalRlsSecrets` from the generic no-RLS table rule.
+  That table contains the HMAC key, is not clinic data, and is not readable by
+  `dental_app`.
+
+The verifier receives `public.dental_current_clinic_id` as the custom auth
+function. Its identity is treated as the authenticated clinic identity in the
+cross-tenant/write proof. The verifier's output is retained as a CI artifact.
+
+## Why the upstream pytest fixture is not used directly
+
+The upstream `pgrls.testing` fixture assumes PostgREST's
+`request.jwt.claims` GUC and role-switching convention. This application
+instead requires three transaction-local settings
+(`app.clinic_id`, `app.actor_role`, `app.clinic_signature`) and validates
+them with an HMAC key unavailable to `dental_app`. Using the upstream fixture
+unchanged would test the wrong authentication boundary.
+
+The existing `scripts/smoke_rls.py` therefore remains the live, HMAC-aware
+PostgreSQL integration test. It uses synthetic clinics and verifies:
+
+- the runtime role cannot bypass RLS or create schema objects;
+- no tenant context and invalid HMAC context fail closed;
+- clinic A cannot read clinic B's patient;
+- writes stamped for another clinic are rejected;
+- composite foreign keys prevent cross-clinic clinical references;
+- transaction-local context does not survive commit;
+- platform-only identity tables reject clinic-owner access.
+
+The startup guard independently checks the expected role-scoped permissive
+policy plus the PUBLIC restrictive floor on every protected relation.
+
+## Interpretation and limits
+
+A `LEAK` from `pgrls verify` fails CI. The proof is scoped to the
+`ClinicId` tenant axis and the supplied auth helper. Platform control-plane
+tables use a separate platform-admin predicate; any `UNVERIFIED` result for
+those tables must be reviewed alongside the direct platform-role smoke test
+and `RlsStartupGuard`. CI does not use `--strict` until those separate
+control-plane predicates have an explicit verifier model.
+
+The linter is configured to fail on error-severity findings. Lower-severity
+findings remain visible in the Markdown/SARIF artifacts for review. Neither
+static analysis nor synthetic tests replace independent penetration testing,
+a production migration rehearsal, restore drills, privacy/legal review, or
+explicit release approval.
+
+No real patient data or production database is used by this workflow.

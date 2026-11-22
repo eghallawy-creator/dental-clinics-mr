@@ -15,4 +15,15 @@ jobs:
           dotnet-version: '10.0.x'
       - run: dotnet restore backend/Dental.Api/Dental.Api.csproj
       - run: dotnet build backend/Dental.Api/Dental.Api.csproj -c Release --no-restore
-      - run: dotnet test backend/Dental.Api.Tests/Dental.Api.Tests.csproj -c Release
+      - run: dotnet test backend/Dental.Api.Tests/Dental.Api.Tests.csproj -c Release --filter 'Category!=Docker'
+
+  postgres-container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test EF tenant isolation against disposable PostgreSQL 17
+        run: dotnet test backend/Dental.Api.Tests/Dental.Api.Tests.csproj -c Release --filter 'Category=Docker'

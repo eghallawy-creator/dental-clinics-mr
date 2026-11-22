@@ -8,11 +8,13 @@ The API uses Finbuckle claim-based tenant resolution and EF Core query filters,
 plus PostgreSQL row-level security as the database boundary. The reviewed
 migration is `infra/migrations/20261121_postgres_rls_tenant_isolation.sql`.
 
-- Each clinic-owned table uses `ENABLE ROW LEVEL SECURITY` and
+- Each protected table uses `ENABLE ROW LEVEL SECURITY` and
   `FORCE ROW LEVEL SECURITY`.
-- Policies compare the existing UUID `ClinicId` column to a transaction-local
-  `app.clinic_id` value.
-- Each protected relation has a permissive policy for `dental_app` and `dental_migrator` plus a restrictive `PUBLIC` tenant floor; any future permissive policy remains constrained by the floor.
+- Each table has a PERMISSIVE policy granted only to `dental_app`, plus a
+  RESTRICTIVE tenant/platform floor for `PUBLIC`. The floor prevents a future
+  permissive policy from widening access beyond the tenant boundary.
+- Clinic-owned policies compare the existing UUID `ClinicId` column to a
+  transaction-local `app.clinic_id` value.
 - The shared clinic directory permits a clinic to resolve only its own row.
   Platform administrators can view/update clinic metadata, but not clinical rows.
 - PlatformAdmins and PlatformAuditEvents require the
@@ -32,13 +34,21 @@ staff provisioning, appointments and payments.
 - `dental_migrator`: owns schema objects and applies migrations.
 - `dental_app`: runtime login only; no SUPERUSER, BYPASSRLS, ownership,
   schema CREATE or membership in privileged roles.
-- `dental_auth_definer`: NOLOGIN BYPASSRLS; column-level reads and three
-  fixed-search-path SECURITY DEFINER functions for exact-email login lookup
-  and platform-only grouped staff counts.
+- `dental_auth_definer`: NOLOGIN BYPASSRLS; column-level reads and five
+  fixed-search-path SECURITY DEFINER functions for HMAC context validation,
+  secret-presence checks, exact-email login lookup and platform-only grouped
+  staff counts. Their search path pins `pg_temp` last.
 
-The API startup guard checks role flags, object ownership, all protected tables
-and policies, unknown ClinicId-bearing tables, and the allowlist of executable
-SECURITY DEFINER functions. It refuses to serve traffic if these checks drift.
+The API startup guard checks role flags, object ownership, the exact
+PERMISSIVE/RESTRICTIVE policy structure, unknown ClinicId-bearing tables, and
+the allowlist of executable SECURITY DEFINER functions. It refuses to serve
+traffic if these checks drift.
+
+CI additionally runs the pinned pgrls auditor against the disposable PostgreSQL
+17 database. It lints the live catalog and runs Z3 cross-tenant SELECT and
+write proofs using `public.dental_current_clinic_id` as the project auth helper.
+The direct HMAC-aware PostgreSQL smoke tests remain authoritative for the
+application's custom transaction context.
 
 ## Medical file storage prototype
 
@@ -51,7 +61,7 @@ The stacked review branch adds a development-only SeaweedFS S3 path:
 - ClamAV is configured with an 80 MiB stream/file limit, 128 MiB scan limit, 5-second connection deadline and separate 180-second scan deadline. The local lab disables concurrent signature reload to reduce peak memory; scans may pause briefly during reload and the API fails closed. The development TCP port is loopback-only. ClamAV TCP is unencrypted; production must use a private service network or protected local socket/proxy, never a public or untrusted network.
 - S3 writes request SSE-S3 AES256, and the API rejects write/read operations unless SeaweedFS confirms AES256 in the response. The lab injects a persistent KEK and wrapping passphrase from an ignored local file; production must use managed secret/KMS custody and a tested key-recovery/rotation plan.
 - Medical-file list/upload/download require HTTPS except Development requests whose Host and remote peer are both loopback. List/upload/download metadata responses are no-store. Upload buffers are zeroed on all return paths; download buffers and transfer slots are retained only until response completion and then released/zeroed.
-- Downloads are authorized through metadata before object reads and verified against stored size and SHA-256. Upload compensation is registered before S3 PUT to cover ambiguous network outcomes and metadata transaction rollback.
+- Downloads are authorized through metadata before object reads and verified against stored size and SHA-256. Upload compensation is registered before S3 PUT. It runs for definite pre-commit failures and known PostgreSQL serialization/deadlock aborts. If a generic connection/commit failure leaves the database commit outcome ambiguous, the object is deliberately retained rather than risk deleting a committed medical file; durable orphan reconciliation is still required.
 
 This is not production security: magic-byte checks plus antivirus do not provide deep file parsing, safe PDF sanitization or EXIF/DICOM de-identification; production TLS S3 deployment, restricted service-account policy, durable orphan reconciliation, retention/deletion, object+database backup drills and encrypted offline cache are not complete. Do not use real patient files.
 
