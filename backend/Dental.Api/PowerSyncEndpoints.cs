@@ -89,7 +89,7 @@ public static class PowerSyncEndpoints
             var clinicId = Security.Clinic(user);
             var actorId = Security.Actor(user);
             var device = await db.SyncDevices.AsNoTracking()
-                .FirstOrDefaultAsync(x => x.Id == deviceId);
+                .FirstOrDefaultAsync(x => x.Id == deviceId && x.TenantId == clinicId.ToString("D"));
             if (!SyncDeviceRules.CanView(device, clinicId, actorId, user.IsInRole(Roles.Owner)))
                 return Results.NotFound();
             return Results.Ok(new
@@ -118,7 +118,7 @@ public static class PowerSyncEndpoints
             // violation is converted to a generic conflict below without reading
             // the other clinic's device row.
             var existing = await db.SyncDevices
-                .SingleOrDefaultAsync(x => x.Id == input.DeviceId);
+                .SingleOrDefaultAsync(x => x.Id == input.DeviceId && x.TenantId == clinicId.ToString("D"));
             if (existing is not null)
             {
                 if (!SyncDeviceRules.CanIssueToken(existing, clinicId, staffId))
@@ -194,7 +194,7 @@ public static class PowerSyncEndpoints
             if (activeStaff is null)
                 return Results.Forbid();
 
-            var device = await db.SyncDevices.FirstOrDefaultAsync(x => x.Id == input.DeviceId);
+            var device = await db.SyncDevices.FirstOrDefaultAsync(x => x.Id == input.DeviceId && x.TenantId == clinicId.ToString("D"));
             if (!SyncDeviceRules.CanIssueToken(device, clinicId, staffId))
                 return Results.Forbid();
 
