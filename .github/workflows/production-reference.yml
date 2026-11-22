@@ -37,3 +37,7 @@ jobs:
         run: python3 --version
       - name: Run static reference safety tests
         run: python3 -m unittest discover -s tests -p "test_production_reference.py" -v
+      - name: Compile and test read-only host preflight
+        run: |
+          python3 -m py_compile infra/production/host_preflight.py
+          python3 -m unittest discover -s infra/production -p "test_host_preflight.py" -v
