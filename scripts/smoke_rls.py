@@ -128,7 +128,7 @@ FROM (
                  AND cardinality(p.polroles) = 1
                  AND 0::oid = ANY (p.polroles)
            ) AS public_restrictive
-    FROM unnest(ARRAY['Clinics', 'PlatformAdmins', 'PlatformAuditEvents', 'SubscriptionPlans', 'ClinicSubscriptions', 'Staff', 'Patients', 'Visits', 'DentalChairs', 'Appointments', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts', 'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages', 'TrustedDevices', 'SyncOperationReceipts', 'MedicationRequests']::text[]) AS expected(name)
+    FROM unnest(ARRAY['Clinics', 'PlatformAdmins', 'PlatformAuditEvents', 'SubscriptionPlans', 'ClinicSubscriptions', 'Staff', 'Patients', 'Visits', 'DentalChairs', 'Appointments', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts', 'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages', 'TrustedDevices', 'SyncOperationReceipts', 'MedicationRequests', 'FiscalPeriods', 'LedgerAccounts', 'JournalEntries', 'JournalLines']::text[]) AS expected(name)
     LEFT JOIN pg_class c
       ON c.relname = expected.name
      AND c.relnamespace = 'public'::regnamespace
@@ -149,7 +149,7 @@ FROM unnest(ARRAY[
     'ClinicSubscriptions', 'Staff', 'Patients', 'Visits', 'DentalChairs',
     'Appointments', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts',
     'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages',
-    'TrustedDevices', 'SyncOperationReceipts', 'MedicationRequests'
+    'TrustedDevices', 'SyncOperationReceipts', 'MedicationRequests', 'FiscalPeriods', 'LedgerAccounts', 'JournalEntries', 'JournalLines'
 ]::text[]) AS expected(name)
 LEFT JOIN pg_class c
   ON c.relname = expected.name
@@ -157,7 +157,7 @@ LEFT JOIN pg_class c
 WHERE c.oid IS NULL OR NOT c.relrowsecurity OR NOT c.relforcerowsecurity
 """)
 assert rls_flags == "0", rls_flags
-print("PASS: all 20 protected relations have ENABLE and FORCE ROW LEVEL SECURITY")
+print("PASS: all 25 protected relations have ENABLE and FORCE ROW LEVEL SECURITY")
 
 dangerous_privileges = run_psql(app_url, """
 SELECT count(*)
@@ -166,7 +166,7 @@ FROM unnest(ARRAY[
     'ClinicSubscriptions', 'Staff', 'Patients', 'Visits', 'DentalChairs',
     'Appointments', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts',
     'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages',
-    'TrustedDevices', 'SyncOperationReceipts', 'MedicationRequests'
+    'TrustedDevices', 'SyncOperationReceipts', 'MedicationRequests', 'FiscalPeriods', 'LedgerAccounts', 'JournalEntries', 'JournalLines'
 ]::text[]) AS protected(table_name)
 WHERE has_table_privilege(
           current_user, format('public.%I', table_name), 'TRUNCATE')
@@ -250,6 +250,78 @@ WHERE conrelid = 'public."TreatmentPlanItems"'::regclass
 """)
 assert treatment_billing_constraints == "2", treatment_billing_constraints
 print("PASS: treatment billing has a validated clinic-composite invoice FK and billing-state constraint")
+
+finance_foreign_keys = run_psql(admin_url, """
+SELECT count(*)
+FROM pg_constraint
+WHERE convalidated AND contype='f'
+  AND (
+      (conrelid='public."FiscalPeriods"'::regclass AND conname IN (
+          'FK_FiscalPeriods_Clinics_ClinicId','FK_FiscalPeriods_Staff_ClinicId_ClosedBy'))
+      OR
+      (conrelid='public."LedgerAccounts"'::regclass AND conname IN (
+          'FK_LedgerAccounts_Clinics_ClinicId','FK_LedgerAccounts_LedgerAccounts_ClinicId_ParentAccountId'))
+      OR
+      (conrelid='public."JournalEntries"'::regclass AND conname IN (
+          'FK_JournalEntries_Clinics_ClinicId','FK_JournalEntries_FiscalPeriods_ClinicId_FiscalPeriodId',
+          'FK_JournalEntries_Staff_ClinicId_CreatedBy','FK_JournalEntries_Staff_ClinicId_PostedBy',
+          'FK_JournalEntries_JournalEntries_ClinicId_ReversalOfId'))
+      OR
+      (conrelid='public."JournalLines"'::regclass AND conname IN (
+          'FK_JournalLines_Clinics_ClinicId','FK_JournalLines_JournalEntries_ClinicId_JournalEntryId',
+          'FK_JournalLines_LedgerAccounts_ClinicId_AccountId'))
+  )
+""")
+assert finance_foreign_keys == "12", finance_foreign_keys
+print("PASS: PCM ledger relations have 12 validated same-clinic foreign keys")
+
+finance_checks = run_psql(admin_url, """
+SELECT count(*)
+FROM pg_constraint
+WHERE convalidated AND contype='c'
+  AND (
+      (conrelid='public."FiscalPeriods"'::regclass AND conname IN (
+          'CK_FiscalPeriods_DateRange','CK_FiscalPeriods_Status','CK_FiscalPeriods_ClosedState','CK_FiscalPeriods_Version'))
+      OR
+      (conrelid='public."LedgerAccounts"'::regclass AND conname IN (
+          'CK_LedgerAccounts_AccountClass','CK_LedgerAccounts_NormalBalance','CK_LedgerAccounts_Code',
+          'CK_LedgerAccounts_Name','CK_LedgerAccounts_PcmVersion'))
+      OR
+      (conrelid='public."JournalEntries"'::regclass AND conname IN (
+          'CK_JournalEntries_Status','CK_JournalEntries_PostedState','CK_JournalEntries_Description',
+          'CK_JournalEntries_EntryNumber','CK_JournalEntries_Version'))
+      OR
+      (conrelid='public."JournalLines"'::regclass AND conname IN (
+          'CK_JournalLines_LineNumber','CK_JournalLines_Amounts','CK_JournalLines_Description'))
+  )
+""")
+assert finance_checks == "17", finance_checks
+print("PASS: PCM ledger data-integrity constraints are validated")
+
+finance_triggers = run_psql(admin_url, """
+SELECT count(*)
+FROM pg_trigger
+WHERE NOT tgisinternal AND (
+    (tgrelid='public."LedgerAccounts"'::regclass AND tgname='dental_guard_ledger_account')
+    OR (tgrelid='public."JournalLines"'::regclass AND tgname='dental_guard_journal_line')
+    OR (tgrelid='public."JournalEntries"'::regclass AND tgname='dental_guard_journal_entry_update')
+    OR (tgrelid='public."FiscalPeriods"'::regclass AND tgname='dental_guard_fiscal_period_update')
+)
+""")
+assert finance_triggers == "4", finance_triggers
+print("PASS: database posting, reversal, immutability and period triggers are installed")
+
+finance_privileges = run_psql(admin_url, """
+SELECT has_table_privilege('dental_app','public."JournalLines"','SELECT')::text || '|' ||
+       has_table_privilege('dental_app','public."JournalLines"','INSERT')::text || '|' ||
+       has_table_privilege('dental_app','public."JournalLines"','UPDATE')::text || '|' ||
+       has_any_column_privilege('dental_app','public."JournalLines"','UPDATE')::text || '|' ||
+       has_table_privilege('dental_app','public."JournalLines"','DELETE')::text || '|' ||
+       has_column_privilege('dental_app','public."JournalEntries"','Status','UPDATE')::text || '|' ||
+       has_column_privilege('dental_app','public."JournalEntries"','AccountingDate','UPDATE')::text
+""")
+assert finance_privileges == "true|true|false|false|false|true|false", finance_privileges
+print("PASS: journal lines are append-only and journal posting exposes only lifecycle columns")
 
 medication_privileges = run_psql(admin_url, """
 SELECT has_table_privilege('dental_app', 'public."MedicationRequests"', 'SELECT')::text || '|' ||
@@ -401,6 +473,148 @@ VALUES
 COMMIT;
 """, expect_success=False)
 print("PASS: clinic A cannot post a payment against clinic B invoice")
+
+# PCM ledger fixtures prove that periods, accounts, journals and lines remain
+# clinic-scoped, and that journal line content is append-only to the API role.
+period_a, period_b = str(uuid.uuid4()), str(uuid.uuid4())
+account_a, account_b = str(uuid.uuid4()), str(uuid.uuid4())
+entry_a = str(uuid.uuid4())
+
+def insert_period(clinic, period_id, code):
+    run_psql(admin_url, f"""
+SELECT set_config('app.actor_role','owner',false);
+INSERT INTO public."FiscalPeriods"
+    ("Id","ClinicId","Code","StartsOn","EndsOn","Status","Version","CreatedAt","UpdatedAt")
+VALUES
+    ('{period_id}','{clinic}','{code}','2026-01-01','2026-12-31','open',1,now(),now());
+""")
+
+def insert_ledger_account(clinic, account_id, code):
+    run_psql(admin_url, f"""
+SELECT set_config('app.actor_role','owner',false);
+INSERT INTO public."LedgerAccounts"
+    ("Id","ClinicId","Code","Name","AccountClass","NormalBalance","PcmVersion",
+     "IsPostable","Active","CreatedAt","UpdatedAt")
+VALUES
+    ('{account_id}','{clinic}','{code}','RLS synthetic account',5,'debit','PCM96',true,true,now(),now());
+""")
+
+insert_period(clinic_a, period_a, "RLS-2026-A")
+insert_period(clinic_b, period_b, "RLS-2026-B")
+insert_ledger_account(clinic_a, account_a, "RLS-CASH-A")
+insert_ledger_account(clinic_b, account_b, "RLS-CASH-B")
+
+run_psql(admin_url, f"""
+SELECT set_config('app.actor_role','owner',false);
+INSERT INTO public."JournalEntries"
+    ("Id","ClinicId","FiscalPeriodId","OperationId","EntryNumber","AccountingDate",
+     "Description","SourceType","CreatedBy")
+VALUES
+    ('{entry_a}','{clinic_a}','{period_a}','{uuid.uuid4()}','RLS-JRN-A',
+     '2026-11-22','RLS synthetic draft','manual','{staff_a}');
+""")
+
+# Under clinic A context, clinic B master rows are invisible.
+ledger_visibility = run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id','{clinic_a}',true);
+SELECT set_config('app.actor_role','owner',true);
+SELECT set_config('app.clinic_signature','{signature_a}',true);
+SELECT (SELECT count(*) FROM public."FiscalPeriods" WHERE "Id"='{period_a}')
+       || '|' ||
+       (SELECT count(*) FROM public."FiscalPeriods" WHERE "Id"='{period_b}')
+       || '|' ||
+       (SELECT count(*) FROM public."LedgerAccounts" WHERE "Id"='{account_a}')
+       || '|' ||
+       (SELECT count(*) FROM public."LedgerAccounts" WHERE "Id"='{account_b}');
+COMMIT;
+""")
+assert ledger_visibility == "1|0|1|0", ledger_visibility
+print("PASS: clinic A cannot read clinic B fiscal periods or ledger accounts")
+
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id','{clinic_a}',true);
+SELECT set_config('app.actor_role','owner',true);
+SELECT set_config('app.clinic_signature','{signature_a}',true);
+INSERT INTO public."JournalEntries"
+    ("Id","ClinicId","FiscalPeriodId","OperationId","EntryNumber","AccountingDate",
+     "Description","SourceType","CreatedBy")
+VALUES
+    ('{uuid.uuid4()}','{clinic_a}','{period_b}','{uuid.uuid4()}','RLS-CROSS-PERIOD',
+     '2026-11-22','Cross clinic period FK test','manual','{staff_a}');
+COMMIT;
+""", expect_success=False)
+print("PASS: clinic A cannot create a journal entry against clinic B period")
+
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id','{clinic_a}',true);
+SELECT set_config('app.actor_role','owner',true);
+SELECT set_config('app.clinic_signature','{signature_a}',true);
+INSERT INTO public."JournalLines"
+    ("Id","ClinicId","JournalEntryId","AccountId","LineNumber","Description","DebitMru","CreditMru")
+VALUES
+    ('{uuid.uuid4()}','{clinic_a}','{entry_a}','{account_b}',1,'Cross clinic account FK test',10,0);
+COMMIT;
+""", expect_success=False)
+print("PASS: clinic A cannot attach a journal line to clinic B ledger account")
+
+line_a = str(uuid.uuid4())
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id','{clinic_a}',true);
+SELECT set_config('app.actor_role','owner',true);
+SELECT set_config('app.clinic_signature','{signature_a}',true);
+INSERT INTO public."JournalLines"
+    ("Id","ClinicId","JournalEntryId","AccountId","LineNumber","Description","DebitMru","CreditMru")
+VALUES
+    ('{line_a}','{clinic_a}','{entry_a}','{account_a}',1,'Append-only test line',10,0);
+COMMIT;
+""")
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id','{clinic_a}',true);
+SELECT set_config('app.actor_role','owner',true);
+SELECT set_config('app.clinic_signature','{signature_a}',true);
+UPDATE public."JournalLines" SET "DebitMru"=20 WHERE "Id"='{line_a}';
+COMMIT;
+""", expect_success=False)
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id','{clinic_a}',true);
+SELECT set_config('app.actor_role','owner',true);
+SELECT set_config('app.clinic_signature','{signature_a}',true);
+DELETE FROM public."JournalLines" WHERE "Id"='{line_a}';
+COMMIT;
+""", expect_success=False)
+print("PASS: journal lines are append-only for the runtime role")
+
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id','{clinic_a}',true);
+SELECT set_config('app.actor_role','owner',true);
+SELECT set_config('app.clinic_signature','{signature_a}',true);
+UPDATE public."JournalEntries"
+SET "Status"='posted',"PostedAt"=now(),"PostedBy"='{staff_a}',
+    "Version"="Version"+1,"UpdatedAt"=now()
+WHERE "Id"='{entry_a}';
+COMMIT;
+""", expect_success=False)
+print("PASS: database trigger rejects an unbalanced journal posting")
+
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id','{clinic_a}',true);
+SELECT set_config('app.actor_role','owner',true);
+SELECT set_config('app.clinic_signature','{signature_a}',true);
+UPDATE public."FiscalPeriods"
+SET "Status"='closed',"ClosedAt"=now(),"ClosedBy"='{staff_a}',
+    "Version"="Version"+1,"UpdatedAt"=now()
+WHERE "Id"='{period_a}';
+COMMIT;
+""", expect_success=False)
+print("PASS: database trigger prevents closing a period with draft journal entries")
 
 # Medication requests must be tenant-scoped and tied to a same-clinic patient and prescriber.
 medication_a = str(uuid.uuid4())
@@ -609,7 +823,7 @@ COMMIT;
 print("PASS: sync receipts are append-only for the API role")
 
 # Audit history and sync receipts must not be mutable or truncatable by the API.
-for table in ("Audit", "PlatformAuditEvents", "SyncOperationReceipts"):
+for table in ("Audit", "PlatformAuditEvents", "SyncOperationReceipts", "JournalLines"):
     run_psql(
         app_url,
         f'UPDATE public."{table}" SET "Id" = "Id" WHERE false',
@@ -625,7 +839,7 @@ for table in ("Audit", "PlatformAuditEvents", "SyncOperationReceipts"):
         f'TRUNCATE TABLE public."{table}"',
         expect_success=False,
     )
-print("PASS: Audit, PlatformAuditEvents and SyncOperationReceipts reject UPDATE, DELETE and TRUNCATE")
+print("PASS: audit, sync evidence and journal lines reject UPDATE, DELETE and TRUNCATE")
 
 assert run_psql(migrator_url, 'SELECT count(*) FROM public."Patients"') == "0"
 print("PASS: FORCE ROW LEVEL SECURITY also applies to the table owner without tenant context")
@@ -956,7 +1170,7 @@ print("PASS: sync operation receipts cannot be deleted by dental_app")
 
 for table in ("Audit", "PlatformAuditEvents", "SyncOperationReceipts"):
     run_psql(app_url, f'TRUNCATE TABLE public."{table}"', expect_success=False)
-print("PASS: API role cannot TRUNCATE audit or sync evidence tables")
+print("PASS: API role cannot TRUNCATE audit, sync evidence or journal lines")
 
 
 print("All direct PostgreSQL RLS smoke tests passed.")

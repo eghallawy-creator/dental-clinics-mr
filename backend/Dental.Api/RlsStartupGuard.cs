@@ -16,7 +16,8 @@ public static class RlsStartupGuard
         "Staff", "Patients", "Visits", "DentalChairs", "Appointments",
         "Invoices", "Payments", "Audit", "MedicalAlerts", "ToothFindings",
         "TreatmentPlanItems", "LabCases", "SyntheticPatientImages",
-        "TrustedDevices", "SyncOperationReceipts", "MedicationRequests"
+        "TrustedDevices", "SyncOperationReceipts", "MedicationRequests",
+        "FiscalPeriods", "LedgerAccounts", "JournalEntries", "JournalLines"
     ];
 
     private static readonly string[] ApprovedDefinerFunctions =
@@ -214,7 +215,8 @@ public static class RlsStartupGuard
             FROM (VALUES
                 ('Audit'),
                 ('PlatformAuditEvents'),
-                ('SyncOperationReceipts')
+                ('SyncOperationReceipts'),
+                ('JournalLines')
             ) AS append_only(table_name)
             WHERE NOT has_table_privilege(
                       current_user, format('public.%I', table_name), 'SELECT')
@@ -240,7 +242,7 @@ public static class RlsStartupGuard
                 await appendOnlyCommand.ExecuteScalarAsync(cancellationToken));
             if (unsafeCount != 0)
                 throw new InvalidOperationException(
-                    "RLS append-only guard failed: dental_app must have only SELECT/INSERT on Audit, PlatformAuditEvents and SyncOperationReceipts.");
+                    "RLS append-only guard failed: dental_app must have only SELECT/INSERT on Audit, PlatformAuditEvents, SyncOperationReceipts and JournalLines.");
         }
 
         await using (var subscriptionForeignKeys = new NpgsqlCommand("""
@@ -336,6 +338,114 @@ public static class RlsStartupGuard
             if (!allowed)
                 throw new InvalidOperationException(
                     "dental_app must have SELECT/INSERT and only lifecycle-column UPDATE on MedicationRequests; content UPDATE, DELETE and TRUNCATE are forbidden.");
+        }
+
+        await using (var financeForeignKeys = new NpgsqlCommand("""
+            SELECT count(*)
+            FROM pg_constraint
+            WHERE convalidated
+              AND contype='f'
+              AND (
+                  (conrelid='public."FiscalPeriods"'::regclass AND conname IN (
+                      'FK_FiscalPeriods_Clinics_ClinicId',
+                      'FK_FiscalPeriods_Staff_ClinicId_ClosedBy'))
+                  OR
+                  (conrelid='public."LedgerAccounts"'::regclass AND conname IN (
+                      'FK_LedgerAccounts_Clinics_ClinicId',
+                      'FK_LedgerAccounts_LedgerAccounts_ClinicId_ParentAccountId'))
+                  OR
+                  (conrelid='public."JournalEntries"'::regclass AND conname IN (
+                      'FK_JournalEntries_Clinics_ClinicId',
+                      'FK_JournalEntries_FiscalPeriods_ClinicId_FiscalPeriodId',
+                      'FK_JournalEntries_Staff_ClinicId_CreatedBy',
+                      'FK_JournalEntries_Staff_ClinicId_PostedBy',
+                      'FK_JournalEntries_JournalEntries_ClinicId_ReversalOfId'))
+                  OR
+                  (conrelid='public."JournalLines"'::regclass AND conname IN (
+                      'FK_JournalLines_Clinics_ClinicId',
+                      'FK_JournalLines_JournalEntries_ClinicId_JournalEntryId',
+                      'FK_JournalLines_LedgerAccounts_ClinicId_AccountId'))
+              )
+            """, connection))
+        {
+            var count = Convert.ToInt32(await financeForeignKeys.ExecuteScalarAsync(cancellationToken));
+            if (count != 12)
+                throw new InvalidOperationException(
+                    "PCM ledger tables must have all 12 validated clinic-scoped foreign keys.");
+        }
+
+        await using (var financeChecks = new NpgsqlCommand("""
+            SELECT count(*)
+            FROM pg_constraint
+            WHERE convalidated AND contype='c'
+              AND (
+                  (conrelid='public."FiscalPeriods"'::regclass AND conname IN (
+                      'CK_FiscalPeriods_DateRange','CK_FiscalPeriods_Status',
+                      'CK_FiscalPeriods_ClosedState','CK_FiscalPeriods_Version'))
+                  OR
+                  (conrelid='public."LedgerAccounts"'::regclass AND conname IN (
+                      'CK_LedgerAccounts_AccountClass','CK_LedgerAccounts_NormalBalance',
+                      'CK_LedgerAccounts_Code','CK_LedgerAccounts_Name','CK_LedgerAccounts_PcmVersion'))
+                  OR
+                  (conrelid='public."JournalEntries"'::regclass AND conname IN (
+                      'CK_JournalEntries_Status','CK_JournalEntries_PostedState',
+                      'CK_JournalEntries_Description','CK_JournalEntries_EntryNumber','CK_JournalEntries_Version'))
+                  OR
+                  (conrelid='public."JournalLines"'::regclass AND conname IN (
+                      'CK_JournalLines_LineNumber','CK_JournalLines_Amounts','CK_JournalLines_Description'))
+              )
+            """, connection))
+        {
+            var count = Convert.ToInt32(await financeChecks.ExecuteScalarAsync(cancellationToken));
+            if (count != 17)
+                throw new InvalidOperationException(
+                    "PCM ledger tables are missing required validated accounting constraints.");
+        }
+
+        await using (var financePermissions = new NpgsqlCommand("""
+            SELECT
+                has_table_privilege(current_user,'public."FiscalPeriods"','SELECT')
+                AND has_table_privilege(current_user,'public."FiscalPeriods"','INSERT')
+                AND has_column_privilege(current_user,'public."FiscalPeriods"','Status','UPDATE')
+                AND has_column_privilege(current_user,'public."FiscalPeriods"','ClosedAt','UPDATE')
+                AND NOT has_column_privilege(current_user,'public."FiscalPeriods"','StartsOn','UPDATE')
+                AND NOT has_table_privilege(current_user,'public."FiscalPeriods"','DELETE')
+                AND has_table_privilege(current_user,'public."LedgerAccounts"','SELECT')
+                AND has_table_privilege(current_user,'public."LedgerAccounts"','INSERT')
+                AND has_column_privilege(current_user,'public."LedgerAccounts"','Active','UPDATE')
+                AND NOT has_column_privilege(current_user,'public."LedgerAccounts"','Code','UPDATE')
+                AND NOT has_column_privilege(current_user,'public."LedgerAccounts"','AccountClass','UPDATE')
+                AND NOT has_table_privilege(current_user,'public."LedgerAccounts"','DELETE')
+                AND has_table_privilege(current_user,'public."JournalEntries"','SELECT')
+                AND has_table_privilege(current_user,'public."JournalEntries"','INSERT')
+                AND has_column_privilege(current_user,'public."JournalEntries"','Status','UPDATE')
+                AND NOT has_column_privilege(current_user,'public."JournalEntries"','AccountingDate','UPDATE')
+                AND NOT has_table_privilege(current_user,'public."JournalEntries"','DELETE')
+                AND has_table_privilege(current_user,'public."JournalLines"','SELECT')
+                AND has_table_privilege(current_user,'public."JournalLines"','INSERT')
+                AND NOT has_table_privilege(current_user,'public."JournalLines"','UPDATE')
+                AND NOT has_any_column_privilege(current_user,'public."JournalLines"','UPDATE')
+                AND NOT has_table_privilege(current_user,'public."JournalLines"','DELETE')
+            """, connection))
+        {
+            var allowed = Convert.ToBoolean(await financePermissions.ExecuteScalarAsync(cancellationToken));
+            if (!allowed)
+                throw new InvalidOperationException(
+                    "PCM ledger privileges are unsafe: posted line content must be append-only and master/journal updates must be column-restricted.");
+        }
+
+        await using (var financeTriggers = new NpgsqlCommand("""
+            SELECT
+                EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public."LedgerAccounts"'::regclass AND tgname='dental_guard_ledger_account' AND NOT tgisinternal)
+                AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public."JournalLines"'::regclass AND tgname='dental_guard_journal_line' AND NOT tgisinternal)
+                AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public."JournalEntries"'::regclass AND tgname='dental_guard_journal_entry_update' AND NOT tgisinternal)
+                AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public."FiscalPeriods"'::regclass AND tgname='dental_guard_fiscal_period_update' AND NOT tgisinternal)
+            """, connection))
+        {
+            var present = Convert.ToBoolean(await financeTriggers.ExecuteScalarAsync(cancellationToken));
+            if (!present)
+                throw new InvalidOperationException(
+                    "PCM ledger database posting/immutability/period triggers are missing.");
         }
 
         await using (var unknownTenantTableCommand = new NpgsqlCommand("""

@@ -115,3 +115,15 @@ psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_ap
 The treatment migration adds invoice linkage and billing timestamps to treatment-plan items, immutable issue timestamps to invoices/payments, a clinic-composite invoice foreign key and a billing-state check. The appointment migration adds check-in/check-out timestamps and a clinic/status/arrival index for the waiting-room queue. The API transaction filter provides the tenant RLS context; treatment invoicing explicitly requests SERIALIZABLE isolation through endpoint metadata (it must not open a nested EF transaction). Reapply both migrations in CI and retain the migration-idempotence log.
 
 The invoice/receipt and waiting-room responses are limited projections. Invoice print data is marked provisional until Mauritanian tax configuration, invoice numbering, clinic legal identity and the accountant-approved PCM mapping are complete. These migrations do not implement a general ledger, cash close, bank reconciliation, supplier/AP, inventory valuation or tax reporting.
+
+## PCM general-ledger migration
+
+Apply after the tenant RLS baseline and the Phase 6 medication, treatment-billing and appointment-queue migrations:
+
+```bash
+psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_pcm_general_ledger.sql
+```
+
+The migration creates clinic-scoped fiscal periods, a PCM-versioned chart of accounts, journal entries and journal lines. It adds same-clinic composite foreign keys, FORCE RLS, restrictive PUBLIC policy floors, column-scoped runtime grants, append-only journal lines and database triggers that enforce draft-only creation, balanced posting, open-period/date checks, immutable posted entries, exact reversals and fiscal-period closure rules.
+
+No account codes are seeded. The clinic's accountant must import/approve the applicable PCM version and account mapping; PCM 96 is a starting reference, not an assertion that every code remains current. Journal postings are manual at this stage: invoices, payments, purchases and stock movements are not yet automatically posted to the GL. The trial balance and preliminary class-based P&L/balance-sheet account reports must not be represented as final statutory statements until account grouping, opening balances, closing entries and local review are implemented.

@@ -61,6 +61,7 @@ builder.Services.AddAuthorization(o=>{
     o.AddPolicy("medical_write",p=>p.RequireRole(Roles.Owner,Roles.Dentist));
     o.AddPolicy("booking",p=>p.RequireRole(Roles.Owner,Roles.Dentist,Roles.Reception));
     o.AddPolicy("billing",p=>p.RequireRole(Roles.Owner,Roles.Accountant,Roles.Reception));
+    o.AddPolicy("finance",p=>p.RequireRole(Roles.Owner,Roles.Accountant));
     o.AddPolicy("clinic_staff",p=>p.RequireRole(Roles.Owner,Roles.Dentist,Roles.Assistant,Roles.Reception,Roles.Accountant));
     o.AddPolicy("clinic_owner",p=>p.RequireRole(Roles.Owner));
     o.AddPolicy("platform_admin",p=>p.RequireRole(Roles.PlatformAdmin));
@@ -448,6 +449,7 @@ api.MapMedicationRequests();
 api.MapAppointmentWorkflow();
 api.MapBillingDetails();
 api.MapTreatmentBilling();
+api.MapFinanceLedger();
 api.MapPlatformAdminRoutes();
 api.MapFhirPreview();
 api.MapDeviceEndpoints();
