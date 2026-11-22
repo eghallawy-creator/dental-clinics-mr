@@ -1,4 +1,27 @@
 BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '60s';
+
+DO $phase6_preflight$
+BEGIN
+    IF current_user <> 'dental_migrator' THEN
+        RAISE EXCEPTION 'Run this migration as dental_migrator, not %', current_user;
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_roles
+        WHERE rolname = current_user AND NOT rolsuper AND NOT rolbypassrls
+    ) THEN
+        RAISE EXCEPTION 'dental_migrator must not be superuser or BYPASSRLS';
+    END IF;
+    IF to_regclass('public."Clinics"') IS NULL
+       OR to_regclass('public."Patients"') IS NULL
+       OR to_regclass('public."Staff"') IS NULL
+       OR to_regprocedure('public.dental_current_clinic_id()') IS NULL THEN
+        RAISE EXCEPTION 'Core clinic, patient, staff and RLS objects must exist before medication migration';
+    END IF;
+END;
+$phase6_preflight$;
+
 CREATE TABLE IF NOT EXISTS public."MedicationRequests" (
     "Id" uuid NOT NULL CONSTRAINT "PK_MedicationRequests" PRIMARY KEY,
     "ClinicId" uuid NOT NULL, "PatientId" uuid NOT NULL, "PrescriberId" uuid NOT NULL,
@@ -51,6 +74,42 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='CK_MedicationRequests_RequiredText') THEN
         ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "CK_MedicationRequests_RequiredText"
             CHECK (char_length(btrim("MedicationName")) BETWEEN 1 AND 200 AND char_length(btrim("Strength")) BETWEEN 1 AND 80 AND char_length(btrim("Form")) BETWEEN 1 AND 80 AND char_length(btrim("Dose")) BETWEEN 1 AND 120 AND char_length(btrim("Route")) BETWEEN 1 AND 80 AND char_length(btrim("Frequency")) BETWEEN 1 AND 120 AND char_length(btrim("QuantityUnit")) BETWEEN 1 AND 24);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND contype='p') THEN
+        ALTER TABLE public."MedicationRequests"
+            ADD CONSTRAINT "PK_MedicationRequests" PRIMARY KEY ("Id");
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='CK_MedicationRequests_Status') THEN
+        ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "CK_MedicationRequests_Status"
+            CHECK ("Status" IN ('draft','active','on_hold','cancelled','completed','entered_in_error'));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='CK_MedicationRequests_DurationDays') THEN
+        ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "CK_MedicationRequests_DurationDays"
+            CHECK ("DurationDays" BETWEEN 1 AND 365);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='CK_MedicationRequests_Quantity') THEN
+        ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "CK_MedicationRequests_Quantity"
+            CHECK ("Quantity" > 0 AND "Quantity" <= 10000);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='CK_MedicationRequests_RefillsAllowed') THEN
+        ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "CK_MedicationRequests_RefillsAllowed"
+            CHECK ("RefillsAllowed" BETWEEN 0 AND 12);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='CK_MedicationRequests_Priority') THEN
+        ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "CK_MedicationRequests_Priority"
+            CHECK ("Priority" IN ('routine','urgent','asap'));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='CK_MedicationRequests_ValidUntil') THEN
+        ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "CK_MedicationRequests_ValidUntil"
+            CHECK ("ValidUntil" IS NULL OR "ValidUntil" > "AuthoredAt");
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='CK_MedicationRequests_SignatureState') THEN
+        ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "CK_MedicationRequests_SignatureState"
+            CHECK (("Status" <> 'draft' OR "SignedAt" IS NULL) AND ("Status" NOT IN ('active','completed') OR "SignedAt" IS NOT NULL));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='CK_MedicationRequests_Version') THEN
+        ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "CK_MedicationRequests_Version"
+            CHECK ("Version" >= 1);
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='FK_MedicationRequests_Clinics_ClinicId') THEN
         ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "FK_MedicationRequests_Clinics_ClinicId"
