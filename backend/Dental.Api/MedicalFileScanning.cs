@@ -59,26 +59,28 @@ public sealed class ClamAvMedicalFileScanner(
 
         var response = new List<byte>(128);
         var one = new byte[1];
-        var terminated = false;
+        var peerClosed = false;
         while (response.Count < 2048)
         {
             var read = await stream.ReadAsync(one.AsMemory(), scanTimeout.Token);
-            if (read == 0 || one[0] is 0 or 10)
+            if (read == 0)
             {
-                terminated = true;
+                peerClosed = true;
                 break;
             }
             response.Add(one[0]);
         }
 
-        if (!terminated)
-            throw new IOException("ClamAV response was not terminated or exceeded the protocol limit.");
+        if (!peerClosed)
+            throw new IOException("ClamAV response exceeded the protocol limit or did not close.");
 
-        var message = Encoding.ASCII.GetString(response.ToArray());
-        if (message.Equals("stream: OK", StringComparison.Ordinal))
+        var records = Encoding.ASCII.GetString(response.ToArray())
+            .Split(['\\0', '\\n'], StringSplitOptions.RemoveEmptyEntries);
+        if (records.Length == 1 && records[0].Equals("stream: OK", StringComparison.Ordinal))
             return true;
-        if (message.StartsWith("stream: ", StringComparison.Ordinal) &&
-            message.EndsWith(" FOUND", StringComparison.Ordinal))
+        if (records.Any(record =>
+            record.StartsWith("stream: ", StringComparison.Ordinal) &&
+            record.EndsWith(" FOUND", StringComparison.Ordinal)))
             return false;
 
         // Scanner errors, timeouts and malformed responses fail closed.
