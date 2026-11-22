@@ -71,7 +71,7 @@ FROM (
                  AND cardinality(p.polroles) = 1
                  AND 0::oid = ANY (p.polroles)
            ) AS public_restrictive
-    FROM unnest(ARRAY['Clinics', 'PlatformAdmins', 'PlatformAuditEvents', 'SubscriptionPlans', 'ClinicSubscriptions', 'Staff', 'Patients', 'Visits', 'DentalChairs', 'Appointments', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts', 'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages', 'TrustedDevices', 'SyncOperationReceipts']::text[]) AS expected(name)
+    FROM unnest(ARRAY['Clinics', 'PlatformAdmins', 'PlatformAuditEvents', 'SubscriptionPlans', 'ClinicSubscriptions', 'Staff', 'Patients', 'Visits', 'DentalChairs', 'Appointments', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts', 'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages', 'TrustedDevices', 'SyncOperationReceipts', 'MedicationRequests']::text[]) AS expected(name)
     LEFT JOIN pg_class c
       ON c.relname = expected.name
      AND c.relnamespace = 'public'::regnamespace
@@ -102,7 +102,56 @@ WHERE conrelid = 'public."ClinicSubscriptions"'::regclass
 assert subscription_foreign_keys == "2", subscription_foreign_keys
 print("PASS: subscription history has validated FKs to clinics and plans")
 
+medication_foreign_keys = run_psql(admin_url, """
+SELECT count(*)
+FROM pg_constraint
+WHERE conrelid = 'public."MedicationRequests"'::regclass
+  AND contype = 'f'
+  AND convalidated
+  AND (
+      (conname = 'FK_MedicationRequests_Clinics_ClinicId' AND confrelid = 'public."Clinics"'::regclass)
+      OR (conname = 'FK_MedicationRequests_Patients_ClinicId_PatientId' AND confrelid = 'public."Patients"'::regclass)
+      OR (conname = 'FK_MedicationRequests_Staff_ClinicId_PrescriberId' AND confrelid = 'public."Staff"'::regclass)
+  )
+""")
+assert medication_foreign_keys == "3", medication_foreign_keys
+print("PASS: prescriptions have validated same-clinic foreign keys to clinic, patient and prescriber")
+
+medication_constraints = run_psql(admin_url, """
+SELECT count(*)
+FROM pg_constraint
+WHERE conrelid = 'public."MedicationRequests"'::regclass
+  AND contype = 'c'
+  AND convalidated
+  AND conname::text = ANY (ARRAY[
+      'CK_MedicationRequests_ClinicId','CK_MedicationRequests_Intent',
+      'CK_MedicationRequests_RequiredText','CK_MedicationRequests_Status',
+      'CK_MedicationRequests_DurationDays','CK_MedicationRequests_Quantity',
+      'CK_MedicationRequests_RefillsAllowed','CK_MedicationRequests_Priority',
+      'CK_MedicationRequests_ValidUntil','CK_MedicationRequests_SignatureState',
+      'CK_MedicationRequests_Version'
+  ])
+""")
+assert medication_constraints == "11", medication_constraints
+print("PASS: prescription integrity constraints are present and validated")
+
+medication_privileges = run_psql(admin_url, """
+SELECT has_table_privilege('dental_app', 'public."MedicationRequests"', 'SELECT')::text || '|' ||
+       has_table_privilege('dental_app', 'public."MedicationRequests"', 'INSERT')::text || '|' ||
+       has_column_privilege('dental_app', 'public."MedicationRequests"', 'Status', 'UPDATE')::text || '|' ||
+       has_column_privilege('dental_app', 'public."MedicationRequests"', 'StatusReason', 'UPDATE')::text || '|' ||
+       has_column_privilege('dental_app', 'public."MedicationRequests"', 'SignedAt', 'UPDATE')::text || '|' ||
+       has_column_privilege('dental_app', 'public."MedicationRequests"', 'Version', 'UPDATE')::text || '|' ||
+       has_column_privilege('dental_app', 'public."MedicationRequests"', 'UpdatedAt', 'UPDATE')::text || '|' ||
+       has_column_privilege('dental_app', 'public."MedicationRequests"', 'MedicationName', 'UPDATE')::text || '|' ||
+       has_table_privilege('dental_app', 'public."MedicationRequests"', 'DELETE')::text || '|' ||
+       has_table_privilege('dental_app', 'public."MedicationRequests"', 'TRUNCATE')::text
+""")
+assert medication_privileges == "true|true|true|true|true|true|true|false|false|false", medication_privileges
+print("PASS: runtime role can update only prescription lifecycle fields; content, delete and truncate are denied")
+
 assert run_psql(app_url, 'SELECT count(*) FROM public."Patients"') == "0"
+assert run_psql(app_url, 'SELECT count(*) FROM public."MedicationRequests"') == "0"
 assert run_psql(app_url, 'SELECT count(*) FROM public."Clinics"') == "0"
 print("PASS: no tenant context fails closed on clinic-owned and directory rows")
 
@@ -183,6 +232,90 @@ VALUES
 COMMIT;
 """, expect_success=False)
 print("PASS: composite foreign key blocks A linking a visit to B patient")
+
+# Medication requests must be tenant-scoped and tied to a same-clinic patient and prescriber.
+medication_a = str(uuid.uuid4())
+medication_b = str(uuid.uuid4())
+medication_operation_a = str(uuid.uuid4())
+medication_operation_b = str(uuid.uuid4())
+
+def insert_medication_request(clinic, patient, prescriber, row_id, operation_id):
+    signature = rls_signature(clinic, "owner")
+    run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature}', true);
+INSERT INTO public."MedicationRequests"
+    ("Id","ClinicId","PatientId","PrescriberId","OperationId",
+     "MedicationName","Strength","Form","Dose","Route","Frequency",
+     "DurationDays","Quantity","QuantityUnit","RefillsAllowed","Instructions",
+     "Intent","Priority","SubstitutionAllowed","Status","AuthoredAt",
+     "Version","CreatedAt","UpdatedAt")
+VALUES
+    ('{row_id}','{clinic}','{patient}','{prescriber}','{operation_id}',
+     'SYNTHETIC MEDICATION','500 mg','capsule','1 capsule','oral','once daily',
+     5,5,'capsule',0,'SYNTHETIC RLS FIXTURE',
+     'order','routine',false,'draft',now(),1,now(),now());
+COMMIT;
+""")
+
+insert_medication_request(clinic_a, patient_a, staff_a, medication_a, medication_operation_a)
+insert_medication_request(clinic_b, patient_b, staff_b, medication_b, medication_operation_b)
+medication_visibility = run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+SELECT (SELECT count(*) FROM public."MedicationRequests" WHERE "Id" = '{medication_a}')
+       || '|' ||
+       (SELECT count(*) FROM public."MedicationRequests" WHERE "Id" = '{medication_b}');
+COMMIT;
+SELECT count(*) FROM public."MedicationRequests";
+""").splitlines()
+assert "1|0" in medication_visibility, medication_visibility
+assert medication_visibility[-1] == "0", medication_visibility
+print("PASS: MedicationRequests is clinic-isolated and transaction-local RLS context does not leak")
+
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+INSERT INTO public."MedicationRequests"
+    ("Id","ClinicId","PatientId","PrescriberId","OperationId",
+     "MedicationName","Strength","Form","Dose","Route","Frequency",
+     "DurationDays","Quantity","QuantityUnit","RefillsAllowed","Instructions",
+     "Intent","Priority","SubstitutionAllowed","Status","AuthoredAt",
+     "Version","CreatedAt","UpdatedAt")
+VALUES
+    ('{uuid.uuid4()}','{clinic_a}','{patient_b}','{staff_a}','{uuid.uuid4()}',
+     'SYNTHETIC CROSS-TENANT PATIENT','500 mg','capsule','1 capsule','oral','once daily',
+     5,5,'capsule',0,'SYNTHETIC FK ATTEMPT',
+     'order','routine',false,'draft',now(),1,now(),now());
+COMMIT;
+""", expect_success=False)
+print("PASS: composite foreign key blocks a prescription linking to another clinic's patient")
+
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+INSERT INTO public."MedicationRequests"
+    ("Id","ClinicId","PatientId","PrescriberId","OperationId",
+     "MedicationName","Strength","Form","Dose","Route","Frequency",
+     "DurationDays","Quantity","QuantityUnit","RefillsAllowed","Instructions",
+     "Intent","Priority","SubstitutionAllowed","Status","AuthoredAt",
+     "Version","CreatedAt","UpdatedAt")
+VALUES
+    ('{uuid.uuid4()}','{clinic_b}','{patient_b}','{staff_b}','{uuid.uuid4()}',
+     'SYNTHETIC SPOOFED CLINIC','500 mg','capsule','1 capsule','oral','once daily',
+     5,5,'capsule',0,'SYNTHETIC RLS ATTEMPT',
+     'order','routine',false,'draft',now(),1,now(),now());
+COMMIT;
+""", expect_success=False)
+print("PASS: RLS WITH CHECK rejects a prescription stamped with another clinic ID")
 
 # Trusted devices and append-only sync receipts are clinic-owned security records.
 device_a = str(uuid.uuid4())

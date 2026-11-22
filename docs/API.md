@@ -20,7 +20,9 @@ Patient creation requires operationId (UUID), name and optional phone. A repeate
 
 Appointments require patientId, startsAt, endsAt (ISO timestamps), and optional reason. Invoices require patientId, totalMru (decimal) and description. Payments require invoiceId, amountMru, operationId, and method: cash, bankily, masrvi or bank_transfer.
 
-Inter-clinic records and consent workflows are NOT implemented. Device registration, offline leases, PowerSync token issuance and sync-upload endpoints are available in the synthetic development workflow; production deployment and acceptance testing remain pending.
+Medication requests are clinic-scoped. Creation produces a draft; only the authenticated prescriber can sign it. Cancellation requires a reason and is versioned. The print-data projection is available only for active prescriptions and excludes diagnosis and clinical notes. It is not a legally qualified electronic signature or a generated PDF.
+
+The API does not dispense medication or decrement inventory; that must be atomic with the future stock-batch ledger. Patient consent, insurer prior authorization and internal approval queues are separate workflows and are not implemented by this prescription slice. Device registration, offline leases, PowerSync token issuance and sync-upload endpoints are available in the synthetic development workflow; production deployment and acceptance testing remain pending.
 
 
 ## Patient arrival and invoice details (synthetic draft)
@@ -33,7 +35,7 @@ Inter-clinic records and consent workflows are NOT implemented. Device registrat
 
 See docs/DENTALERP_WORKFLOW_ADAPTATION.md for scope and tests.
 
-Inter-clinic records, consent and device sync endpoints are NOT implemented.
+Patient consent and insurer prior authorization remain unimplemented; device registration, offline leases, PowerSync token issuance and sync-upload endpoints are available in the synthetic development workflow.
 
 ## Platform Super Admin (separate role)
 

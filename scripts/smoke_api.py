@@ -398,6 +398,68 @@ assert rejected_table["error"] == "sync_table_not_writable"
 expect(401, call("POST", "/api/v1/sync/upload", None, sync_batch)[0],
        "anonymous PowerSync upload is denied")
 
+
+# Prescription workflow: synthetic-only MedicationRequest-style order.
+rx_path = "/api/v1/patients/" + patient_a + "/medication-requests"
+rx_input = {
+    "operationId": str(uuid.uuid4()),
+    "medicationCode": "SYNTH-MED-001",
+    "medicationName": "SYNTHETIC AMOXICILLIN",
+    "strength": "500 mg",
+    "form": "capsule",
+    "dose": "1 capsule",
+    "route": "oral",
+    "frequency": "every 8 hours",
+    "durationDays": 5,
+    "quantity": 15,
+    "quantityUnit": "capsule",
+    "refillsAllowed": 0,
+    "instructions": "SYNTHETIC TEST ONLY - NOT FOR CLINICAL USE",
+    "priority": "routine",
+    "substitutionAllowed": False,
+}
+code, rx = call("POST", rx_path, a, rx_input)
+expect(201, code, "dentist creates a draft prescription")
+rx_id = rx["id"]
+expect(200, call("POST", rx_path, a, rx_input)[0], "prescription operation UUID is idempotent")
+expect(409, call("POST", rx_path, a,
+                 dict(rx_input, medicationName="SYNTHETIC DIFFERENT DRUG"))[0],
+       "prescription retry rejects a changed medication payload")
+expect(400, call("POST", rx_path, a,
+                 dict(rx_input, operationId=str(uuid.uuid4()), durationDays=0))[0],
+       "invalid prescription duration rejected")
+code, rx_list = call("GET", rx_path, a)
+expect(200, code, "clinical user lists prescriptions for own patient")
+assert any(item["id"] == rx_id and item["status"] == "draft" for item in rx_list)
+expect(404, call("GET", rx_path, b)[0], "other clinic cannot list prescriptions for clinic A patient")
+expect(404, call("POST", rx_path, b,
+                 dict(rx_input, operationId=str(uuid.uuid4())))[0],
+       "other clinic cannot prescribe for clinic A patient")
+
+sign_path = "/api/v1/medication-requests/" + rx_id + "/sign"
+code, signed_rx = call("POST", sign_path, a, {"version": 1})
+expect(200, code, "prescriber signs own prescription")
+assert signed_rx["status"] == "active" and signed_rx["version"] == 2
+expect(200, call("POST", sign_path, a, {"version": 1})[0],
+       "prescription signing retry is idempotent")
+code, print_data = call("GET", "/api/v1/medication-requests/" + rx_id + "/print-data", a)
+expect(200, code, "authorized clinician reads prescription print projection")
+assert print_data["documentType"] == "prescription"
+assert print_data["patientName"] == "Synthetic Patient A"
+assert "diagnosis" not in print_data and "clinicalNote" not in print_data
+expect(404, call("GET", "/api/v1/medication-requests/" + rx_id + "/print-data", b)[0],
+       "other clinic cannot read prescription print projection")
+
+cancel_path = "/api/v1/medication-requests/" + rx_id + "/cancel"
+cancel_input = {"version": 2, "reason": "Synthetic test cancellation"}
+code, cancelled_rx = call("POST", cancel_path, a, cancel_input)
+expect(200, code, "prescriber cancels an active prescription with a reason")
+assert cancelled_rx["status"] == "cancelled" and cancelled_rx["version"] == 3
+expect(200, call("POST", cancel_path, a, cancel_input)[0],
+       "prescription cancellation retry is idempotent")
+expect(409, call("GET", "/api/v1/medication-requests/" + rx_id + "/print-data", a)[0],
+       "cancelled prescription cannot be printed as active")
+
 # Experimental synthetic-only PNG gallery (no real patient images or X-rays).
 # Generated 24x24 pixel graphic; this fixture is not copied from Apexo.
 synthetic_png = (
