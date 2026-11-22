@@ -30,7 +30,9 @@
 - [x] Add isolated SeaweedFS lab topology (master, three volume processes, filer, S3 gateway) with persistent volumes and loopback-only host exposure.
 - [x] Document byte-preserving object lifecycle, clinic-scoped metadata model, checksum verification and production security gates.
 - [ ] Pin and validate a SeaweedFS release; run Compose config and synthetic S3 put/get/checksum integration tests.
-- [ ] Implement .NET S3-compatible storage adapter and clinic-authorized upload/download API.
+- [ ] Obtain a passing Backend CI and API smoke run for the new S3 adapter and its configuration tests.
+- [x] Add initial .NET S3-compatible object-store adapter with server-generated clinic/file keys, path-style addressing, cancellation support, and strict endpoint/bucket/size configuration validation.
+- [ ] Implement clinic-authorized upload/download API, metadata persistence, upload state transitions, streaming SHA-256 verification, and download audit.
 - [ ] Add PostgreSQL metadata migrations, tenant isolation/RLS tests, and idempotent upload state transitions.
 - [ ] Add TUS resumable upload, quarantine, ClamAV scanning and KMS envelope encryption.
 - [ ] Deploy across independent hosts/failure domains; test replication, node loss, backup and full restore.
