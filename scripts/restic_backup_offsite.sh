@@ -68,6 +68,8 @@ RESTIC_HOST="${RESTIC_HOST:-$(hostname -f 2>/dev/null || hostname)}"
 RESTIC_KEEP_DAILY="${RESTIC_KEEP_DAILY:-7}"
 RESTIC_KEEP_WEEKLY="${RESTIC_KEEP_WEEKLY:-4}"
 RESTIC_KEEP_MONTHLY="${RESTIC_KEEP_MONTHLY:-12}"
+RESTIC_PRUNE_ENABLED="${RESTIC_PRUNE_ENABLED:-0}"
+[[ "$RESTIC_PRUNE_ENABLED" == "0" || "$RESTIC_PRUNE_ENABLED" == "1" ]] || fail "RESTIC_PRUNE_ENABLED must be 0 or 1."
 for retention in "$RESTIC_KEEP_DAILY" "$RESTIC_KEEP_WEEKLY" "$RESTIC_KEEP_MONTHLY"; do
   [[ "$retention" =~ ^[1-9][0-9]{0,2}$ ]] || fail "Restic retention values must be integers from 1 to 999."
 done
@@ -132,10 +134,13 @@ if [[ "${DENTAL_RESTIC_VERIFY_FULL:-0}" == "1" ]]; then
   restic check --read-data
 fi
 
-# Retain only this workload's snapshots; other tags/hosts in a shared repository are untouched.
-restic forget --host "$RESTIC_HOST" --tag "$RESTIC_TAG" \
-  --keep-daily "$RESTIC_KEEP_DAILY" \
-  --keep-weekly "$RESTIC_KEEP_WEEKLY" \
-  --keep-monthly "$RESTIC_KEEP_MONTHLY" --prune
-restic check
-printf '%s\n' "PASS: off-site Restic backup, retention and repository checks completed."
+if [[ "$RESTIC_PRUNE_ENABLED" == "1" ]]; then
+  # Pruning is opt-in until the data-retention policy has explicit approval.
+  # The forget operation is scoped to this workload's host and tag.
+  restic forget --host "$RESTIC_HOST" --tag "$RESTIC_TAG" \
+    --keep-daily "$RESTIC_KEEP_DAILY" \
+    --keep-weekly "$RESTIC_KEEP_WEEKLY" \
+    --keep-monthly "$RESTIC_KEEP_MONTHLY" --prune
+  restic check
+fi
+printf '%s\n' "PASS: off-site Restic backup and repository checks completed."
