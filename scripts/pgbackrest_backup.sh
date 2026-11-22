@@ -29,14 +29,13 @@ case "${DENTAL_BACKUP_S3:-0}" in
   1)
     : "${PGBACKREST_S3_BUCKET:?Set PGBACKREST_S3_BUCKET}"
     : "${PGBACKREST_S3_ENDPOINT:?Set PGBACKREST_S3_ENDPOINT}"
+    python3 "$repo_root/scripts/validate_offsite_s3_host.py" "$PGBACKREST_S3_ENDPOINT"
     : "${PGBACKREST_S3_ACCESS_KEY:?Set PGBACKREST_S3_ACCESS_KEY}"
     : "${PGBACKREST_S3_SECRET_KEY:?Set PGBACKREST_S3_SECRET_KEY}"
     : "${PGBACKREST_S3_CIPHER_PASS:?Set PGBACKREST_S3_CIPHER_PASS}"
     PGBACKREST_S3_PORT="${PGBACKREST_S3_PORT:-443}"
     PGBACKREST_S3_URI_STYLE="${PGBACKREST_S3_URI_STYLE:-path}"
     PGBACKREST_S3_VERIFY_TLS="${PGBACKREST_S3_VERIFY_TLS:-y}"
-    [[ "$PGBACKREST_S3_ENDPOINT" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || { printf '%s\n' 'S3 endpoint must be a hostname only.' >&2; exit 2; }
-    [[ "$PGBACKREST_S3_ENDPOINT" != "localhost" && "$PGBACKREST_S3_ENDPOINT" != "127.0.0.1" && "$PGBACKREST_S3_ENDPOINT" != "seaweedfs" ]] || { printf '%s\\n' 'Remote S3 repository cannot use a loopback/lab endpoint.' >&2; exit 2; }
     [[ "$PGBACKREST_S3_BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]] || { printf '%s\n' 'S3 bucket name is invalid.' >&2; exit 2; }
     [[ "$PGBACKREST_S3_PORT" =~ ^[0-9]+$ ]] && (( PGBACKREST_S3_PORT >= 1 && PGBACKREST_S3_PORT <= 65535 )) || { printf '%s\n' 'S3 port is invalid.' >&2; exit 2; }
     [[ "$PGBACKREST_S3_VERIFY_TLS" == "y" ]] || { printf '%s\n' 'Remote S3 backups require TLS verification.' >&2; exit 2; }
