@@ -380,4 +380,46 @@ void main() {
     }
   });
 
+
+  test('concurrent update response remains queued for a safe retry', () async {
+    final folder = await Directory.systemTemp.createTemp('dental-sync-concurrent-retry-');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final subscription = server.listen((request) async {
+      await utf8.decoder.bind(request).join();
+      request.response.statusCode = HttpStatus.conflict;
+      request.response.headers.contentType = ContentType.json;
+      request.response.write(jsonEncode({'error': 'sync_concurrent_update'}));
+      await request.response.close();
+    });
+
+    try {
+      final database = ClinicalOfflineDatabase(
+        path: ClinicalOfflineDatabase.testFilePath(folder),
+        keyVault: ClinicalDeviceKeyVault(MemoryClinicalSecretStore()),
+        authorizeOpen: () async {},
+      );
+      await database.open();
+      await insertFakePatient(database);
+
+      final connector = DentalPowerSyncConnector(
+        api: DentalApi('http://127.0.0.1:\${server.port}')
+          ..accessToken = 'FAKE_API_ACCESS_TOKEN',
+        powerSyncEndpoint: 'http://127.0.0.1:\${server.port}',
+        deviceId: 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f2',
+      );
+
+      await expectLater(
+        connector.uploadData(database.database),
+        throwsA(isA<DentalApiException>()),
+      );
+      expect(await database.pendingUploadCount(), 1);
+      expect(await database.unresolvedConflicts(), isEmpty);
+      await database.close();
+    } finally {
+      await subscription.cancel();
+      await server.close(force: true);
+      await folder.delete(recursive: true);
+    }
+  });
+
 }
