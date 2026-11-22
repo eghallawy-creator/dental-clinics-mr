@@ -177,6 +177,7 @@ platform :ios do
 
     ensure_native_scaffold!("ios")
     sh("python3", "scripts/configure_ios_keychain_entitlements.py")
+    setup_ci
 
     match(
       type: "appstore",
