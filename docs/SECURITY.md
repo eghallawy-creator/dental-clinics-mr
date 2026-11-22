@@ -39,6 +39,18 @@ The API startup guard checks role flags, object ownership, all protected tables
 and policies, unknown ClinicId-bearing tables, and the allowlist of executable
 SECURITY DEFINER functions. It refuses to serve traffic if these checks drift.
 
+## Medical file storage prototype
+
+The stacked review branch adds a development-only SeaweedFS S3 path:
+
+- S3 credentials are backend-only; mobile/web clients never receive object keys or presigned URLs.
+- `MedicalFiles` metadata is clinic-scoped, protected by Finbuckle filters, composite patient/staff foreign keys, PostgreSQL FORCE RLS and the startup policy guard.
+- The API checks a signed clinic identity, current staff status, patient membership, file signature and a 64 MiB maximum; it stores random opaque object keys and metadata-only audit events.
+- S3 writes request SSE-S3 AES256. The lab injects a persistent KEK and wrapping passphrase from an ignored local file; production must use managed secret/KMS custody and a tested key-recovery/rotation plan.
+- Downloads are authorized through metadata before object reads and verified against stored size and SHA-256. Uploads register a transaction compensation to remove the S3 object when the metadata transaction fails.
+
+This is not production security: magic-byte checks are not malware scanning or deep file parsing; EXIF/DICOM de-identification, TLS S3 deployment, restricted service-account policy, durable orphan reconciliation, retention/deletion, object+database backup drills and encrypted offline cache are not complete. Do not use real patient files.
+
 ## Still required before clinical use
 
 - Production EF migration baseline, schema-drift control and reviewed rollout/rollback.
