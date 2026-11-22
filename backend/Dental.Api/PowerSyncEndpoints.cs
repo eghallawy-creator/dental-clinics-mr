@@ -23,6 +23,11 @@ public static class SyncDeviceRules
         device is not null &&
         device.ClinicId == clinicId &&
         (clinicOwner || device.StaffId == actorId);
+
+    public static bool CanView(SyncDevice? device, Guid clinicId, Guid actorId, bool clinicOwner) =>
+        device is not null &&
+        device.ClinicId == clinicId &&
+        (clinicOwner || device.StaffId == actorId);
 }
 
 public static class PowerSyncEndpoints
@@ -37,6 +42,46 @@ public static class PowerSyncEndpoints
             context.Response.Headers["Cache-Control"] = "public, max-age=60";
             return Results.Ok(signer.PublicJwks());
         });
+
+        api.MapGet("/api/v1/sync/devices", async (ClaimsPrincipal user, DentalDb db) =>
+        {
+            var clinicId = Security.Clinic(user);
+            var actorId = Security.Actor(user);
+            var query = db.SyncDevices.AsNoTracking()
+                .Where(x => x.TenantId == clinicId.ToString("D"));
+            if (!user.IsInRole(Roles.Owner))
+                query = query.Where(x => x.StaffId == actorId);
+            return Results.Ok(await query.OrderByDescending(x => x.LastSeenAt)
+                .Select(x => new
+                {
+                    deviceId = x.Id,
+                    x.StaffId,
+                    x.DeviceName,
+                    x.CreatedAt,
+                    x.LastSeenAt,
+                    x.RevokedAt
+                }).Take(100).ToListAsync());
+        }).RequireAuthorization("sync");
+
+        api.MapGet("/api/v1/sync/devices/{deviceId:guid}", async (
+            Guid deviceId, ClaimsPrincipal user, DentalDb db) =>
+        {
+            var clinicId = Security.Clinic(user);
+            var actorId = Security.Actor(user);
+            var device = await db.SyncDevices.AsNoTracking()
+                .FirstOrDefaultAsync(x => x.Id == deviceId);
+            if (!SyncDeviceRules.CanView(device, clinicId, actorId, user.IsInRole(Roles.Owner)))
+                return Results.NotFound();
+            return Results.Ok(new
+            {
+                deviceId = device!.Id,
+                device.StaffId,
+                device.DeviceName,
+                device.CreatedAt,
+                device.LastSeenAt,
+                device.RevokedAt
+            });
+        }).RequireAuthorization("sync");
 
         api.MapPost("/api/v1/sync/devices", async (
             RegisterSyncDevice input, ClaimsPrincipal user, DentalDb db) =>
@@ -57,6 +102,7 @@ public static class PowerSyncEndpoints
 
                 existing.DeviceName = input.DeviceName!.Trim();
                 existing.LastSeenAt = DateTimeOffset.UtcNow;
+                Security.Audit(db, user, "sync_device.confirmed", "sync_device", existing.Id);
                 await db.SaveChangesAsync();
                 return Results.Ok(new { deviceId = existing.Id, registered = true, repeated = true });
             }
@@ -72,6 +118,7 @@ public static class PowerSyncEndpoints
                 LastSeenAt = now
             };
             db.SyncDevices.Add(device);
+            Security.Audit(db, user, "sync_device.registered", "sync_device", device.Id);
             await db.SaveChangesAsync();
             return Results.Created("/api/v1/sync/devices/" + device.Id,
                 new { deviceId = device.Id, registered = true, repeated = false });
@@ -92,6 +139,7 @@ public static class PowerSyncEndpoints
             if (device.RevokedAt is null)
             {
                 device.RevokedAt = DateTimeOffset.UtcNow;
+                Security.Audit(db, user, "sync_device.revoked", "sync_device", device.Id);
                 await db.SaveChangesAsync();
             }
             return Results.Ok(new { deviceId, revoked = true });
