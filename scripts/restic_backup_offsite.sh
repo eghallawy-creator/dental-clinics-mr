@@ -62,6 +62,16 @@ RESTIC_TAG="${RESTIC_TAG:-dental-medical-files}"
 [[ "$RESTIC_TAG" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] ||
   fail "RESTIC_TAG must be a lowercase tag of 1 to 64 letters, digits or hyphens."
 export RESTIC_TAG
+RESTIC_HOST="${RESTIC_HOST:-$(hostname -f 2>/dev/null || hostname)}"
+[[ "$RESTIC_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] ||
+  fail "RESTIC_HOST must be a short hostname label."
+RESTIC_KEEP_DAILY="${RESTIC_KEEP_DAILY:-7}"
+RESTIC_KEEP_WEEKLY="${RESTIC_KEEP_WEEKLY:-4}"
+RESTIC_KEEP_MONTHLY="${RESTIC_KEEP_MONTHLY:-12}"
+for retention in "$RESTIC_KEEP_DAILY" "$RESTIC_KEEP_WEEKLY" "$RESTIC_KEEP_MONTHLY"; do
+  [[ "$retention" =~ ^[1-9][0-9]{0,2}$ ]] || fail "Restic retention values must be integers from 1 to 999."
+done
+export RESTIC_HOST RESTIC_KEEP_DAILY RESTIC_KEEP_WEEKLY RESTIC_KEEP_MONTHLY
 # Use only the explicit S3 credentials/region; ignore ambient profiles/endpoints.
 unset AWS_PROFILE AWS_DEFAULT_PROFILE AWS_SHARED_CREDENTIALS_FILE AWS_CONFIG_FILE \
   AWS_ENDPOINT_URL AWS_ENDPOINT_URL_S3 AWS_WEB_IDENTITY_TOKEN_FILE AWS_ROLE_ARN \
@@ -85,7 +95,7 @@ chmod 700 "$work"
 trap 'rm -rf "$work"' EXIT
 log="$work/backup.jsonl"
 
-if ! restic backup "$source_dir" --one-file-system --host "$(hostname -f 2>/dev/null || hostname)" \
+if ! restic backup "$source_dir" --one-file-system --host "$RESTIC_HOST" \
   --tag "$RESTIC_TAG" --json --no-progress >"$log" 2>/dev/null; then
   fail "Restic backup failed. Inspect restricted runner logs; file paths are intentionally not printed."
 fi
@@ -121,4 +131,11 @@ restic check --read-data-subset="$read_subset"
 if [[ "${DENTAL_RESTIC_VERIFY_FULL:-0}" == "1" ]]; then
   restic check --read-data
 fi
-printf '%s\n' "PASS: off-site Restic repository metadata check completed."
+
+# Retain only this workload's snapshots; other tags/hosts in a shared repository are untouched.
+restic forget --host "$RESTIC_HOST" --tag "$RESTIC_TAG" \
+  --keep-daily "$RESTIC_KEEP_DAILY" \
+  --keep-weekly "$RESTIC_KEEP_WEEKLY" \
+  --keep-monthly "$RESTIC_KEEP_MONTHLY" --prune
+restic check
+printf '%s\n' "PASS: off-site Restic backup, retention and repository checks completed."
