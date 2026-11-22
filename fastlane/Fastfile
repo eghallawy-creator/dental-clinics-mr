@@ -18,7 +18,8 @@ def required_env!(name)
 end
 
 def release_build_number!
-  value = ENV.fetch("BUILD_NUMBER", ENV.fetch("GITHUB_RUN_NUMBER", "1"))
+  value = ENV["BUILD_NUMBER"] || ENV["GITHUB_RUN_NUMBER"]
+  UI.user_error!("Set BUILD_NUMBER or run in GitHub Actions so GITHUB_RUN_NUMBER is available.") if value.nil? || value.empty?
   UI.user_error!("BUILD_NUMBER must be a positive integer.") unless value.match?(/\A[1-9][0-9]*\z/)
   value
 end
