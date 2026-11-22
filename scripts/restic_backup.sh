@@ -18,13 +18,25 @@ case "$RESTIC_REPOSITORY" in
   *) fail "Scheduled Restic backups require an off-site s3:https:// repository." ;;
 esac
 python3 - "$RESTIC_REPOSITORY" <<'PY'
+import re
 import sys
 from urllib.parse import urlsplit
+
 repository = sys.argv[1]
 parsed = urlsplit(repository[3:])
 if (parsed.scheme != "https" or not parsed.hostname or parsed.username or
-        parsed.password or parsed.query or parsed.fragment or parsed.path in ("", "/")):
-    raise SystemExit("RESTIC_REPOSITORY must be HTTPS S3 with a bucket/path and no embedded credentials.")
+        parsed.password or parsed.query or parsed.fragment):
+    raise SystemExit("RESTIC_REPOSITORY must be HTTPS S3 without embedded credentials, query or fragment.")
+if parsed.hostname.lower() in {"localhost", "127.0.0.1", "::1", "0.0.0.0"}:
+    raise SystemExit("Scheduled off-site backups cannot target a loopback endpoint.")
+try:
+    if parsed.port is not None and not 1 <= parsed.port <= 65535:
+        raise SystemExit("RESTIC_REPOSITORY contains an invalid port.")
+except ValueError as error:
+    raise SystemExit("RESTIC_REPOSITORY contains an invalid port.") from error
+parts = [part for part in parsed.path.split("/") if part]
+if len(parts) < 2 or not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", parts[0]):
+    raise SystemExit("RESTIC_REPOSITORY must include a valid S3 bucket and non-empty prefix.")
 PY
 
 restic version | grep -F "restic 0.20.0" >/dev/null ||
@@ -66,10 +78,15 @@ done < "$RESTIC_SOURCE_PATHS_FILE"
 (( ${#paths[@]} > 0 )) || fail "No approved backup source paths were configured."
 
 cache_dir="${RESTIC_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/restic}"
-[[ ! -L "$cache_dir" ]] || fail "RESTIC_CACHE_DIR must not be a symlink."
+[[ "$cache_dir" == /* && ! -L "$cache_dir" ]] || fail "RESTIC_CACHE_DIR must be an absolute non-symlink path."
 mkdir -p "$cache_dir"
+[[ -d "$cache_dir" && ! -L "$cache_dir" ]] || fail "RESTIC_CACHE_DIR must resolve to a real directory."
 chmod 700 "$cache_dir"
 
+# Prefer explicit credentials or the host's instance role, not ambient profiles/endpoints.
+unset AWS_PROFILE AWS_DEFAULT_PROFILE AWS_SHARED_CREDENTIALS_FILE AWS_CONFIG_FILE \
+  AWS_ENDPOINT_URL AWS_ENDPOINT_URL_S3 AWS_WEB_IDENTITY_TOKEN_FILE AWS_ROLE_ARN \
+  AWS_CONTAINER_CREDENTIALS_RELATIVE_URI AWS_CONTAINER_CREDENTIALS_FULL_URI || true
 export RESTIC_PASSWORD_FILE
 : "${AWS_DEFAULT_REGION:=us-east-1}"
 export AWS_DEFAULT_REGION
