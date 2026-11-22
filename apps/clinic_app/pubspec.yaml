@@ -5,6 +5,8 @@ version: 0.1.0+1
 environment:
   sdk: ">=3.8.0 <4.0.0"
 dependencies:
+  crypto: ^3.0.8
+  file_picker: ^11.0.3
   flutter_secure_storage: ^11.2.0
   powersync: ^2.6.2
   path_provider: ^2.1.5
