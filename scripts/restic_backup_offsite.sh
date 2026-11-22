@@ -56,7 +56,7 @@ case "$source_dir" in
     fail "Do not back up live database or Docker volume directories with Restic; use pgBackRest for PostgreSQL."
     ;;
 esac
-find "$source_dir" -mindepth 1 -type f -print -quit | grep -q . ||
+find "$source_dir" -xdev -mindepth 1 -type f -print -quit | grep -q . ||
   fail "Backup source contains no regular files."
 
 export RESTIC_REPOSITORY RESTIC_PASSWORD_FILE
@@ -112,7 +112,10 @@ print(
 )
 PY
 
-restic check
+read_subset="${RESTIC_READ_DATA_SUBSET:-5%}"
+[[ "$read_subset" =~ ^([1-9]|[1-9][0-9]|100)%$ ]] ||
+  fail "RESTIC_READ_DATA_SUBSET must be a percentage from 1% to 100%."
+restic check --read-data-subset="$read_subset"
 if [[ "${DENTAL_RESTIC_VERIFY_FULL:-0}" == "1" ]]; then
   restic check --read-data
 fi
