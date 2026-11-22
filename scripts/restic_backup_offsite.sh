@@ -88,9 +88,16 @@ mkdir -p "$RESTIC_CACHE_DIR"
   fail "RESTIC_CACHE_DIR must resolve to a real directory."
 chmod 700 "$RESTIC_CACHE_DIR"
 
+RESTIC_S3_BUCKET_LOOKUP="${RESTIC_S3_BUCKET_LOOKUP:-auto}"
+case "$RESTIC_S3_BUCKET_LOOKUP" in
+  auto|dns|path) ;;
+  *) fail "RESTIC_S3_BUCKET_LOOKUP must be auto, dns or path." ;;
+esac
+restic_cmd=(restic -o "s3.region=$AWS_DEFAULT_REGION" -o "s3.bucket-lookup=$RESTIC_S3_BUCKET_LOOKUP")
+
 # Refuse to initialize a new repository implicitly. A one-time init must be
 # performed and recorded separately by an authorized operator.
-restic snapshots --json >/dev/null 2>&1 ||
+"${restic_cmd[@]}" snapshots --json >/dev/null 2>&1 ||
   fail "Restic repository is not initialized or is unreachable; do not auto-initialize it."
 
 work="$(mktemp -d)"
@@ -98,7 +105,7 @@ chmod 700 "$work"
 trap 'rm -rf "$work"' EXIT
 log="$work/backup.jsonl"
 
-if ! restic backup "$source_dir" --one-file-system --host "$RESTIC_HOST" \
+if ! "${restic_cmd[@]}" backup "$source_dir" --one-file-system --host "$RESTIC_HOST" \
   --tag "$RESTIC_TAG" --json --no-progress >"$log" 2>/dev/null; then
   fail "Restic backup failed. Inspect restricted runner logs; file paths are intentionally not printed."
 fi
@@ -130,18 +137,18 @@ PY
 read_subset="${RESTIC_READ_DATA_SUBSET:-5%}"
 [[ "$read_subset" =~ ^([1-9]|[1-9][0-9]|100)%$ ]] ||
   fail "RESTIC_READ_DATA_SUBSET must be a percentage from 1% to 100%."
-restic check --read-data-subset="$read_subset"
+"${restic_cmd[@]}" check --read-data-subset="$read_subset"
 if [[ "${DENTAL_RESTIC_VERIFY_FULL:-0}" == "1" ]]; then
-  restic check --read-data
+  "${restic_cmd[@]}" check --read-data
 fi
 
 if [[ "$RESTIC_PRUNE_ENABLED" == "1" ]]; then
   # Pruning is opt-in until the data-retention policy has explicit approval.
   # The forget operation is scoped to this workload's host and tag.
-  restic forget --host "$RESTIC_HOST" --tag "$RESTIC_TAG" \
+  "${restic_cmd[@]}" forget --host "$RESTIC_HOST" --tag "$RESTIC_TAG" \
     --keep-daily "$RESTIC_KEEP_DAILY" \
     --keep-weekly "$RESTIC_KEEP_WEEKLY" \
     --keep-monthly "$RESTIC_KEEP_MONTHLY" --prune
-  restic check
+  "${restic_cmd[@]}" check
 fi
 printf '%s\n' "PASS: off-site Restic backup and repository checks completed."
