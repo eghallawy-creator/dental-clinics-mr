@@ -50,6 +50,11 @@ def ensure_flutter_lockfile!
   UI.user_error!("apps/clinic_app/pubspec.lock is required for release builds; generate, review and commit it first.") unless File.file?(lockfile)
   ruby_lockfile = File.expand_path("../Gemfile.lock", __dir__)
   UI.user_error!("Gemfile.lock is required for reproducible release tooling; generate, review and commit it first.") unless File.file?(ruby_lockfile)
+  begin
+    sh("git", "ls-files", "--error-unmatch", "Gemfile.lock", "apps/clinic_app/pubspec.lock", log: false)
+  rescue FastlaneCore::Interface::FastlaneError
+    UI.user_error!("Both dependency lockfiles must be tracked in Git; an ephemeral lockfile generated during CI is not accepted for release.")
+  end
 end
 
 def ensure_native_scaffold!(platform)
