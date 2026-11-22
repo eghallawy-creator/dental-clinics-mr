@@ -219,7 +219,11 @@ class DentalPowerSyncConnector extends ps.PowerSyncBackendConnector {
           rethrow;
         }
         if (exception.statusCode == 409 &&
-            body['error'] == 'sync_retry_same_transaction') {
+            {'sync_retry_same_transaction', 'sync_concurrent_update'}
+                .contains(body['error'])) {
+          // A serialization race is retryable. Keep the FIFO transaction
+          // intact; the next attempt will return an explicit stale-version
+          // conflict if another writer committed first.
           rethrow;
         }
         if (exception.statusCode == 409 || exception.statusCode == 422) {
