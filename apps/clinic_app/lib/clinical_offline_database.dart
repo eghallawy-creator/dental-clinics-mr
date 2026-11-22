@@ -210,21 +210,34 @@ class ClinicalOfflineDatabase {
     if (db != null) await db.disconnect();
   }
 
-  /// Revocation/logout path: stop replication and clear all cached synced and
-  /// local-only rows. The encrypted file and device key remain for a later,
-  /// newly authorized login on the same installation.
+  /// Logout/revocation cleanup. Never erase the local database while a
+  /// PowerSync mutation or unresolved conflict exists: that would silently
+  /// destroy the only copy of an offline edit.
   Future<void> disconnectAndClear() async {
     final db = _database;
-    if (db != null) {
-      await db.disconnectAndClear(clearLocal: true, soft: false);
+    if (db == null) return;
+    await db.disconnect();
+    final pending = (await db.getUploadQueueStats()).count;
+    final conflicts = await db.getAll(
+      'SELECT id FROM sync_conflicts WHERE resolved_at IS NULL LIMIT 1',
+    );
+    if (pending > 0 || conflicts.isNotEmpty) {
+      throw StateError(
+        'Clinical cache cannot be cleared while pending uploads or unresolved conflicts exist.',
+      );
     }
+    await db.disconnectAndClear(clearLocal: true, soft: false);
   }
 
   Future<void> close() async {
     final db = _database;
     _database = null;
     _deviceKeys = null;
-    if (db != null) await db.close();
+    if (db != null) {
+      await db.disconnect();
+      await db.execute('PRAGMA wal_checkpoint(TRUNCATE)');
+      await db.close();
+    }
   }
 
   Future<int> pendingUploadCount() async =>
