@@ -48,6 +48,7 @@ void main() {
   test('encrypted recovery bundle restores the same DB key on a new device', () async {
     final originalVault = ClinicalDeviceKeyVault(MemoryClinicalSecretStore());
     final original = await originalVault.loadOrCreate(databaseFileExists: false);
+    final originalDeviceSecret = await originalVault.loadOrCreateDeviceSecret();
     final recovery = await originalVault.createRecoveryMaterial();
 
     expect(recovery.recoveryCode, isNotEmpty);
@@ -66,6 +67,8 @@ void main() {
     expect(restored.databaseKey, original.databaseKey);
     expect(restored.keyId, original.keyId);
     expect(restored.deviceId, isNot(original.deviceId));
+    final restoredDeviceSecret = await newVault.loadOrCreateDeviceSecret();
+    expect(restoredDeviceSecret, isNot(originalDeviceSecret));
   });
 
   test('wrong recovery code and tampered bundle fail closed', () async {
