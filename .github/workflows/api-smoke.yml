@@ -56,6 +56,8 @@ jobs:
       DENTAL_TEST_BASE: http://127.0.0.1:5000
     steps:
       - uses: actions/checkout@v4
+      - name: Prepare security evidence directory
+        run: mkdir -p artifacts/security
       - name: Generate synthetic device-encryption and PowerSync signing keys
         shell: bash
         run: |
@@ -75,7 +77,7 @@ jobs:
       - name: Provision non-overlapping database roles
         run: sh infra/postgres/init/01-roles.sh
       - name: Build .NET API
-        run: dotnet build backend/Dental.Api -c Release
+        run: dotnet build backend/Dental.Api -c Release | tee artifacts/security/dotnet-build.log
       - name: Create synthetic schema with migrator role
         run: dotnet run --project backend/Dental.Api --configuration Release --no-build -- --ensure-demo-schema
       - name: Apply platform subscription schema migration
@@ -106,6 +108,20 @@ jobs:
         run: |
           psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
             -f infra/migrations/20261122_audit_append_only.sql
+      - name: Verify role bootstrap and security migrations are idempotent
+        run: |
+          PGPASSWORD="$DENTAL_DB_ADMIN_PASSWORD" sh infra/postgres/init/01-roles.sh
+          PGPASSWORD="$DENTAL_DB_ADMIN_PASSWORD" sh infra/postgres/provision-rls-secret.sh
+          for migration in \
+            infra/migrations/20261122_platform_subscription_management.sql \
+            infra/migrations/20261121_postgres_rls_tenant_isolation.sql \
+            infra/migrations/20261122_platform_subscription_rls.sql \
+            infra/migrations/20261122_powersync_device_security.sql \
+            infra/migrations/20261122_audit_append_only.sql; do
+            echo "Reapplying $migration"
+            PGPASSWORD="$DENTAL_DB_MIGRATOR_PASSWORD" psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
+              -f "$migration" | tee -a artifacts/security/migration-idempotence.log
+          done
       - name: Bootstrap synthetic tenants and platform administrator
         run: |
           DENTAL_BOOTSTRAP_EMAIL=clinic-a@example.invalid dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-demo
@@ -123,9 +139,9 @@ jobs:
             cat /tmp/dental-api.log
             exit 1
           fi
-          python3 scripts/smoke_api.py
+          python3 scripts/smoke_api.py | tee artifacts/security/smoke-api.log
       - name: Execute direct PostgreSQL RLS tests
-        run: python3 scripts/smoke_rls.py
+        run: python3 scripts/smoke_rls.py | tee artifacts/security/smoke-rls.log
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -167,6 +183,17 @@ jobs:
             echo "Unreviewed EF query-filter/raw-SQL bypass detected"
             exit 1
           fi
+      - name: Upload security test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-test-evidence
+          path: artifacts/security/
+          if-no-files-found: warn
       - name: API log on failure
         if: failure()
-        run: cat /tmp/dental-api.log || true
+        run: |
+          if [ -f /tmp/dental-api.log ]; then
+            cp /tmp/dental-api.log artifacts/security/api.log
+            cat /tmp/dental-api.log
+          fi
