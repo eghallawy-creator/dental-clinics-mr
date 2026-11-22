@@ -106,6 +106,7 @@ if(app.Environment.IsDevelopment()&&config["DENTAL_DEMO_SCHEMA"]=="true"){
     await using var schemaDb=MultiTenantDbContext.Create<DentalDb,TenantInfo>(systemTenant,dbOptions);
     await schemaDb.Database.EnsureCreatedAsync();
     await PlatformSchemaBootstrap.EnsureDevelopmentSchemaAsync(schemaDb);
+    await ClinicalBillingSchemaBootstrap.EnsureDevelopmentSchemaAsync(schemaDb);
 }
 if(args.Contains("--bootstrap-demo")){
     if(!app.Environment.IsDevelopment()||config["DENTAL_DEMO_SCHEMA"]!="true")throw new InvalidOperationException("Demo bootstrap only");
@@ -413,6 +414,7 @@ app.MapStaffRoutes();
 app.MapSchedulingResources();
 app.MapAppointmentWorkflow();
 app.MapBillingDetails();
+app.MapTreatmentBilling();
 app.MapLabCases();
 app.MapSyntheticImages();
 app.MapClinicalModules();
