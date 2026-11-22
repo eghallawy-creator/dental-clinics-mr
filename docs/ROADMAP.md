@@ -12,10 +12,17 @@
 - [ ] MFA, refresh-token rotation, secure onboarding, full device/session revocation and audit coverage.
 - [x] Executable Drift and PowerSync local-only synthetic SQLite labs (UNENCRYPTED).
 - [x] Experimental OS-backed device key store for a non-clinical test key only.
-- [x] Separate five-minute, clinic/role-scoped PowerSync JWT issuer and audit trail (review branch; no clinical replication enabled).
-- [x] Opt-in PowerSync 1.29.1 PostgreSQL storage and role-filtered Sync Streams configuration examples (not yet schema-validated or deployed).
-- [x] Local-only restic backup/check/restore drill using an auto-generated fake fixture.
-- [ ] Encrypted offline-first clinical store and durable outbox. Secure token storage does NOT encrypt the SQLite clinical database.
+- [x] Separate five-minute, clinic/role-scoped PowerSync JWT issuer and audit trail (review branch; Service is not deployed).
+- [x] Opt-in PowerSync 1.29.1 PostgreSQL storage and role-filtered Sync Streams configuration examples.
+- [x] Encrypted clinical PowerSync schema foundation (12 synced read-model tables + local-only conflict table; synthetic tests only).
+- [x] OS secure-storage clinical DB key vault and AES-256-GCM recovery bundle; encrypted database-file restore test (synthetic data only).
+- [x] Patient-only API-backed PowerSync upload lane with tenant-scoped replay receipts, optimistic version checks and durable local conflict preservation.
+- [x] Added real PostgreSQL CI stream-query test for two clinics/five roles (awaiting successful GitHub Actions execution).
+- [ ] Connect encrypted clinical DB and PowerSync connector to Flutter login/session lifecycle.
+- [ ] Validate PowerSync Service YAML and streams using the pinned Service runtime.
+- [ ] Extend transactional uploads to appointments, visits, billing, alerts, odontogram, treatment plans and lab cases.
+- [ ] Signed offline authorization leases, trusted-device registration, device proof and remote revocation.
+- [ ] Production key rotation/migration, encrypted backup/restore and recovery UX.
 - [x] Prototype UUID retry guards for patients, appointments, invoices, payments, tooth findings.
 - [x] Finbuckle signed-claim tenant resolution and EF global filters on clinic-owned entities (draft; CI/security review pending).
 - [ ] Audit all filter bypasses, raw SQL and cross-tenant foreign-key paths before production.
