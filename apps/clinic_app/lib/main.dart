@@ -260,6 +260,11 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
     await logout();
   }
 
+  bool _canFallbackOffline(Object exception) {
+    if (exception is DentalApiException) return exception.statusCode == 401;
+    return exception is IOException || exception is TimeoutException;
+  }
+
   Future<void> _restoreSession() async {
     try {
       final saved = await widget.sessionStore.read();
@@ -271,6 +276,7 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
       try {
         me = await client.call('GET', '/api/v1/me') as Map<String, dynamic>;
       } catch (onlineError) {
+        if (!_canFallbackOffline(onlineError)) rethrow;
         final offline = await _startOfflineClinicalSession(client, saved);
         if (offline == null) rethrow;
         client.onUnauthorized = () => unawaited(_handleUnauthorized());
@@ -382,6 +388,10 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
           : <Map<String, dynamic>>[];
       if (mounted) setState(() { patients = p; appointments = a; invoices = i; });
     } catch (exception) {
+      if (!_canFallbackOffline(exception)) {
+        message('رفض الخادم تحديث البيانات: ' + exception.toString());
+        return;
+      }
       if (await _refreshLocal()) {
         message('تعذر الاتصال بالخادم؛ عُرضت البيانات المحلية المشفرة.');
       } else {
@@ -459,9 +469,7 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
       message('تم تسجيل المريض التجريبي');
       await refresh();
     } catch (exception) {
-      final networkOrExpiredSession = exception is! DentalApiException ||
-          (exception is DentalApiException &&
-              (exception.statusCode == 401 || exception.statusCode >= 500));
+      final networkOrExpiredSession = _canFallbackOffline(exception);
       final session = clinicalSession;
       if (networkOrExpiredSession && session != null && session.isDatabaseOpen) {
         try {
@@ -554,6 +562,37 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
         return;
       }
 
+      final session = clinicalSession;
+      if (session != null && session.isDatabaseOpen) {
+        final lease = await session.leaseManager.verifyStoredLease();
+        if (!lease.canWritePatients) {
+          message('التصريح المحلي لا يسمح بتعديل بيانات المرضى.');
+          return;
+        }
+        final cached = await session.database.database.getAll(
+          'SELECT id FROM patients WHERE id = ? LIMIT 1',
+          [patient['id'].toString()],
+        );
+        if (cached.isNotEmpty) {
+          await session.database.database.execute(
+            'UPDATE patients SET name = ?, phone = ?, updated_at = ? WHERE id = ?',
+            [
+              result['name'],
+              result['phone'].isEmpty ? null : result['phone'],
+              DateTime.now().toUtc().toIso8601String(),
+              patient['id'].toString(),
+            ],
+          );
+          message('تم حفظ التعديل في قاعدة البيانات المشفرة؛ ستتم مزامنته عند توفر الاتصال.');
+          await _refreshLocal();
+          return;
+        }
+        if (!session.isOnlineSyncEnabled) {
+          message('لا توجد نسخة محلية من هذا المريض لتعديلها دون اتصال.');
+          return;
+        }
+      }
+
       try {
         await api!.call(
           'PUT',
@@ -567,29 +606,29 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
         message('تم تحديث بيانات المريض.');
         await refresh();
       } catch (exception) {
-        final safeOfflineFallback = exception is! DentalApiException ||
-            (exception is DentalApiException && exception.statusCode == 401);
-        final session = clinicalSession;
-        if (!safeOfflineFallback || session == null || !session.isDatabaseOpen) {
-          message('تعذر تحديث بيانات المريض: ' + exception.toString());
-          return;
+        if (_canFallbackOffline(exception) &&
+            session != null && session.isDatabaseOpen) {
+          final lease = await session.leaseManager.verifyStoredLease();
+          final cached = await session.database.database.getAll(
+            'SELECT id FROM patients WHERE id = ? LIMIT 1',
+            [patient['id'].toString()],
+          );
+          if (lease.canWritePatients && cached.isNotEmpty) {
+            await session.database.database.execute(
+              'UPDATE patients SET name = ?, phone = ?, updated_at = ? WHERE id = ?',
+              [
+                result['name'],
+                result['phone'].isEmpty ? null : result['phone'],
+                DateTime.now().toUtc().toIso8601String(),
+                patient['id'].toString(),
+              ],
+            );
+            message('تم حفظ التعديل محلياً بصورة مشفرة؛ ستتم مزامنته عند عودة الاتصال.');
+            await _refreshLocal();
+            return;
+          }
         }
-        final lease = await session.leaseManager.verifyStoredLease();
-        if (!lease.canWritePatients) {
-          message('التصريح المحلي لا يسمح بتعديل بيانات المرضى.');
-          return;
-        }
-        await session.database.database.execute(
-          'UPDATE patients SET name = ?, phone = ?, updated_at = ? WHERE id = ?',
-          [
-            result['name'],
-            result['phone'].isEmpty ? null : result['phone'],
-            DateTime.now().toUtc().toIso8601String(),
-            patient['id'].toString(),
-          ],
-        );
-        message('تم تعديل المريض محلياً بصورة مشفرة؛ ستتم مزامنة التعديل عند عودة الاتصال.');
-        await _refreshLocal();
+        message('تعذر تحديث بيانات المريض: ' + exception.toString());
       }
     } finally {
       name.dispose();
@@ -608,6 +647,7 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
             '/api/v1/patients/' + patient['id'].toString() + '/visits',
           );
         } catch (onlineError) {
+          if (!_canFallbackOffline(onlineError)) rethrow;
           final session = clinicalSession;
           if (session == null || !session.isDatabaseOpen) rethrow;
           await session.leaseManager.verifyStoredLease();
