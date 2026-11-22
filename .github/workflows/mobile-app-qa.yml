@@ -6,6 +6,7 @@ on:
       - "apps/clinic_app/**"
       - "fastlane/**"
       - ".maestro/**"
+      - "scripts/**"
       - ".github/workflows/mobile-app-qa.yml"
   workflow_dispatch:
 
@@ -45,6 +46,9 @@ jobs:
       - name: Generate Android native scaffold
         working-directory: apps/clinic_app
         run: flutter create --platforms=android --org=com.dentalclinics --project-name=mr --no-pub .
+
+      - name: Configure Android label and secure-storage backup policy
+        run: python3 scripts/configure_android_manifest.py
 
       - name: Set up Ruby for Fastlane
         uses: ruby/setup-ruby@v1
