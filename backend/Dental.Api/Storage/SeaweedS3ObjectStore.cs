@@ -1,0 +1,172 @@
+using System.Security.Cryptography;
+using Amazon.Runtime;
+using Amazon.S3;
+using Amazon.S3.Model;
+using Microsoft.Extensions.Options;
+
+namespace Dental.Api.Storage;
+
+public sealed class SeaweedS3Options
+{
+    public bool Enabled { get; set; }
+    public string ServiceUrl { get; set; } = "";
+    public string Region { get; set; } = "us-east-1";
+    public string AccessKey { get; set; } = "";
+    public string SecretKey { get; set; } = "";
+    public string Bucket { get; set; } = "";
+    public long MaxObjectBytes { get; set; } = 100L * 1024 * 1024;
+
+    public bool IsValid(out string error)
+    {
+        if (!Uri.TryCreate(ServiceUrl, UriKind.Absolute, out var endpoint) ||
+            (endpoint.Scheme != Uri.UriSchemeHttps &&
+             !(endpoint.Scheme == Uri.UriSchemeHttp && endpoint.IsLoopback)))
+        {
+            error = "ObjectStorage:SeaweedS3:ServiceUrl must be HTTPS; HTTP is allowed only for loopback development.";
+            return false;
+        }
+        if (string.IsNullOrWhiteSpace(Region) || string.IsNullOrWhiteSpace(AccessKey) ||
+            string.IsNullOrWhiteSpace(SecretKey) || string.IsNullOrWhiteSpace(Bucket))
+        {
+            error = "SeaweedFS S3 region, credentials, and bucket are required when object storage is enabled.";
+            return false;
+        }
+        if (Bucket.Length is < 3 or > 63 || Bucket.Any(c =>
+            !(char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-' || c == '.')) ||
+            Bucket.StartsWith('.') || Bucket.EndsWith('.') || Bucket.Contains(".."))
+        {
+            error = "SeaweedFS S3 bucket name is invalid.";
+            return false;
+        }
+        if (MaxObjectBytes is < 1 or > 5L * 1024 * 1024 * 1024)
+        {
+            error = "MaxObjectBytes must be between 1 byte and 5 GiB for this single-request adapter.";
+            return false;
+        }
+        error = "";
+        return true;
+    }
+}
+
+public interface IClinicObjectStore
+{
+    Task<string> PutAsync(Guid clinicId, Guid fileId, Stream content, long contentLength,
+        string contentType, string sha256Hex, CancellationToken cancellationToken);
+    Task<ClinicObjectRead?> GetAsync(Guid clinicId, Guid fileId, CancellationToken cancellationToken);
+    Task DeleteAsync(Guid clinicId, Guid fileId, CancellationToken cancellationToken);
+}
+
+public sealed class ClinicObjectRead : IDisposable
+{
+    private readonly GetObjectResponse _response;
+    internal ClinicObjectRead(GetObjectResponse response)
+    {
+        _response = response;
+        Content = response.ResponseStream;
+        ContentLength = response.ContentLength;
+        ContentType = response.Headers.ContentType;
+    }
+
+    public Stream Content { get; }
+    public long ContentLength { get; }
+    public string? ContentType { get; }
+    public void Dispose() => _response.Dispose();
+}
+
+public sealed class SeaweedS3ObjectStore(
+    IAmazonS3 client,
+    IOptions<SeaweedS3Options> options) : IClinicObjectStore
+{
+    private readonly SeaweedS3Options _options = options.Value;
+
+    public async Task<string> PutAsync(Guid clinicId, Guid fileId, Stream content,
+        long contentLength, string contentType, string sha256Hex,
+        CancellationToken cancellationToken)
+    {
+        var key = BuildKey(clinicId, fileId);
+        if (content is null || !content.CanRead) throw new ArgumentException("Readable content stream required.", nameof(content));
+        if (contentLength < 0 || contentLength > _options.MaxObjectBytes)
+            throw new ArgumentOutOfRangeException(nameof(contentLength));
+        if (string.IsNullOrWhiteSpace(contentType) || contentType.Length > 160 ||
+            contentType.Contains('\r') || contentType.Contains('\n'))
+            throw new ArgumentException("Invalid media type.", nameof(contentType));
+        if (sha256Hex.Length != 64 || !sha256Hex.All(Uri.IsHexDigit))
+            throw new ArgumentException("A SHA-256 hex digest is required.", nameof(sha256Hex));
+
+        var request = new PutObjectRequest
+        {
+            BucketName = _options.Bucket,
+            Key = key,
+            InputStream = content,
+            ContentLength = contentLength,
+            ContentType = contentType,
+            AutoCloseStream = false
+        };
+        request.Metadata.Add("sha256", sha256Hex.ToLowerInvariant());
+        var response = await client.PutObjectAsync(request, cancellationToken);
+        return response.ETag ?? "";
+    }
+
+    public async Task<ClinicObjectRead?> GetAsync(Guid clinicId, Guid fileId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var response = await client.GetObjectAsync(_options.Bucket,
+                BuildKey(clinicId, fileId), cancellationToken);
+            return new ClinicObjectRead(response);
+        }
+        catch (AmazonS3Exception ex) when (
+            ex.StatusCode == System.Net.HttpStatusCode.NotFound ||
+            ex.ErrorCode == "NoSuchKey")
+        {
+            return null;
+        }
+    }
+
+    public async Task DeleteAsync(Guid clinicId, Guid fileId,
+        CancellationToken cancellationToken)
+    {
+        await client.DeleteObjectAsync(_options.Bucket, BuildKey(clinicId, fileId),
+            cancellationToken);
+    }
+
+    private static string BuildKey(Guid clinicId, Guid fileId)
+    {
+        if (clinicId == Guid.Empty || fileId == Guid.Empty)
+            throw new ArgumentException("Clinic and file identifiers must be non-empty UUIDs.");
+        return $"clinics/{clinicId:D}/objects/{fileId:D}";
+    }
+}
+
+public static class SeaweedS3Registration
+{
+    public static IServiceCollection AddSeaweedS3ObjectStore(
+        this IServiceCollection services, IConfiguration configuration)
+    {
+        var section = configuration.GetSection("ObjectStorage:SeaweedS3");
+        services.AddOptions<SeaweedS3Options>()
+            .Bind(section)
+            .Validate(x => x.IsValid(out _), "Invalid SeaweedFS S3 configuration.")
+            .ValidateOnStart();
+
+        services.AddSingleton<IAmazonS3>(sp =>
+        {
+            var settings = sp.GetRequiredService<IOptions<SeaweedS3Options>>().Value;
+            if (!settings.IsValid(out var error)) throw new InvalidOperationException(error);
+            var credentials = new BasicAWSCredentials(settings.AccessKey, settings.SecretKey);
+            var config = new AmazonS3Config
+            {
+                ServiceURL = settings.ServiceUrl.TrimEnd('/'),
+                AuthenticationRegion = settings.Region,
+                ForcePathStyle = true,
+                Timeout = TimeSpan.FromMinutes(2),
+                ReadWriteTimeout = TimeSpan.FromMinutes(2),
+                MaxErrorRetry = 2
+            };
+            return new AmazonS3Client(credentials, config);
+        });
+        services.AddSingleton<IClinicObjectStore, SeaweedS3ObjectStore>();
+        return services;
+    }
+}
