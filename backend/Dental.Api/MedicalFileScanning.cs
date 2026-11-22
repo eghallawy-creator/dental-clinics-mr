@@ -75,9 +75,10 @@ public sealed class ClamAvMedicalFileScanner(
             throw new IOException("ClamAV response was not terminated or exceeded the protocol limit.");
 
         var message = Encoding.ASCII.GetString(response.ToArray());
-        if (message.EndsWith(" OK", StringComparison.Ordinal))
+        if (message.Equals("stream: OK", StringComparison.Ordinal))
             return true;
-        if (message.Contains(" FOUND", StringComparison.Ordinal))
+        if (message.StartsWith("stream: ", StringComparison.Ordinal) &&
+            message.EndsWith(" FOUND", StringComparison.Ordinal))
             return false;
 
         // Scanner errors, timeouts and malformed responses fail closed.
