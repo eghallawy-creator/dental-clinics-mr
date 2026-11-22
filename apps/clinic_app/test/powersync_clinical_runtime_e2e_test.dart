@@ -92,6 +92,9 @@ Future<void> _verifyStaff({
     api: api,
     powerSyncEndpoint: powerSyncEndpoint,
     deviceId: keys.deviceId,
+    clinicId: expectedClinicId,
+    userId: me['id'] as String,
+    loadDeviceSecret: vault.loadOrCreateDeviceSecret,
     onDeviceRejected: () async {
       rejectedAfterRevocation = true;
     },
