@@ -191,3 +191,31 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## tusdotnet 2.12.0 (ASP.NET Core resumable-upload protocol)
+- Source: https://github.com/tusdotnet/tusdotnet/tree/2d76e71e7cf5bc872a3144a043e999ae10ec471b
+- Package: https://www.nuget.org/packages/tusdotnet/2.12.0
+- Role: implements the tus 1.0 resumable-upload protocol; uploads are staged on a persistent encrypted volume, scanned, then streamed to SeaweedFS.
+- License: MIT. The third-party S3 adapter was deliberately not adopted; the application uses tusdotnet's built-in disk staging store and its own SeaweedFS S3 adapter to avoid the adapter's EUPL copyleft terms.
+
+MIT License
+
+Copyright (c) 2016 Stefan Matsson
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
