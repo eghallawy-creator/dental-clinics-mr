@@ -13,7 +13,7 @@ EnvironmentFile=/etc/dental-backup/openbao-backup.env
 Environment=OPENBAO_SNAPSHOT_DIR=/var/lib/dental-openbao-backup/snapshots
 Environment=OPENBAO_RESTIC_CACHE_DIR=/var/cache/restic-openbao
 Environment=OPENBAO_LAST_SUCCESS_FILE=/var/lib/dental-openbao-backup/last-success
-ExecStart=/opt/dental-clinics-mr/scripts/backup_openbao_snapshot.sh
+ExecStart=/usr/bin/bash /opt/dental-clinics-mr/scripts/backup_openbao_snapshot.sh
 UMask=0077
 Nice=10
 IOSchedulingClass=best-effort
