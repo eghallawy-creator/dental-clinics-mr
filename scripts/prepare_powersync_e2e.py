@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LAB = ROOT / "infra" / "powersync-lab"
 PROJECT = "dental-powersync-e2e"
-BASE = os.environ.get("DENTAL_TEST_BASE", "http://127.0.0.1:5000")
+BASE = os.environ.get("DENTAL_TEST_BASE", "http://127.0.0.1:5000").rstrip("/")
 
 
 def api_call(method: str, path: str, token: str | None = None, data: dict | None = None):
@@ -60,6 +60,8 @@ def clinic_identity(email: str, password: str) -> tuple[str, str]:
 
 
 def start() -> None:
+    if (LAB / ".env").exists():
+        stop()
     password = os.environ.get("DENTAL_BOOTSTRAP_PASSWORD")
     if not password:
         raise RuntimeError("DENTAL_BOOTSTRAP_PASSWORD is required")
@@ -71,7 +73,7 @@ def start() -> None:
     if not isinstance(jwks, dict) or not jwks.get("keys"):
         raise RuntimeError("Dental API did not publish a valid public JWKS")
     (LAB / "jwks.json").write_text(json.dumps(jwks, separators=(",", ":")), encoding="utf-8")
-    os.chmod(LAB / "jwks.json", 0o600)
+    os.chmod(LAB / "jwks.json", 0o644)
 
     clinic_a, staff_a = clinic_identity("clinic-a@example.invalid", password)
     clinic_b, staff_b = clinic_identity("clinic-b@example.invalid", password)
