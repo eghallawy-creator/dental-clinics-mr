@@ -68,7 +68,7 @@ The lab provisions:
 - A generated S3 identity and a generated AppRole role ID/secret ID.
 - A private s3.json configuration mounted read-only into SeaweedFS. The file is owned by UID/GID 1000 (the SeaweedFS runtime user) and mode 0400. The OpenBao root token is not placed in that file or passed to the SeaweedFS process.
 
-The lab's OpenBao -dev mode is **disposable and in-memory**. It is only for CI/local synthetic tests. Production must use a TLS-protected OpenBao deployment with HA Raft storage, audited access, a secret manager for AppRole delivery, and separately protected encrypted Raft snapshots/recovery material. Do not use a root token as the SeaweedFS credential. The lab S3 identity has broader bucket-creation rights for test setup; production API credentials must be restricted to the required bucket/object actions.
+The lab's OpenBao -dev mode is **disposable and in-memory**. It is only for CI/local synthetic tests. The lab key enables `allow_plaintext_backup` solely so the smoke test can exercise the Transit backup/restore API; the backup contains plaintext key material and is kept in memory only. Do not enable this setting on production keys by default. Production should use a TLS-protected OpenBao deployment with HA Raft storage, audited access, a secret manager for AppRole delivery, and separately protected encrypted Raft snapshots/recovery material. Do not use a root token as the SeaweedFS credential. The lab S3 identity has broader bucket-creation rights for test setup; production API credentials must be restricted to the required bucket/object actions.
 
 ### Rotation
 
