@@ -11,8 +11,7 @@ abstract class DeviceSecretStore {
   Future<void> delete(String key);
 }
 
-/// OS-backed implementation: Android/Apple/Windows/Linux use the plugin's
-/// platform provider. The browser is intentionally unsupported for this demo.
+/// OS-backed implementation. Web is deliberately unsupported for this demo.
 class PlatformDeviceSecretStore implements DeviceSecretStore {
   const PlatformDeviceSecretStore();
 
@@ -43,11 +42,9 @@ class PlatformDeviceSecretStore implements DeviceSecretStore {
   }
 }
 
-/// Strictly synthetic-only demo key. This is NOT connected to login tokens,
-/// PowerSync SQLite, PHI encryption or the real clinical data model.
-///
-/// The key is deliberately never exposed by public methods, saved to ordinary
-/// app preferences, printed, or sent over HTTP.
+/// A single-device, synthetic-only lab key. NEVER use for patient data.
+/// The key is only supplied in memory to a local encryption callback; do not
+/// print, transmit, persist in preferences, or include it in error messages.
 class SyntheticDeviceKeyVault {
   SyntheticDeviceKeyVault(this.store);
 
@@ -72,8 +69,8 @@ class SyntheticDeviceKeyVault {
     return true;
   }
 
-  /// Creates a random 256-bit demo key exactly once.
-  /// Missing/corrupted stored data is never interpreted as a real clinical key.
+  /// Create a random 256-bit key once. This must NOT be invoked to recover
+  /// an existing encrypted file whose keystore entry has been lost.
   Future<void> createIfMissing() async {
     final saved = await store.read(keyName);
     if (saved != null) {
@@ -85,11 +82,20 @@ class SyntheticDeviceKeyVault {
       lengthBytes, (_) => random.nextInt(256), growable: false);
     final encoded = base64UrlEncode(bytes);
     await store.write(keyName, encoded);
-    // Fail closed if the plugin did not actually persist this value.
     final verified = await store.read(keyName);
     if (verified != encoded) {
       throw StateError('Synthetic device key storage verification failed');
     }
+  }
+
+  /// Call a local-only cryptographic operation using the existing demo key.
+  /// Never returns a raw key as a result, and never creates a replacement key.
+  Future<T> withExistingDemoKey<T>(
+      Future<T> Function(String passphrase) operation) async {
+    final encoded = await store.read(keyName);
+    if (encoded == null) throw StateError('Missing synthetic encryption key');
+    _validateStored(encoded);
+    return operation(encoded);
   }
 
   Future<void> clearDemoKey() => store.delete(keyName);
