@@ -113,6 +113,7 @@ if [[ "$archived" != "1" ]]; then
   printf '%s\n' 'WAL was not archived after pg_switch_wal().' >&2
   exit 1
 fi
+archived_after="$archived_now"
 
 "${compose[@]}" exec -T -u postgres postgres pgbackrest --stanza=dental check
 for backup_type in full diff incr; do
@@ -199,4 +200,40 @@ assert_marker_count "after-diff-backup" "1"
 assert_marker_count "at-pitr-target" "1"
 assert_marker_count "after-pitr-target" "0"
 
-printf '%s\n' 'PASS: encrypted pgBackRest full backup, WAL archive and isolated PITR restore.'
+if [[ -n "${DENTAL_BACKUP_DRILL_REPORT:-}" ]]; then
+  python3 - "${DENTAL_BACKUP_DRILL_REPORT}" "$project" "$target_time" "$archived_before" "$archived_after" <<'PY'
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+report_path, project, target_time, archived_before, archived_after = sys.argv[1:]
+report = {
+    "schema_version": 1,
+    "status": "passed",
+    "drill": "pgbackrest-full-diff-incr-pitr",
+    "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+    "compose_project": project,
+    "backup_types_verified": ["full", "diff", "incr"],
+    "wal_archived_before": int(archived_before),
+    "wal_archived_after": int(archived_after),
+    "pitr_target_utc": target_time,
+    "restore_target": "separate-disposable-postgresql-volume",
+    "marker_assertions": {
+        "before-full-backup": True,
+        "after-full-backup": True,
+        "after-diff-backup": True,
+        "at-pitr-target": True,
+        "after-pitr-target-excluded": True,
+    },
+    "synthetic_data_only": True,
+}
+path = Path(report_path)
+path.parent.mkdir(parents=True, exist_ok=True)
+with path.open("x", encoding="utf-8") as stream:
+    json.dump(report, stream, indent=2, sort_keys=True)
+    stream.write("\\n")
+PY
+fi
+
+printf '%s\\n' 'PASS: encrypted pgBackRest full/diff/incr backups, WAL archive and isolated PITR restore.'
