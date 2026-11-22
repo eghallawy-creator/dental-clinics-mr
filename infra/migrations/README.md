@@ -28,12 +28,14 @@ with the root or migration login. Use distinct roles:
    `sh infra/postgres/provision-rls-secret.sh`.
    This ordering is mandatory: the role bootstrap must not create a table before
    EF Core `EnsureCreated`, or EF Core will skip creating the application schema.
-6. Apply the RLS migration as `dental_migrator`:
+6. Apply the base RLS migration as `dental_migrator`:
    `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261121_postgres_rls_tenant_isolation.sql`.
-7. Bootstrap synthetic clinic owners and the platform operator:
+7. Apply the tenant-isolated trusted-device and sync-receipt migration:
+   `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_powersync_device_security.sql`.
+8. Bootstrap synthetic clinic owners and the platform operator:
    `dotnet run --project backend/Dental.Api -- --bootstrap-demo`, then
    `dotnet run --project backend/Dental.Api -- --bootstrap-platform-admin`.
-8. Start the API using only `ConnectionStrings__Default` (dental_app).
+9. Start the API using only `ConnectionStrings__Default` (dental_app).
 
 The Development bootstrap command is not a production migration runner. It is
 available only with `ASPNETCORE_ENVIRONMENT=Development` and
@@ -53,16 +55,17 @@ Before applying this migration to any database with data:
    `infra/postgres/provision-rls-secret.sh` after the application schema exists.
    The API key and database-held key must match; never overwrite an existing
    key implicitly. Use a separately approved key-rotation procedure.
-5. Apply the SQL file as `dental_migrator` during a controlled maintenance
-   window. It is additive and preserves existing UUID `ClinicId` columns.
+5. Apply the base RLS SQL file, then the trusted-device/sync-receipt SQL file,
+   as `dental_migrator` during a controlled maintenance window. Both are additive;
+   the second adds tenant-scoped device secrets and append-only idempotency receipts.
 6. Configure the API with `dental_app` only. Do not inject migrator or root
    credentials into the API deployment.
 7. Confirm startup RLS guard success, direct SQL isolation tests, API tests,
    backup/restore, and independent security review before clinical use.
 
 The migration uses `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY`
-on every clinic-owned table, the clinic directory, and platform identity/audit
-tables. Each protected relation receives a PERMISSIVE policy scoped to
+on every clinic-owned table, including trusted-device and sync-operation receipt
+tables, the clinic directory, and platform identity/audit tables. Each protected relation receives a PERMISSIVE policy scoped to
 `dental_app` and a RESTRICTIVE floor scoped to `PUBLIC`; both enforce the same
 tenant predicate (or platform-admin predicate). Policies use transaction-local
 `app.clinic_id` and `app.actor_role`; application requests must set them inside
