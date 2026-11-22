@@ -118,9 +118,18 @@ class DentalPowerSyncAuthenticator implements ps.Authenticator {
       _registered = true;
     }
 
-    final response = await apiCall('POST', '/api/v1/sync/token', {
-      'deviceId': deviceId,
-    });
+    dynamic response;
+    try {
+      response = await apiCall('POST', '/api/v1/sync/token', {
+        'deviceId': deviceId,
+      });
+    } catch (_) {
+      // The registry may have been revoked or reset while this app was open.
+      // Retry enrollment on the next credential request; a revoked UUID will
+      // still be rejected by the server and must be explicitly cleared.
+      _registered = false;
+      rethrow;
+    }
     if (response is! Map) {
       throw const FormatException('Invalid PowerSync credential response');
     }
