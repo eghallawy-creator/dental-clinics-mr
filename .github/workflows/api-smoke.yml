@@ -61,26 +61,28 @@ jobs:
           DENTAL_BOOTSTRAP_EMAIL=clinic-a@example.invalid dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-demo 2>&1 | tee artifacts/postgres/bootstrap-clinic-a.log
           DENTAL_BOOTSTRAP_EMAIL=clinic-b@example.invalid dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-demo 2>&1 | tee artifacts/postgres/bootstrap-clinic-b.log
           dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-platform-admin 2>&1 | tee artifacts/postgres/bootstrap-platform-admin.log
-      - name: Start API and wait for health endpoint
+      - name: Start API and execute tenant-isolation smoke suite
         shell: bash
         run: |
           set -euo pipefail
           dotnet run --project backend/Dental.Api --configuration Release --no-build > artifacts/postgres/api.log 2>&1 &
-          echo $! > artifacts/postgres/api.pid
+          api_pid=$!
+          echo "$api_pid" > artifacts/postgres/api.pid
+          trap 'kill "$api_pid" 2>/dev/null || true' EXIT
+          healthy=false
           for i in $(seq 1 45); do
             if curl -fsS http://127.0.0.1:5000/health >/dev/null; then
+              healthy=true
               echo "API became healthy after attempt $i"
-              exit 0
+              break
             fi
             sleep 2
           done
-          cat artifacts/postgres/api.log
-          echo "::error::API health endpoint did not become ready."
-          exit 1
-      - name: Execute API and tenant-isolation smoke suite
-        shell: bash
-        run: |
-          set -euo pipefail
+          if [ "$healthy" != "true" ]; then
+            cat artifacts/postgres/api.log
+            echo "::error::API health endpoint did not become ready."
+            exit 1
+          fi
           python3 scripts/smoke_api.py 2>&1 | tee artifacts/postgres/smoke.log
       - name: Collect API and PostgreSQL diagnostics
         if: always()
@@ -91,9 +93,6 @@ jobs:
           container_id="$(docker ps -q --filter ancestor=postgres:17 | head -n 1)"
           if [ -n "$container_id" ]; then
             docker logs "$container_id" > artifacts/postgres/postgres.log 2>&1 || true
-          fi
-          if [ -f artifacts/postgres/api.pid ]; then
-            kill "$(cat artifacts/postgres/api.pid)" 2>/dev/null || true
           fi
       - name: Upload PostgreSQL and API smoke evidence
         if: always()
