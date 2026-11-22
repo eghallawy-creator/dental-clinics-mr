@@ -76,6 +76,8 @@ class _PowerSyncDevicesPageState extends State<PowerSyncDevicesPage> {
       notice = null;
     });
     try {
+      // Revalidate with the API; a cached, not-yet-expired token may have been revoked remotely.
+      authenticator.invalidateCredentials();
       // Register this device and obtain a short-lived credential in memory.
       // The bearer token is never displayed or persisted by this screen.
       final credentials = await authenticator.prepare();
@@ -237,7 +239,8 @@ class _PowerSyncDevicesPageState extends State<PowerSyncDevicesPage> {
           final ownDevice = id == currentDeviceId;
           final revoked = device['revokedAt'] != null;
           final staffId = device['staffId']?.toString() ?? '';
-          final canRevoke = !revoked && (isOwner || staffId == widget.staffId);
+          final canRevoke = (isOwner || staffId == widget.staffId) &&
+              (!revoked || ownDevice);
           return Card(
             child: ListTile(
               leading: Icon(
