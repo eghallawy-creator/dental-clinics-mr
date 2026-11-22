@@ -40,17 +40,18 @@ staff and clinic provisioning, subscription assignment/cancellation, appointment
 - `dental_migrator`: owns schema objects and applies migrations.
 - `dental_app`: runtime login only; NOINHERIT, no SUPERUSER, BYPASSRLS,
   CREATEDB, CREATEROLE or REPLICATION, no database/schema CREATE, no object
-  ownership and no direct or transitive role memberships.
+  ownership, no outbound memberships and no non-superuser role may assume it.
 - `dental_migrator`: NOINHERIT migration login with no elevated cluster
-  attributes; its only deliberate role membership is SET-only access to
-  `dental_auth_definer` for reviewed function ownership changes.
+  attributes; its only outbound membership is SET-only access to
+  `dental_auth_definer` for reviewed function ownership changes, and no
+  non-superuser role may assume the migrator login.
 - `dental_auth_definer`: NOLOGIN, NOINHERIT, BYPASSRLS; column-level reads and seven
   fixed-search-path SECURITY DEFINER functions for HMAC context validation,
   secret-presence checks, exact-email login lookup, platform-only grouped staff
   counts and a boolean-only platform duplicate-email check. Their search path pins `pg_temp` last.
 
-The API startup guard checks role flags and memberships, database/schema
-creation rights, object ownership, the exact PERMISSIVE/RESTRICTIVE policy
+The API startup guard checks role flags and both inbound and outbound role
+memberships, database/schema creation rights, object ownership, the exact PERMISSIVE/RESTRICTIVE policy
 structure, unknown ClinicId-bearing tables, exact SECURITY DEFINER search paths,
 and append-only privileges. The runtime role must have only SELECT/INSERT on
 `Audit`, `PlatformAuditEvents` and `SyncOperationReceipts`; UPDATE, DELETE,
