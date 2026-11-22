@@ -12,13 +12,142 @@ CREATE TABLE IF NOT EXISTS "ClinicalFiles" (
     "MediaType" character varying(120) NOT NULL,
     "ByteLength" bigint NOT NULL,
     "Sha256Hex" character varying(64) NOT NULL,
+    "CiphertextByteLength" bigint NOT NULL DEFAULT 0,
+    "CiphertextSha256Hex" character varying(64) NOT NULL DEFAULT '',
+    "EncryptionKeyId" character varying(2048) NOT NULL DEFAULT '',
+    "EncryptedDataKeyBase64" text NOT NULL DEFAULT '',
+    "EncryptionAlgorithm" character varying(64) NOT NULL DEFAULT '',
     "State" character varying(24) NOT NULL,
     "CreatedAt" timestamp with time zone NOT NULL,
     "VerifiedAt" timestamp with time zone NULL,
     "Version" integer NOT NULL DEFAULT 1,
     CONSTRAINT "PK_ClinicalFiles" PRIMARY KEY ("Id"),
     CONSTRAINT "CK_ClinicalFiles_ByteLength_Positive" CHECK ("ByteLength" > 0),
-    CONSTRAINT "CK_ClinicalFiles_Sha256Hex" CHECK ("Sha256Hex" ~ '^[0-9A-Fa-f]{64}$'),
+    CONSTRAINT "CK_ClinicalFiles_Sha256Hex" CHECK ("Sha256Hex" ~ '^[0-9A-Fa-f]{64}
+    CONSTRAINT "CK_ClinicalFiles_State" CHECK ("State" IN ('uploading','quarantined','scanning','available','rejected','failed')),
+    CONSTRAINT "CK_ClinicalFiles_Version_Positive" CHECK ("Version" >= 1)
+);
+
+-- Composite tenant-aware references prevent metadata from pointing at another
+-- clinic's patient even if an application-level check is accidentally bypassed.
+CREATE UNIQUE INDEX IF NOT EXISTS "IX_Patients_ClinicId_Id"
+    ON "Patients" ("ClinicId", "Id");
+
+CREATE UNIQUE INDEX IF NOT EXISTS "IX_Staff_ClinicId_Id"
+    ON "Staff" ("ClinicId", "Id");
+
+CREATE UNIQUE INDEX IF NOT EXISTS "IX_ClinicalFiles_ClinicId_Id"
+    ON "ClinicalFiles" ("ClinicId", "Id");
+
+DO $clinical_files$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'FK_ClinicalFiles_Clinics_ClinicId'
+          AND conrelid = '"ClinicalFiles"'::regclass
+    ) THEN
+        ALTER TABLE "ClinicalFiles"
+            ADD CONSTRAINT "FK_ClinicalFiles_Clinics_ClinicId"
+            FOREIGN KEY ("ClinicId") REFERENCES "Clinics" ("Id")
+            ON DELETE RESTRICT;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'FK_ClinicalFiles_Patients_ClinicId_PatientId'
+          AND conrelid = '"ClinicalFiles"'::regclass
+    ) THEN
+        ALTER TABLE "ClinicalFiles"
+            ADD CONSTRAINT "FK_ClinicalFiles_Patients_ClinicId_PatientId"
+            FOREIGN KEY ("ClinicId", "PatientId")
+            REFERENCES "Patients" ("ClinicId", "Id")
+            ON DELETE RESTRICT;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'FK_ClinicalFiles_Staff_ClinicId_AuthorId'
+          AND conrelid = '"ClinicalFiles"'::regclass
+    ) THEN
+        ALTER TABLE "ClinicalFiles"
+            ADD CONSTRAINT "FK_ClinicalFiles_Staff_ClinicId_AuthorId"
+            FOREIGN KEY ("ClinicId", "AuthorId")
+            REFERENCES "Staff" ("ClinicId", "Id")
+            ON DELETE RESTRICT;
+    END IF;
+END $clinical_files$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS "IX_ClinicalFiles_TenantId_OperationId"
+    ON "ClinicalFiles" ("ClinicId", "OperationId");
+
+CREATE INDEX IF NOT EXISTS "IX_ClinicalFiles_TenantId_PatientId_CreatedAt"
+    ON "ClinicalFiles" ("ClinicId", "PatientId", "CreatedAt" DESC);
+
+COMMIT;
+),
+    CONSTRAINT "CK_ClinicalFiles_CiphertextLength" CHECK ("CiphertextByteLength" >= 0),
+    CONSTRAINT "CK_ClinicalFiles_CiphertextSha256Hex" CHECK ("CiphertextSha256Hex" = '' OR "CiphertextSha256Hex" ~ '^[0-9A-Fa-f]{64}
+    CONSTRAINT "CK_ClinicalFiles_State" CHECK ("State" IN ('uploading','quarantined','scanning','available','rejected','failed')),
+    CONSTRAINT "CK_ClinicalFiles_Version_Positive" CHECK ("Version" >= 1)
+);
+
+-- Composite tenant-aware references prevent metadata from pointing at another
+-- clinic's patient even if an application-level check is accidentally bypassed.
+CREATE UNIQUE INDEX IF NOT EXISTS "IX_Patients_ClinicId_Id"
+    ON "Patients" ("ClinicId", "Id");
+
+CREATE UNIQUE INDEX IF NOT EXISTS "IX_Staff_ClinicId_Id"
+    ON "Staff" ("ClinicId", "Id");
+
+CREATE UNIQUE INDEX IF NOT EXISTS "IX_ClinicalFiles_ClinicId_Id"
+    ON "ClinicalFiles" ("ClinicId", "Id");
+
+DO $clinical_files$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'FK_ClinicalFiles_Clinics_ClinicId'
+          AND conrelid = '"ClinicalFiles"'::regclass
+    ) THEN
+        ALTER TABLE "ClinicalFiles"
+            ADD CONSTRAINT "FK_ClinicalFiles_Clinics_ClinicId"
+            FOREIGN KEY ("ClinicId") REFERENCES "Clinics" ("Id")
+            ON DELETE RESTRICT;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'FK_ClinicalFiles_Patients_ClinicId_PatientId'
+          AND conrelid = '"ClinicalFiles"'::regclass
+    ) THEN
+        ALTER TABLE "ClinicalFiles"
+            ADD CONSTRAINT "FK_ClinicalFiles_Patients_ClinicId_PatientId"
+            FOREIGN KEY ("ClinicId", "PatientId")
+            REFERENCES "Patients" ("ClinicId", "Id")
+            ON DELETE RESTRICT;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'FK_ClinicalFiles_Staff_ClinicId_AuthorId'
+          AND conrelid = '"ClinicalFiles"'::regclass
+    ) THEN
+        ALTER TABLE "ClinicalFiles"
+            ADD CONSTRAINT "FK_ClinicalFiles_Staff_ClinicId_AuthorId"
+            FOREIGN KEY ("ClinicId", "AuthorId")
+            REFERENCES "Staff" ("ClinicId", "Id")
+            ON DELETE RESTRICT;
+    END IF;
+END $clinical_files$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS "IX_ClinicalFiles_TenantId_OperationId"
+    ON "ClinicalFiles" ("ClinicId", "OperationId");
+
+CREATE INDEX IF NOT EXISTS "IX_ClinicalFiles_TenantId_PatientId_CreatedAt"
+    ON "ClinicalFiles" ("ClinicId", "PatientId", "CreatedAt" DESC);
+
+COMMIT;
+),
     CONSTRAINT "CK_ClinicalFiles_State" CHECK ("State" IN ('uploading','quarantined','scanning','available','rejected','failed')),
     CONSTRAINT "CK_ClinicalFiles_Version_Positive" CHECK ("Version" >= 1)
 );
