@@ -76,6 +76,8 @@ builder.Services.AddProblemDetails();
 var app=builder.Build();
 // Fail fast on incomplete or insecure medical storage configuration, without exposing S3 credentials to clients.
 _ = app.Services.GetRequiredService<IMedicalObjectStore>();
+MedicalTusUploadEndpoints.ValidateStagingConfiguration(
+    app.Configuration, app.Services.GetRequiredService<IWebHostEnvironment>());
 if(!app.Environment.IsDevelopment())app.UseHsts();
 app.UseExceptionHandler();
 app.UseRateLimiter();
@@ -450,9 +452,6 @@ api.MapAuditEvents();
 api.MapMedicalAlerts();
 api.MapPlatformAdminRoutes();
 api.MapFhirPreview();
-_ = app.Services.GetRequiredService<IMedicalObjectStore>();
-MedicalTusUploadEndpoints.ValidateStagingConfiguration(
-    app.Configuration, app.Services.GetRequiredService<IWebHostEnvironment>());
 await RlsStartupGuard.VerifyAsync(connection,app.Logger);
 app.Run();
 public sealed record Login(string Email,string Password);
