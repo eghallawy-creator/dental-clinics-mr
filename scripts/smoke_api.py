@@ -366,8 +366,18 @@ expect(404, call("GET", "/api/v1/patients/" + wrong_key_patient_id, a)[0],
        "wrong device proof creates no patient")
 
 # Operation UUID idempotency is clinic-global, not scoped to the original
-# device. Reusing an existing UUID from a second enrolled device with a
-# different payload must conflict instead of creating a second patient.
+# device. An exact replay from another enrolled device is acknowledged without
+# applying the mutation again; a different payload must conflict.
+cross_device_same = signed_sync_batch(
+    me_a, str(uuid.uuid4()), sync_device_id_a, sync_device_secret_a,
+    [dict(offline_put, opId=83)]
+)
+code, cross_device_same_result = call(
+    "POST", "/api/v1/sync/upload", a, cross_device_same
+)
+expect(200, code, "exact operation UUID replay from another device is idempotent")
+assert cross_device_same_result["results"][0]["status"] == "replayed"
+
 cross_device_patient_id = str(uuid.uuid4())
 cross_device_operation = dict(offline_put)
 cross_device_operation["opId"] = 82
