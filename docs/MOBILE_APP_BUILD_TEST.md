@@ -186,7 +186,7 @@ gcloud iam workload-identity-pools providers create-oidc "$WIF_PROVIDER_ID" \
   --display-name="Dental Clinics MR GitHub release" \
   --issuer-uri="https://token.actions.githubusercontent.com" \
   --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.ref=assertion.ref" \
-  --attribute-condition="assertion.repository == 'eghallawy-creator/dental-clinics-mr' && assertion.ref == 'refs/heads/main'"
+  --attribute-condition="assertion.repository == 'eghallawy-creator/dental-clinics-mr' && assertion.ref == 'refs/heads/main' && assertion.event_name == 'workflow_dispatch' && assertion.workflow_ref == 'eghallawy-creator/dental-clinics-mr/.github/workflows/mobile-app-release.yml@refs/heads/main'"
 
 gcloud iam service-accounts add-iam-policy-binding "$GCP_SERVICE_ACCOUNT" \
   --project="$GCP_PROJECT_ID" \
