@@ -1,0 +1,41 @@
+# Build the pinned upstream pgBackRest release, then add it to the PostgreSQL runtime.
+# Keep the pgBackRest binary on the PostgreSQL host: archive_command executes it there.
+FROM debian:bookworm-slim AS pgbackrest-builder
+
+ARG PGBACKREST_VERSION=2.60.1
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+       ca-certificates curl meson ninja-build gcc pkg-config \
+       libpq-dev libssl-dev libxml2-dev liblz4-dev libzstd-dev \
+       libbz2-dev zlib1g-dev libssh2-1-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /build
+
+RUN set -eux; \
+    curl -fsSLO "https://github.com/pgbackrest/pgbackrest/releases/download/release%2F${PGBACKREST_VERSION}/pgbackrest-${PGBACKREST_VERSION}.tar.gz"; \
+    curl -fsSLO "https://github.com/pgbackrest/pgbackrest/releases/download/release%2F${PGBACKREST_VERSION}/pgbackrest-${PGBACKREST_VERSION}.tar.gz.sha256sum"; \
+    checksum="$(grep -Eo '[[:xdigit:]]{64}' "pgbackrest-${PGBACKREST_VERSION}.tar.gz.sha256sum" | head -n 1)"; \
+    test "${#checksum}" -eq 64; \
+    printf '%s  %s\n' "$checksum" "pgbackrest-${PGBACKREST_VERSION}.tar.gz" | sha256sum --check --strict -; \
+    tar -xzf "pgbackrest-${PGBACKREST_VERSION}.tar.gz"; \
+    meson setup /build/pgbackrest "/build/pgbackrest-${PGBACKREST_VERSION}" --buildtype=release; \
+    ninja -C /build/pgbackrest
+
+FROM postgres:17-bookworm
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+       libpq5 libssl3 libxml2 liblz4-1 libzstd1 libbz2-1.0 zlib1g libssh2-1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -o postgres -g postgres -m 0750 \
+       /etc/pgbackrest /var/lib/pgbackrest /var/log/pgbackrest \
+       /var/spool/pgbackrest /var/lock/pgbackrest
+
+COPY --from=pgbackrest-builder /build/pgbackrest/src/pgbackrest /usr/bin/pgbackrest
+COPY infra/backup/initdb/00-create-pgbackrest-role.sql /docker-entrypoint-initdb.d/00-create-pgbackrest-role.sql
+
+RUN chmod 0755 /usr/bin/pgbackrest && pgbackrest version
+
+ENV TZ=UTC

@@ -1,0 +1,28 @@
+# Optional local backup-enabled overlay.
+# Run with: docker compose -f infra/compose.yaml -f infra/backup/compose.backup.yaml ...
+services:
+  postgres:
+    image: dental-postgres-pgbackrest:2.60.1
+    build:
+      context: ..
+      dockerfile: infra/backup/Dockerfile.postgres
+      args:
+        PGBACKREST_VERSION: "2.60.1"
+    command:
+      - postgres
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=pgbackrest --stanza=dental archive-push %p
+      - -c
+      - archive_timeout=60
+    environment:
+      PGBACKREST_REPO1_CIPHER_PASS: ${PGBACKREST_REPO1_CIPHER_PASS:?Set PGBACKREST_REPO1_CIPHER_PASS outside source control}
+    volumes:
+      - dental_pgdata:/var/lib/postgresql/data
+      - dental_pgbackrest:/var/lib/pgbackrest
+      - ./backup/pgbackrest.conf.example:/etc/pgbackrest/pgbackrest.conf:ro
+
+volumes:
+  dental_pgdata:
+  dental_pgbackrest:

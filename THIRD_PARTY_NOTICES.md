@@ -166,3 +166,27 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+## SeaweedFS 4.54 (external S3-compatible object storage service)
+- Source: https://github.com/seaweedfs/seaweedfs
+- Runtime image: `chrislusf/seaweedfs:4.54` in the synthetic lab; production must pin and verify an OCI digest.
+- Role: `infra/seaweedfs-lab` and `backend/Dental.Api/MedicalObjectStorage.cs` private medical object storage prototype.
+- License: Apache-2.0; full text: `third_party/licenses/APACHE_2.0.txt`.
+- The user-supplied `seaweedfs 2.zip` source snapshot is not vendored into this repository. Its SHA-256 is recorded in `docs/SEAWEEDFS_MEDICAL_STORAGE.md`; the archive did not contain an authenticated Git commit SHA. The runtime image is pulled from the upstream project.
+- No separate upstream NOTICE file was present at tag 4.54. Re-check upstream LICENSE/NOTICE and bundled dependencies before redistributing the container image or a modified build.
+
+
+## AWS SDK for .NET — AWSSDK.S3 4.0.104.12
+- Source: https://github.com/aws/aws-sdk-net
+- NuGet package: `AWSSDK.S3` pinned to 4.0.104.12.
+- Role: backend-only S3-compatible client; credentials are never sent to Flutter/web clients.
+- License: Apache-2.0; full text: `third_party/licenses/APACHE_2.0.txt`.
+
+
+## ClamAV 1.4.3 (external malware-scanning service)
+- Source: https://github.com/Cisco-Talos/clamav
+- Container image: `clamav/clamav:1.4.3`; pulled as a separate service by the development Compose file and CI workflow.
+- Role: backend-only antivirus scanning of synthetic medical-file uploads via clamd INSTREAM.
+- License: GPL-2.0-or-later. ClamAV source and binaries are not vendored into this repository; the container is pulled from the upstream image registry. If redistributing the image or a modified ClamAV build, provide the corresponding source and comply with the applicable GPL terms.
+- TCP is unencrypted and must remain on loopback for local development or a private service network in production; never expose clamd publicly.

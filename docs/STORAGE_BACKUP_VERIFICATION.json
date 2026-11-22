@@ -1,0 +1,39 @@
+{
+  "dateUtc": "2026-11-22",
+  "syntheticOnly": true,
+  "scope": "Local development execution; no production credentials or patient data",
+  "checks": [
+    {
+      "name": "paired-database-file-restore",
+      "result": "PASS",
+      "command": "DENTAL_BACKUP_DRILL_RUNTIME=native DENTAL_BACKUP_DRILL_CONFIRM=SYNTHETIC_ONLY bash scripts/drill_consistent_backup.sh",
+      "postgresql": "17.12",
+      "pgBackRest": "2.60.1",
+      "restic": "0.20.0",
+      "pgBackRestLabel": "20261122-140003F",
+      "resticSnapshot": "3a7425f973b42c375d25d158ba218d1a04da12e8eefb1a02690f2ad1f1b163a1",
+      "assertions": ["encrypted databases and files", "WAL archive check", "Restic full data check", "exact identifiers restored", "isolated PostgreSQL recovered", "restored database and file SHA256 agree"]
+    },
+    {
+      "name": "seaweedfs-sse-s3",
+      "result": "PASS",
+      "command": "python3 infra/seaweedfs-lab/smoke_s3.py",
+      "seaweedfs": "4.54 (5ef99c1d8dbbeb4a035c055e3b464620506aefac)",
+      "assertions": ["authenticated bucket", "PUT/HEAD/GET AES256 confirmation", "bytes match", "DELETE then 404"]
+    },
+    {
+      "name": "restic-seaweedfs-s3-restore",
+      "result": "PASS",
+      "command": "DENTAL_RESTIC_S3_DRILL_CONFIRM=SYNTHETIC_ONLY bash scripts/drill_restic_s3_synthetic.sh",
+      "restic": "0.20.0",
+      "assertions": ["reject wrong S3 credentials", "reject wrong encryption password", "encrypted backup", "full data check", "isolated restore SHA256 equality"]
+    },
+    {
+      "name": "seaweedfs-lab-configuration-unit-tests",
+      "result": "PASS",
+      "command": "python3 -m unittest discover -s infra/seaweedfs-lab -p 'test_*.py' -v",
+      "tests": 3
+    }
+  ],
+  "notVerified": ["real ClamAV engine runtime", "live application metadata plus SeaweedFS coordinated backup", "production maintenance fence", "off-host disaster recovery", "production key escrow", "Docker packaging execution", "tusdotnet resumable uploads"]
+}

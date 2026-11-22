@@ -1,0 +1,11 @@
+[Unit]
+Description=Six-hourly incremental backup of each configured pgBackRest repository
+
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:00:00 UTC
+Persistent=true
+RandomizedDelaySec=10m
+Unit=dental-pgbackrest-backup@incr.service
+
+[Install]
+WantedBy=timers.target

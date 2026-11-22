@@ -60,6 +60,7 @@ public sealed class ClinicRlsTransactionFilter : IEndpointFilter
         var cancellationToken = http.RequestAborted;
 
         await using var transaction = await db.Database.BeginTransactionAsync(isolation, cancellationToken);
+        var commitAttempted = false;
         try
         {
             // true means transaction-local. The value disappears on commit/rollback,
@@ -101,8 +102,13 @@ public sealed class ClinicRlsTransactionFilter : IEndpointFilter
 
             var result = await next(context);
             if (result is IStatusCodeHttpResult { StatusCode: >= 400 })
+            {
+                await TransactionCompensation.RunAsync(http,
+                    http.RequestServices.GetRequiredService<ILogger<ClinicRlsTransactionFilter>>());
                 return result; // Dispose rolls the transaction back.
+            }
 
+            commitAttempted = true;
             await transaction.CommitAsync(cancellationToken);
             return result;
         }
@@ -110,11 +116,16 @@ public sealed class ClinicRlsTransactionFilter : IEndpointFilter
         {
             // PostgreSQL may already have aborted/completed the transaction for SQLSTATE 40001.
             // The await-using scope disposes it safely; a second explicit rollback can throw.
+            await TransactionCompensation.RunAsync(http,
+                http.RequestServices.GetRequiredService<ILogger<ClinicRlsTransactionFilter>>());
             return Results.Conflict(new { error = "concurrent_transaction_retry" });
         }
         catch
         {
             // Disposing the uncommitted transaction rolls it back if it is still active.
+            await TransactionCompensation.RunAsync(http,
+                http.RequestServices.GetRequiredService<ILogger<ClinicRlsTransactionFilter>>(),
+                commitOutcomeUnknown: commitAttempted);
             throw;
         }
     }

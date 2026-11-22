@@ -1,0 +1,18 @@
+[Unit]
+Description=Dental clinic external-file Restic backup
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/dental-backup/restic-paths.txt
+OnFailure=dental-backup-alert@%n.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/dental-clinics-mr
+EnvironmentFile=/etc/dental-backup/restic.env
+Environment=RESTIC_SOURCE_PATHS_FILE=/etc/dental-backup/restic-paths.txt
+ExecStart=/opt/dental-clinics-mr/scripts/restic_backup.sh
+UMask=0077
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=infinity
