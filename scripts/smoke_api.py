@@ -477,6 +477,8 @@ expect(200, code, "billing reads immutable payment receipt")
 assert receipt["amountMru"] == 50
 assert receipt["method"] == "cash"
 assert receipt["invoiceId"] == invoice
+assert receipt["currentPaidMru"] == 50
+assert receipt["currentBalanceMru"] == 150
 assert receipt["receiptNumber"].startswith("RCPT-")
 expect(404, call("GET", "/api/v1/payments/" + payment_id + "/receipt", b)[0],
        "other clinic cannot read payment receipt")
