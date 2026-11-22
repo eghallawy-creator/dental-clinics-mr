@@ -706,6 +706,14 @@ assert treatment_detail["totalMru"] == 450
 assert treatment_detail["balanceMru"] == 450
 assert len(treatment_detail["lineItems"]) == 1
 assert treatment_detail["lineItems"][0]["id"] == plan_id
+print_status, invoice_print = call("GET",
+    "/api/v1/invoices/" + treatment_invoice_id + "/print-data", a)
+expect(200, print_status, "billing reads A4 invoice print projection")
+assert invoice_print["documentType"] == "invoice"
+assert invoice_print["currency"] == "MRU"
+assert invoice_print["patientName"] == "Synthetic Patient A"
+assert invoice_print["totalMru"] == 450
+assert invoice_print["documentStatus"] == "provisional_tax_configuration_required"
 expect(404, call("GET", "/api/v1/invoices/" + treatment_invoice_id, b)[0],
        "other clinic cannot read treatment invoice")
 code, remaining_billable = call("GET", billable_path, a)
@@ -890,6 +898,12 @@ assert receipt["amountMru"] == 50 and receipt["patientName"] == "Synthetic Patie
 assert receipt["receiptNumber"].startswith("RCPT-")
 expect(404, call("GET", "/api/v1/payments/" + payment_id + "/receipt", b)[0],
        "other clinic cannot read payment receipt")
+sedad_payment = {
+    "invoiceId": invoice, "operationId": str(uuid.uuid4()),
+    "amountMru": 10, "method": "sedad",
+}
+expect(201, call("POST", "/api/v1/payments", a, sedad_payment)[0],
+       "Mauritanian Sedad payment method is accepted")
 expect(200, call("POST", "/api/v1/payments", a, payment)[0], "payment idempotent retry")
 expect(409, call("POST", "/api/v1/payments", a, dict(payment, amountMru=175))[0],
        "reject conflicting payment retry")
