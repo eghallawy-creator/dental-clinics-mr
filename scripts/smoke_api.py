@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Black-box API smoke test with synthetic data only (no external packages)."""
+"""Black-box API smoke test with synthetic data only."""
 import base64
 import hashlib
 import hmac
@@ -10,6 +10,9 @@ import uuid
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 base = os.environ.get("DENTAL_TEST_BASE", "http://127.0.0.1:5000")
 
@@ -70,26 +73,41 @@ for token, device_id, device_secret in (
     })
     expect(201, code, "enroll synthetic device before issuing PowerSync token")
 
-# PowerSync receives a separate five-minute, read-only token bound to an
-# active enrolled device. Verify signature and signed Sync Streams parameters.
+# PowerSync receives a separate five-minute RS256 token bound to an active
+# TrustedDevice. The API publishes only its public key through JWKS.
 expect(400, call("POST", "/api/v1/sync/token", a, {"deviceId": str(uuid.UUID(int=0))})[0],
        "empty device identity cannot obtain a PowerSync token")
 expect(403, call("POST", "/api/v1/sync/token", a, {"deviceId": str(uuid.uuid4())})[0],
        "unregistered device cannot obtain a PowerSync token")
+jwks_status, jwks = call("GET", "/api/v1/sync/jwks")
+expect(200, jwks_status, "public PowerSync JWKS endpoint is available")
+
+def b64url_decode(value):
+    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+def verify_power_sync_token(token):
+    header_b64, payload_b64, signature_b64 = token.split(".")
+    header = json.loads(b64url_decode(header_b64).decode("utf-8"))
+    claims = json.loads(b64url_decode(payload_b64).decode("utf-8"))
+    assert header["alg"] == "RS256", "PowerSync token must use RS256"
+    jwk = next((item for item in jwks["keys"] if item["kid"] == header["kid"]), None)
+    assert jwk is not None, "PowerSync token key ID is absent from JWKS"
+    modulus = int.from_bytes(b64url_decode(jwk["n"]), "big")
+    exponent = int.from_bytes(b64url_decode(jwk["e"]), "big")
+    public_key = rsa.RSAPublicNumbers(exponent, modulus).public_key()
+    public_key.verify(
+        b64url_decode(signature_b64),
+        (header_b64 + "." + payload_b64).encode("ascii"),
+        padding.PKCS1v15(),
+        hashes.SHA256(),
+    )
+    return claims
+
 sync_status, sync_result = call("POST", "/api/v1/sync/token", a, {"deviceId": sync_device_id_a})
 expect(200, sync_status, "clinic staff receives device-bound PowerSync sync token")
 sync_token = sync_result["accessToken"]
-header_b64, payload_b64, signature_b64 = sync_token.split(".")
-signing_input = (header_b64 + "." + payload_b64).encode("ascii")
-secret = os.environ["DENTAL_POWERSYNC_JWT_SECRET"].encode("utf-8")
-expected_signature = base64.urlsafe_b64encode(
-    hmac.new(secret, signing_input, hashlib.sha256).digest()
-).decode("ascii").rstrip("=")
-assert hmac.compare_digest(signature_b64, expected_signature), "PowerSync JWT signature invalid"
-payload_bytes = base64.urlsafe_b64decode(
-    payload_b64 + "=" * (-len(payload_b64) % 4)
-)
-sync_claims = json.loads(payload_bytes.decode("utf-8"))
+sync_claims = verify_power_sync_token(sync_token)
+assert sync_claims["iss"] == "dental-mr-sync"
 assert sync_claims["aud"] == "dental-powersync"
 assert sync_claims["sub"] == me_a["id"]
 assert sync_claims["clinic_id"] == me_a["clinicId"]
@@ -101,17 +119,15 @@ assert sync_claims["parameters"] == {
 }
 assert 0 < sync_claims["exp"] - sync_claims["iat"] <= 300
 assert sync_result["expiresInSeconds"] == 300
+assert sync_result["endpoint"] == os.environ["DENTAL_POWERSYNC_ENDPOINT"]
 code, sync_b_result = call("POST", "/api/v1/sync/token", b, {"deviceId": sync_device_id_b})
 expect(200, code, "second clinic receives its own PowerSync token")
-sync_b_payload = json.loads(base64.urlsafe_b64decode(
-    sync_b_result["accessToken"].split(".")[1] +
-    "=" * (-len(sync_b_result["accessToken"].split(".")[1]) % 4)
-).decode("utf-8"))
-assert sync_b_payload["parameters"]["clinic_id"] == me_b["clinicId"]
-assert sync_b_payload["device_id"] == sync_device_id_b
-assert sync_b_payload["parameters"]["device_id"] == sync_device_id_b
-assert sync_b_payload["parameters"]["clinic_id"] != sync_claims["parameters"]["clinic_id"]
-print("PASS: PowerSync tokens are signed, short-lived and clinic-scoped")
+sync_b_claims = verify_power_sync_token(sync_b_result["accessToken"])
+assert sync_b_claims["parameters"]["clinic_id"] == me_b["clinicId"]
+assert sync_b_claims["device_id"] == sync_device_id_b
+assert sync_b_claims["parameters"]["device_id"] == sync_device_id_b
+assert sync_b_claims["parameters"]["clinic_id"] != sync_claims["parameters"]["clinic_id"]
+print("PASS: RS256 PowerSync tokens are signed, short-lived and clinic-scoped")
 code, sync_audit = call("GET", "/api/v1/audit/events?limit=100", a)
 expect(200, code, "owner can review PowerSync token issuance audit")
 assert any(event["action"] == "sync.token.issued" and
