@@ -95,7 +95,7 @@ No production signing secrets, store records, Apple Developer team, Play service
 
 - Ruby syntax check of the Fastfile: passed.
 - Python syntax checks: passed for the Android manifest/API 36 configurator, Android ephemeral-signing configurator, iOS Keychain entitlement/display-name configurator, and Windows product-metadata configurator.
-- Synthetic fixture tests: Android API 36 patch is idempotent; Android release signing patch is idempotent for Kotlin DSL and Groovy Gradle templates and correctly escapes property values; iOS Debug/Release/Profile Keychain entitlements and display-name patch is idempotent; Windows branding patch is idempotent.
+- Synthetic fixture tests: Android API 36 patch is idempotent; Android release signing patch is idempotent for Kotlin DSL and Groovy Gradle templates and correctly escapes property values; iOS 13+ deployment target, Debug/Release/Profile Keychain entitlements and display-name patch is idempotent; Windows branding patch is idempotent.
 - Full Flutter/Dart tests and platform builds were not run locally: Flutter, Dart, Fastlane, Maestro, Xcode and MSBuild are not installed in this execution environment. GitHub Actions could not allocate a hosted runner (runner_id=0), so no substitute build result is claimed.
 
 
