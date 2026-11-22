@@ -336,6 +336,16 @@ void main() {
       expect(conflicts.single['reason'], 'stale_version');
       expect(conflicts.single['local_payload_json'],
           contains('FAKE-CONNECTOR-PATIENT'));
+      final localPayload = jsonDecode(
+        conflicts.single['local_payload_json'] as String,
+      ) as Map<String, dynamic>;
+      final localEntry = localPayload['entry'] as Map<String, dynamic>;
+      expect(localEntry['table'], 'patients');
+      expect(localEntry['op'], 'PUT');
+      expect(
+        (localEntry['opData'] as Map<String, dynamic>)['name'],
+        'FAKE-CONNECTOR-PATIENT',
+      );
       expect(conflicts.single['server_payload_json'],
           contains('FAKE-SERVER-PATIENT'));
       await database.close();
