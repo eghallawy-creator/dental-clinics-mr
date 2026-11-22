@@ -43,7 +43,7 @@ Create and validate the stanza once:
     docker compose -f infra/compose.yaml -f infra/backup/compose.backup.yaml exec -T -u postgres postgres pgbackrest --stanza=dental stanza-create
     docker compose -f infra/compose.yaml -f infra/backup/compose.backup.yaml exec -T -u postgres postgres pgbackrest --stanza=dental check
 
-Run an initial full backup, then scheduled differential or incremental backups:
+Run an initial full backup, then differential and incremental backups. The synthetic acceptance drill below verifies a full → differential → incremental chain:
 
     docker compose -f infra/compose.yaml -f infra/backup/compose.backup.yaml exec -T -u postgres postgres pgbackrest --stanza=dental --type=full backup
     scripts/pgbackrest_backup.sh diff
@@ -61,8 +61,7 @@ and restore rehearsals but **is not disaster recovery** if the host or its disks
 Run only against the dedicated synthetic drill. It creates a uniquely named Compose
 project and disposable volumes, generates fake marker rows, performs an encrypted
 full backup, archives WAL, restores to a separate empty PostgreSQL data volume, and
-verifies that PITR includes transactions committed before the target time while
-excluding a transaction committed after it.
+verifies the full/differential/incremental backup chain and that PITR includes transactions committed before the target time while excluding a transaction committed after it.
 
     export DENTAL_DB_PASSWORD='Synthetic-Only-Database-Password'
     export PGBACKREST_REPO1_CIPHER_PASS='Synthetic-Only-Encryption-Passphrase-At-Least-32-Bytes'

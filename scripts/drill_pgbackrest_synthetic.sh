@@ -68,6 +68,18 @@ fi
   pgbackrest --stanza=dental --type=full backup
 
 "${compose[@]}" exec -T postgres psql -U postgres -d dental_demo -v ON_ERROR_STOP=1 \
+  -c "INSERT INTO backup_drill_marker(marker) VALUES ('after-full-backup')"
+
+"${compose[@]}" exec -T -u postgres postgres \
+  pgbackrest --stanza=dental --type=diff backup
+
+"${compose[@]}" exec -T postgres psql -U postgres -d dental_demo -v ON_ERROR_STOP=1 \
+  -c "INSERT INTO backup_drill_marker(marker) VALUES ('after-diff-backup')"
+
+"${compose[@]}" exec -T -u postgres postgres \
+  pgbackrest --stanza=dental --type=incr backup
+
+"${compose[@]}" exec -T postgres psql -U postgres -d dental_demo -v ON_ERROR_STOP=1 \
   -c "INSERT INTO backup_drill_marker(marker) VALUES ('at-pitr-target')"
 
 target_time="$("${compose[@]}" exec -T postgres psql -U postgres -d dental_demo -Atqc \
@@ -99,7 +111,14 @@ if [[ "$archived" != "1" ]]; then
 fi
 
 "${compose[@]}" exec -T -u postgres postgres pgbackrest --stanza=dental check
-"${compose[@]}" exec -T -u postgres postgres pgbackrest --stanza=dental info
+backup_info="$("${compose[@]}" exec -T -u postgres postgres pgbackrest --stanza=dental info)"
+for backup_type in full diff incr; do
+  if ! grep -Eq "^[[:space:]]*${backup_type} backup:" <<< "$backup_info"; then
+    printf 'FAIL: expected %s backup in pgBackRest info output.\n' "$backup_type" >&2
+    printf '%s\n' "$backup_info" >&2
+    exit 1
+  fi
+done
 
 docker volume create "$restore_volume" >/dev/null
 docker run --rm --user root --entrypoint bash \
@@ -153,6 +172,8 @@ assert_marker_count() {
 }
 
 assert_marker_count "before-full-backup" "1"
+assert_marker_count "after-full-backup" "1"
+assert_marker_count "after-diff-backup" "1"
 assert_marker_count "at-pitr-target" "1"
 assert_marker_count "after-pitr-target" "0"
 
