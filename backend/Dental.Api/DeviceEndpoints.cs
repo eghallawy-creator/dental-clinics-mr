@@ -73,7 +73,7 @@ public static class DeviceEndpoints
             {
                 deviceSecret = Base64UrlEncoder.DecodeBytes(input.DeviceSecret);
             }
-            catch (FormatException)
+            catch (Exception exception) when (exception is FormatException or ArgumentException)
             {
                 return Results.BadRequest(new { error = "invalid_device_secret" });
             }
@@ -191,7 +191,8 @@ public static class DeviceEndpoints
 
             var now = DateTimeOffset.UtcNow;
             var nowSeconds = now.ToUnixTimeSeconds();
-            if (Math.Abs(nowSeconds - input.IssuedAt) > ProofClockSkewSeconds)
+            if (input.IssuedAt < nowSeconds - ProofClockSkewSeconds ||
+                input.IssuedAt > nowSeconds + ProofClockSkewSeconds)
                 return Results.Unauthorized();
 
             byte[] nonce;
@@ -201,7 +202,7 @@ public static class DeviceEndpoints
                 nonce = Base64UrlEncoder.DecodeBytes(input.Nonce);
                 suppliedProof = Base64UrlEncoder.DecodeBytes(input.Proof);
             }
-            catch (FormatException)
+            catch (Exception exception) when (exception is FormatException or ArgumentException)
             {
                 return Results.BadRequest(new { error = "invalid_offline_lease_proof" });
             }
