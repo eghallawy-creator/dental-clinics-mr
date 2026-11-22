@@ -150,7 +150,12 @@ Future<void> _verifyStaff({
       if (entity is File) {
         final bytes = await entity.readAsBytes();
         final plaintext = utf8.decode(bytes, allowMalformed: true);
-        for (final marker in [...expectedLabels, ...forbiddenLabels]) {
+        for (final marker in [
+          ...expectedLabels,
+          ...forbiddenLabels,
+          'FAKE-5550001',
+          'FAKE-5550002',
+        ]) {
           expect(plaintext, isNot(contains(marker)));
         }
       }
