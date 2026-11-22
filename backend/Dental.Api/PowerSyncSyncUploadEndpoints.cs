@@ -57,6 +57,36 @@ public static class PowerSyncSyncUploadEndpoints
             : null;
     }
 
+    private static bool HasOnlyKeys(
+        Dictionary<string, JsonElement>? values,
+        params string[] allowed)
+    {
+        if (values is null) return true;
+        var allowedSet = new HashSet<string>(allowed, StringComparer.Ordinal);
+        return values.Keys.All(allowedSet.Contains);
+    }
+
+    private static bool HasRequiredString(
+        Dictionary<string, JsonElement>? values, string key) =>
+        values is not null &&
+        values.TryGetValue(key, out var value) &&
+        value.ValueKind == JsonValueKind.String;
+
+    private static bool IsOptionalString(
+        Dictionary<string, JsonElement>? values, string key) =>
+        values is null || !values.TryGetValue(key, out var value) ||
+        value.ValueKind is JsonValueKind.String or JsonValueKind.Null;
+
+    private static bool IsOptionalInt(
+        Dictionary<string, JsonElement>? values, string key) =>
+        values is null || !values.TryGetValue(key, out var value) ||
+        (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out _));
+
+    private static bool HasRequiredInt(
+        Dictionary<string, JsonElement>? values, string key) =>
+        values is not null && values.TryGetValue(key, out var value) &&
+        value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out _);
+
     private static object PatientSnapshot(Patient patient) => new
     {
         patient.Id,
@@ -70,7 +100,7 @@ public static class PowerSyncSyncUploadEndpoints
         this IEndpointRouteBuilder routes)
     {
         routes.MapPost("/api/v1/sync/upload", async (
-            SyncUploadRequest input,
+            SyncUploadRequest? input,
             HttpContext context,
             ClaimsPrincipal user,
             DentalDb db) =>
@@ -78,13 +108,16 @@ public static class PowerSyncSyncUploadEndpoints
             if (!DeviceEndpoints.IsSecureTransport(context))
                 return Results.BadRequest(new { error = "sync_upload_requires_https" });
 
-            if (!Guid.TryParse(input.ClientId, out var clientId) ||
+            if (input is null ||
+                !Guid.TryParse(input.ClientId, out var clientId) ||
                 clientId == Guid.Empty ||
                 input.DeviceId == Guid.Empty ||
                 input.Operations == null ||
                 input.Operations.Count is < 1 or > 100 ||
-                input.Operations.Any(x => x.OpId < 1 || string.IsNullOrWhiteSpace(x.Op) ||
-                    string.IsNullOrWhiteSpace(x.Table) || string.IsNullOrWhiteSpace(x.Id)))
+                input.Operations.Any(x => x is null || x.OpId < 1 ||
+                    string.IsNullOrWhiteSpace(x.Op) ||
+                    string.IsNullOrWhiteSpace(x.Table) || string.IsNullOrWhiteSpace(x.Id)) ||
+                input.Operations.Select(x => x.OpId).Distinct().Count() != input.Operations.Count)
                 return Results.BadRequest(new { error = "invalid_sync_batch" });
 
             var clinicId = Security.Clinic(user);
@@ -111,6 +144,49 @@ public static class PowerSyncSyncUploadEndpoints
                         {
                             error = "sync_table_not_writable",
                             table = operation.Table,
+                            opId = operation.OpId
+                        });
+
+                    if (operation.Op is not ("PUT" or "PATCH"))
+                        return Results.UnprocessableEntity(new
+                        {
+                            error = "sync_operation_not_supported",
+                            operation = operation.Op,
+                            table = operation.Table,
+                            opId = operation.OpId
+                        });
+
+                    if (operation.Op == "PUT" &&
+                        (operation.Data is null ||
+                         !HasOnlyKeys(operation.Data, "operation_id", "name", "phone", "version", "updated_at") ||
+                         (operation.PreviousValues is { Count: > 0 }) ||
+                         !HasRequiredString(operation.Data, "operation_id") ||
+                         !HasRequiredString(operation.Data, "name") ||
+                         !IsOptionalString(operation.Data, "phone") ||
+                         !IsOptionalInt(operation.Data, "version") ||
+                         !IsOptionalString(operation.Data, "updated_at")))
+                        return Results.UnprocessableEntity(new
+                        {
+                            error = "invalid_offline_patient_payload",
+                            table = operation.Table,
+                            id = operation.Id,
+                            opId = operation.OpId
+                        });
+
+                    if (operation.Op == "PATCH" &&
+                        (operation.Data is null ||
+                         operation.Data.Count == 0 ||
+                         !HasOnlyKeys(operation.Data, "name", "phone") ||
+                         !HasOnlyKeys(operation.PreviousValues, "version") ||
+                         !HasRequiredInt(operation.PreviousValues, "version") ||
+                         (operation.Data.ContainsKey("name") &&
+                          !HasRequiredString(operation.Data, "name")) ||
+                         !IsOptionalString(operation.Data, "phone")))
+                        return Results.UnprocessableEntity(new
+                        {
+                            error = "invalid_offline_patient_patch",
+                            table = operation.Table,
+                            id = operation.Id,
                             opId = operation.OpId
                         });
 
