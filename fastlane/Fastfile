@@ -16,7 +16,7 @@ platform :android do
 end
 
 platform :ios do
-  desc "Build an unsigned iOS Simulator app for Maestro acceptance tests"
+  desc "Build an iOS Simulator app for Maestro acceptance tests"
   lane :simulator do
     build_number = ENV.fetch("GITHUB_RUN_NUMBER", "1")
 
