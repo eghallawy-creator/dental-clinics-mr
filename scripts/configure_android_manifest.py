@@ -46,10 +46,7 @@ if gradle_file == APP_GRADLE_KTS:
         gradle,
         count=1,
     )
-    if compile_count == 0 and not re.search(
-        r"\bcompileSdk\s*=\s*(?:maxOf\(flutter\.compileSdkVersion,\s*36\)|36)\b",
-        gradle,
-    ):
+    if compile_count == 0 and "compileSdk = maxOf(flutter.compileSdkVersion, 36)" not in gradle and "compileSdk = 36" not in gradle:
         raise SystemExit("Could not set Android compileSdk to at least API 36.")
 
     gradle, target_count = re.subn(
