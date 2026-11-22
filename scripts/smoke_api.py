@@ -46,6 +46,7 @@ def _canonical_value(value):
 
 def _operation_payload_hash(operation):
     canonical = {
+        "OpId": operation["opId"],
         "OperationId": operation["operationId"],
         "Op": operation["op"],
         "Table": operation["table"],
