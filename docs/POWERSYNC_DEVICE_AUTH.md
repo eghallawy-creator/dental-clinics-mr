@@ -55,8 +55,10 @@ The authenticator is not wired into the clinic UI or a clinical database.
 Unit tests use a fake API and synthetic tokens. A separate opt-in E2E test uses
 the real local Development API, the pinned PowerSync Service container, a
 public-only JWKS sidecar and an encrypted Flutter SQLite database. It verifies
-two clinics, owner/dentist/accountant role outcomes, offline reads after
-disconnect, database reopen with the same test key and plaintext marker scans.
+two clinics, owner/dentist/assistant/accountant role outcomes, offline reads
+after disconnect, database reopen with the same test key and plaintext marker
+scans. The API smoke test separately verifies receptionist enrollment/token
+issuance before deactivation and rejects token renewal after deactivation.
 These tests use only synthetic rows and do not establish production readiness.
 
 ## Key configuration
