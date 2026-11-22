@@ -122,7 +122,18 @@ flutter test integration_test/device_smoke_test.dart -d windows --reporter expan
 flutter build windows --release
 ```
 
-Output is under `build/windows/x64/runner/Release`. The folder must be distributed together with its DLLs, data directory and required runtime dependencies; copying only the EXE is not sufficient. The current CI ZIP is unsigned and is not an installer.
+Output is under `build/windows/x64/runner/Release`. The folder must be distributed together with its DLLs, data directory and required runtime dependencies; copying only the EXE is not sufficient. The current CI QA ZIP is unsigned and is not an installer.
+
+### Protected Windows signed portable release
+
+The manual `.github/workflows/mobile-app-release.yml` workflow supports `windows-portable` and `all` targets. On a protected `windows-release` environment it builds the production-configured Windows x64 app, signs every `.exe` and `.dll` with Windows SDK SignTool using SHA-256 and an RFC 3161 timestamp, verifies each signature, creates a signed portable ZIP and emits a SHA-256 checksum. The signed ZIP is a portable distribution artifact, not an MSI/MSIX installer and not a Microsoft Store submission.
+
+Required protected environment secrets:
+- `API_BASE_URL` — public HTTPS API endpoint.
+- `WINDOWS_SIGNING_CERT_BASE64` — Base64-encoded PFX containing a trusted code-signing certificate and private key.
+- `WINDOWS_SIGNING_CERT_PASSWORD` — PFX password.
+
+Optional environment variable: `WINDOWS_TIMESTAMP_URL` (defaults to `http://timestamp.digicert.com`). Keep the PFX and password only in the protected environment; the workflow deletes the temporary PFX after signing. Test the signed package on clean Windows 10/11 machines before distribution.
 
 ## Store submission SDK requirements (current)
 
