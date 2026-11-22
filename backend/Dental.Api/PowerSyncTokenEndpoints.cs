@@ -18,9 +18,9 @@ public static class PowerSyncTokenEndpoints
             if (signer is null)
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
 
-            context.Response.Headers.CacheControl = "public, max-age=60, must-revalidate";
+            context.Response.Headers["Cache-Control"] = "public, max-age=60, must-revalidate";
             return Results.Ok(signer.PublicJwks());
-        });
+        }).AllowAnonymous();
 
         endpoints.MapPost("/api/v1/sync/token", async (
             PowerSyncTokenRequest input,
@@ -38,8 +38,17 @@ public static class PowerSyncTokenEndpoints
             if (signer is null)
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
 
-            var clinicId = Security.Clinic(principal);
-            var actorId = Security.Actor(principal);
+            Guid clinicId;
+            Guid actorId;
+            try
+            {
+                clinicId = Security.Clinic(principal);
+                actorId = Security.Actor(principal);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return Results.Forbid();
+            }
             var clinicText = clinicId.ToString("D");
             var staff = await db.Staff.AsNoTracking().FirstOrDefaultAsync(x =>
                 x.Id == actorId && x.TenantId == clinicText);
