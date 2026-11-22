@@ -35,6 +35,15 @@ public sealed class SeaweedS3OptionsTests
     }
 
     [Fact]
+    public void LoopbackHttpWithoutExplicitFlag_IsRejected()
+    {
+        var options = Valid();
+        options.ServiceUrl = "http://127.0.0.1:8333";
+
+        Assert.False(options.IsValid(out _));
+    }
+
+    [Fact]
     public void LoopbackHttp_IsAllowedForLocalDevelopmentLab()
     {
         var options = Valid();
