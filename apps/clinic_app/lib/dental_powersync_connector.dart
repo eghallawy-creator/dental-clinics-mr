@@ -13,6 +13,7 @@ class DentalPowerSyncConnector extends ps.PowerSyncBackendConnector {
   DentalPowerSyncConnector({
     required this.api,
     required this.powerSyncEndpoint,
+    required this.deviceId,
   }) {
     final uri = Uri.tryParse(powerSyncEndpoint);
     if (uri == null || !uri.hasAuthority || uri.host.isEmpty ||
@@ -31,6 +32,7 @@ class DentalPowerSyncConnector extends ps.PowerSyncBackendConnector {
 
   final DentalApi api;
   final String powerSyncEndpoint;
+  final String deviceId;
 
   @override
   Future<ps.PowerSyncCredentials?> fetchCredentials() async {
@@ -43,8 +45,14 @@ class DentalPowerSyncConnector extends ps.PowerSyncBackendConnector {
       throw StateError('The authenticated API identity has no user ID.');
     }
 
-    final response =
-        await api.call('POST', '/api/v1/sync/token') as Map<String, dynamic>;
+    final response = await api.call(
+      'POST',
+      '/api/v1/sync/token',
+      {'deviceId': deviceId},
+    ) as Map<String, dynamic>;
+    if (response['deviceId'] != deviceId) {
+      throw StateError('The API returned a sync token for a different device.');
+    }
     final token = response['accessToken'];
     final lifetime = response['expiresInSeconds'];
     if (token is! String || token.isEmpty || lifetime is! int ||
