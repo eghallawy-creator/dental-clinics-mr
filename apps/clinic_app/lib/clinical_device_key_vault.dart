@@ -276,15 +276,6 @@ class ClinicalDeviceKeyVault {
     return secret;
   }
 
-  /// Rotates only the installation identity after a server-side device
-  /// reservation/revocation conflict. The scoped database key is preserved.
-  Future<ClinicalDeviceKeys> rotateDeviceIdentity() async {
-    await store.delete(_deviceIdKey);
-    await store.delete(_deviceSecretKey);
-    await store.delete(_offlineLeaseKey);
-    return loadOrCreate(databaseFileExists: true);
-  }
-
   Future<void> storeOfflineLease(String token) async {
     if (token.isEmpty || token.length > 8192) {
       throw ArgumentError.value(token.length, 'token.length', 'Invalid offline lease size.');
