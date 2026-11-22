@@ -438,4 +438,60 @@ COMMIT;
 """, expect_success=False)
 print("PASS: subscription plans and assignments are visible/writable only to signed platform admins")
 
+# Audit and synchronization evidence is append-only even for a valid tenant/admin.
+for operation in ("UPDATE", "DELETE"):
+    if operation == "UPDATE":
+        audit_sql = f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+UPDATE public."Audit" SET "Action" = 'RLS-TAMPER-ATTEMPT'
+WHERE "ClinicId" = '{clinic_a}';
+COMMIT;
+"""
+    else:
+        audit_sql = f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+DELETE FROM public."Audit" WHERE "ClinicId" = '{clinic_a}';
+COMMIT;
+"""
+    run_psql(app_url, audit_sql, expect_success=False)
+print("PASS: clinic audit rows cannot be updated or deleted by dental_app")
+
+for operation in ("UPDATE", "DELETE"):
+    if operation == "UPDATE":
+        platform_audit_sql = f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{platform_signature}', true);
+UPDATE public."PlatformAuditEvents" SET "Reason" = 'RLS-TAMPER-ATTEMPT';
+COMMIT;
+"""
+    else:
+        platform_audit_sql = f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
+SELECT set_config('app.actor_role', 'platform_admin', true);
+SELECT set_config('app.clinic_signature', '{platform_signature}', true);
+DELETE FROM public."PlatformAuditEvents";
+COMMIT;
+"""
+    run_psql(app_url, platform_audit_sql, expect_success=False)
+print("PASS: platform audit events cannot be updated or deleted by dental_app")
+
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+DELETE FROM public."SyncOperationReceipts" WHERE "Id" = '{receipt_a}';
+COMMIT;
+""", expect_success=False)
+print("PASS: sync operation receipts cannot be deleted by dental_app")
+
 print("All direct PostgreSQL RLS smoke tests passed.")
