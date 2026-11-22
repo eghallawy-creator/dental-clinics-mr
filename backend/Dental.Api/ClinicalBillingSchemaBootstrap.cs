@@ -49,7 +49,7 @@ public static class ClinicalBillingSchemaBootstrap
                             ("InvoiceId" IS NOT NULL AND "BilledAt" IS NOT NULL AND "Status" = 'completed')
                         ) NOT VALID;
                 END IF;
-            END
+            END;
             $migration$;
 
             ALTER TABLE public."TreatmentPlanItems"
