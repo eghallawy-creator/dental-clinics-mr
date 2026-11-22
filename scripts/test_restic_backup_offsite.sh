@@ -8,8 +8,48 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/dental-restic-offsite-test.XXXXXXXX")"
 cleanup() { rm -rf -- "$work"; }
 trap cleanup EXIT
 
-mkdir -p "$work/bin" "$work/source" "$work/cache"
-printf '%s\n' 'synthetic file only' > "$work/source/fake.txt"
+mkdir -p "$work/bin" "$work/source/medical-files" "$work/cache"
+chmod 700 "$work/source" "$work/source/medical-files"
+printf '%s\n' 'synthetic medical object' > "$work/source/medical-files/0123456789abcdef0123456789abcdef"
+chmod 600 "$work/source/medical-files/0123456789abcdef0123456789abcdef"
+python3 - "$work/source" <<'PY'
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+obj = root / "medical-files" / "0123456789abcdef0123456789abcdef"
+data = obj.read_bytes()
+manifest = {
+    "schema_version": 1,
+    "status": "complete",
+    "snapshot_id": "synthetic-object-export-1",
+    "source_bucket": "dental-medical-files",
+    "source_prefix": "medical-files/",
+    "export_started_at_utc": "2026-11-22T10:00:00Z",
+    "export_completed_at_utc": "2026-11-22T10:02:00Z",
+    "database_verification": {
+        "snapshot_id": "synthetic-pg-snapshot-1",
+        "rows_checked": 1,
+        "rows_matched": 1,
+        "verified_at_utc": "2026-11-22T10:01:00Z",
+    },
+    "objects": [{
+        "key": "medical-files/" + obj.name,
+        "path": "medical-files/" + obj.name,
+        "byte_length": len(data),
+        "sha256_hex": hashlib.sha256(data).hexdigest().upper(),
+    }],
+}
+raw = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+manifest_path = root / ".dental-export-manifest.json"
+manifest_path.write_bytes(raw)
+(root / ".dental-export-complete").write_text(hashlib.sha256(raw).hexdigest() + "\\n", encoding="ascii")
+manifest_path.chmod(0o600)
+(root / ".dental-export-complete").chmod(0o600)
+PY
+chmod 700 "$work/source"
 printf '%s\n' 'fake-restic-password' > "$work/password"
 chmod 600 "$work/password"
 
@@ -47,7 +87,7 @@ case "$command" in
   snapshots) printf '%s\n' '[]' ;;
   backup)
     [[ "${RESTIC_TEST_FAIL_BACKUP:-0}" == "1" ]] && exit 7
-    printf '%s\n' '{"message_type":"summary","snapshot_id":"0123456789abcdef","total_files_processed":1,"total_bytes_processed":19}'
+    printf '%s\n' '{"message_type":"summary","snapshot_id":"0123456789abcdef","total_files_processed":3,"total_bytes_processed":256}'
     ;;
   check) printf '%s\n' 'repository ok' ;;
   forget) printf '%s\n' 'retention ok' ;;
