@@ -219,3 +219,15 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Flutter file_picker 11.0.3
+- Package: https://pub.dev/packages/file_picker/versions/11.0.3
+- Source: https://github.com/miguelpruivo/flutter_file_picker
+- Role: native Android/iOS/Desktop file selection and save dialogs for the medical-file screen.
+- License: MIT.
+
+## Dart crypto 3.0.8
+- Package: https://pub.dev/packages/crypto/versions/3.0.8
+- Source: https://github.com/dart-lang/core/tree/main/pkgs/crypto
+- Role: per-chunk SHA-1 tus checksums and streaming SHA-256 source-file verification.
+- License: BSD-3-Clause.
