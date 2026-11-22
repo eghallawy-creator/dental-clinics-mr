@@ -61,8 +61,10 @@ void main() {
 
     expect(a.databaseKey, isNot(b.databaseKey));
     expect(a.databaseKey, isNot(c.databaseKey));
-    expect(a.deviceId, b.deviceId);
-    expect(a.deviceId, c.deviceId);
+    expect(a.deviceId, isNot(b.deviceId));
+    expect(a.deviceId, isNot(c.deviceId));
+    expect(await ClinicalDeviceKeyVault(store, scope: scopeA).readOfflineLease(), isNull);
+    expect(await ClinicalDeviceKeyVault(store, scope: scopeB).readOfflineLease(), isNull);
   });
 
   test('device proof key is separate from the database key and remains stable', () async {
