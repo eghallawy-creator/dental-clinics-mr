@@ -146,7 +146,8 @@ public static class PowerSyncEndpoints
         }).RequireAuthorization("sync");
 
         api.MapPost("/api/v1/sync/token", async (
-            SyncTokenRequest input, ClaimsPrincipal user, DentalDb db, IServiceProvider services) =>
+            SyncTokenRequest input, ClaimsPrincipal user, DentalDb db,
+            IServiceProvider services, HttpContext context) =>
         {
             var signer = services.GetService<PowerSyncTokenService>();
             if (signer is null)
@@ -165,6 +166,9 @@ public static class PowerSyncEndpoints
 
             var token = signer.Issue(staffId, clinicId, device.Id,
                 user.FindFirst(ClaimTypes.Role)?.Value ?? "");
+            // Sync credentials are bearer secrets: intermediaries and clients must not cache them.
+            context.Response.Headers["Cache-Control"] = "no-store, no-cache, max-age=0";
+            context.Response.Headers["Pragma"] = "no-cache";
             return Results.Ok(new
             {
                 token,
