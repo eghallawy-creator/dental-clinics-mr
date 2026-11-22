@@ -72,7 +72,19 @@ jobs:
         run: |
           psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
             -f infra/migrations/20261121_postgres_rls_tenant_isolation.sql
-      - name: Bootstrap synthetic tenants and platform administrator
+      - name: Apply MRU subscription schema
+        env:
+          PGPASSWORD: ${{ env.DENTAL_DB_MIGRATOR_PASSWORD }}
+        run: |
+          psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
+            -f infra/migrations/20261122_platform_subscription_management.sql
+      - name: Apply platform subscription RLS policies
+        env:
+          PGPASSWORD: ${{ env.DENTAL_DB_MIGRATOR_PASSWORD }}
+        run: |
+          psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
+            -f infra/migrations/20261122_postgres_rls_subscription_tables.sql
+      - name: Bootstrap synthetic tenants with dental_app and signed RLS contexts
         run: |
           DENTAL_BOOTSTRAP_EMAIL=clinic-a@example.invalid dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-demo
           DENTAL_BOOTSTRAP_EMAIL=clinic-b@example.invalid dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-demo

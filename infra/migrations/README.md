@@ -28,12 +28,16 @@ with the root or migration login. Use distinct roles:
    `sh infra/postgres/provision-rls-secret.sh`.
    This ordering is mandatory: the role bootstrap must not create a table before
    EF Core `EnsureCreated`, or EF Core will skip creating the application schema.
-6. Apply the RLS migration as `dental_migrator`:
+6. Apply the base RLS migration as `dental_migrator`:
    `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261121_postgres_rls_tenant_isolation.sql`.
-7. Bootstrap synthetic clinic owners and the platform operator:
+7. Apply the platform subscription schema and its platform-only RLS migration, in this order:
+   `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_platform_subscription_management.sql`
+   then
+   `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_postgres_rls_subscription_tables.sql`.
+8. Bootstrap synthetic clinic owners and the platform operator:
    `dotnet run --project backend/Dental.Api -- --bootstrap-demo`, then
    `dotnet run --project backend/Dental.Api -- --bootstrap-platform-admin`.
-8. Start the API using only `ConnectionStrings__Default` (dental_app).
+9. Start the API using only `ConnectionStrings__Default` (dental_app).
 
 The Development bootstrap command is not a production migration runner. It is
 available only with `ASPNETCORE_ENVIRONMENT=Development` and
@@ -77,3 +81,6 @@ legacy data under an approved maintenance plan, then retry.
 
 This remains an engineering prototype. No real patient data, clinical rollout,
 or public deployment is approved by this migration.
+
+
+The runtime startup guard requires `SubscriptionPlans` and `ClinicSubscriptions` to exist with FORCE RLS and both permissive and restrictive platform-admin policies. Clinic identities cannot query or mutate these relations. Clinic provisioning requires INSERT on `Clinics`, constrained by the clinic-directory RLS WITH CHECK policy.

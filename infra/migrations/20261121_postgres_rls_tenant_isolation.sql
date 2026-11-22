@@ -384,6 +384,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
 TO dental_app;
 
 GRANT SELECT ON public."Clinics", public."PlatformAdmins" TO dental_app;
+GRANT INSERT ON public."Clinics" TO dental_app;
 GRANT UPDATE ("Status", "SuspendedAt", "SuspensionReason", "Version")
     ON public."Clinics" TO dental_app;
 GRANT SELECT, INSERT ON public."PlatformAuditEvents" TO dental_app;
