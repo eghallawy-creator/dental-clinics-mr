@@ -14,6 +14,9 @@ public static class SyncDeviceRules
         value.Trim().Length <= 80 &&
         !value.Any(char.IsControl);
 
+    public static bool CanSyncRole(string? role) =>
+        role is Roles.Owner or Roles.Dentist or Roles.Assistant or Roles.Reception or Roles.Accountant;
+
     public static bool CanIssueToken(SyncDevice? device, Guid clinicId, Guid staffId) =>
         device is not null &&
         device.ClinicId == clinicId &&
@@ -33,6 +36,22 @@ public static class SyncDeviceRules
 
 public static class PowerSyncEndpoints
 {
+    private static async Task<StaffUser?> FindActiveSyncStaff(
+        DentalDb db, Guid clinicId, Guid staffId)
+    {
+        var staff = await db.Staff.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == staffId);
+        if (staff is null || !staff.Active || staff.ClinicId != clinicId ||
+            !SyncDeviceRules.CanSyncRole(staff.Role))
+            return null;
+
+        var clinic = await db.Clinics.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == clinicId);
+        return clinic is not null && clinic.Status == ClinicStatuses.Active
+            ? staff
+            : null;
+    }
+
     public static IEndpointRouteBuilder MapPowerSyncEndpoints(this IEndpointRouteBuilder api)
     {
         api.MapGet("/api/v1/sync/jwks", (HttpContext context, IServiceProvider services) =>
@@ -91,6 +110,8 @@ public static class PowerSyncEndpoints
             var staffId = Security.Actor(user);
             if (input.DeviceId == Guid.Empty || !SyncDeviceRules.ValidDeviceName(input.DeviceName))
                 return Results.BadRequest(new { error = "invalid_sync_device" });
+            if (await FindActiveSyncStaff(db, clinicId, staffId) is null)
+                return Results.Forbid();
 
             // Keep every lookup tenant-filtered. The global primary key prevents
             // a device UUID from being claimed by another clinic; its unique
@@ -169,6 +190,10 @@ public static class PowerSyncEndpoints
 
             var clinicId = Security.Clinic(user);
             var staffId = Security.Actor(user);
+            var activeStaff = await FindActiveSyncStaff(db, clinicId, staffId);
+            if (activeStaff is null)
+                return Results.Forbid();
+
             var device = await db.SyncDevices.FirstOrDefaultAsync(x => x.Id == input.DeviceId);
             if (!SyncDeviceRules.CanIssueToken(device, clinicId, staffId))
                 return Results.Forbid();
@@ -176,8 +201,8 @@ public static class PowerSyncEndpoints
             device!.LastSeenAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync();
 
-            var token = signer.Issue(staffId, clinicId, device.Id,
-                user.FindFirst(ClaimTypes.Role)?.Value ?? "");
+            // Use the current database role, not a potentially stale access-token role claim.
+            var token = signer.Issue(staffId, clinicId, device.Id, activeStaff.Role);
             // Sync credentials are bearer secrets: intermediaries and clients must not cache them.
             context.Response.Headers["Cache-Control"] = "no-store, no-cache, max-age=0";
             context.Response.Headers["Pragma"] = "no-cache";
