@@ -8,6 +8,7 @@ on:
       - "scripts/drill_pgbackrest_synthetic.sh"
       - "scripts/drill_pgbackrest_s3_synthetic.sh"
       - "scripts/drill_consistent_backup.sh"
+      - "scripts/*backup*.sh"
       - ".github/workflows/pgbackrest-synthetic.yml"
   workflow_dispatch:
 
@@ -61,6 +62,7 @@ jobs:
           bash -n scripts/drill_pgbackrest_synthetic.sh
           bash -n scripts/drill_pgbackrest_s3_synthetic.sh
           bash -n scripts/pgbackrest_backup.sh
+          bash -n scripts/backup_alert.sh scripts/restic_backup.sh scripts/restic_backup_offsite.sh
           if DENTAL_BACKUP_DRILL_CONFIRM= bash scripts/drill_pgbackrest_synthetic.sh 2>/dev/null; then
             echo "ERROR: synthetic backup drill bypassed its opt-in safety guard"
             exit 1

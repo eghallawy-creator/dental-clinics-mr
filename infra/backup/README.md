@@ -24,10 +24,12 @@ The normal `infra/compose.yaml` remains unchanged. For an isolated local rehears
 use the optional overlay. It builds a PostgreSQL 17 image with pgBackRest 2.60.1
 compiled from the official release tarball and verifies the published SHA-256 checksum.
 
-Set the demo database password and a unique encryption passphrase in the shell or
-secret manager. Do not commit either value:
+The application Compose stack requires three distinct database secrets:
+`DENTAL_DB_ADMIN_PASSWORD`, `DENTAL_DB_MIGRATOR_PASSWORD` and
+`DENTAL_DB_APP_PASSWORD`. Load them from your ignored local environment or secret
+manager (see the root `.env.example`), then supply the backup encryption secret.
+Do not commit any of these values:
 
-    export DENTAL_DB_PASSWORD='a-unique-local-demo-password'
     export PGBACKREST_REPO1_CIPHER_PASS="$(openssl rand -base64 48)"
 
 Start the backup-enabled development database:
@@ -35,6 +37,10 @@ Start the backup-enabled development database:
     docker compose -f infra/compose.yaml -f infra/backup/compose.backup.yaml up -d --build postgres
 
 The optional overlay enables `archive_mode=on`, `archive_command` and `archive_timeout`.
+The isolated automated drill uses a separate Compose base with no published port,
+application credentials or application volumes. Its `DENTAL_DB_PASSWORD` is only
+for that disposable fixture, and does not configure the application stack.
+
 The database container and pgBackRest use the same pinned binary so WAL archiving and
 backup operations cannot silently use different pgBackRest versions. The init SQL
 adds a local `postgres` database role for pgBackRest when the demo database was first
