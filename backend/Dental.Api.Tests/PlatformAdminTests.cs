@@ -49,6 +49,32 @@ public sealed class PlatformAdminTests
             "Nouakchott Dental", "Owner", "not-an-email", "StrongTemporaryPass_123")));
         Assert.False(PlatformAdminEndpoints.ValidClinicRequest(new PlatformCreateClinicRequest(
             "Nouakchott Dental", "Owner", "owner@example.mr", "short")));
+        Assert.False(PlatformAdminEndpoints.ValidClinicRequest(new PlatformCreateClinicRequest(
+            "Nouakchott Dental", "Owner", "Owner <owner@example.mr>", "StrongTemporaryPass_123")));
+        Assert.True(PlatformAdminEndpoints.TryNormalizeEmail("Owner@example.mr", out var normalized));
+        Assert.Equal("OWNER@EXAMPLE.MR", normalized);
+    }
+
+    [Fact]
+    public void SubscriptionWindowMustBeEffectiveAndValid()
+    {
+        var now = DateTimeOffset.Parse("2026-11-22T12:00:00Z");
+        Assert.True(PlatformAdminEndpoints.ValidSubscriptionWindow(
+            SubscriptionStatuses.Active, now, null, now.AddDays(30), now));
+        Assert.False(PlatformAdminEndpoints.ValidSubscriptionWindow(
+            SubscriptionStatuses.Active, now.AddMinutes(1), null, now.AddDays(30), now));
+        Assert.False(PlatformAdminEndpoints.ValidSubscriptionWindow(
+            SubscriptionStatuses.Active, now, now.AddDays(7), now.AddDays(30), now));
+        Assert.False(PlatformAdminEndpoints.ValidSubscriptionWindow(
+            SubscriptionStatuses.Active, now, null, now, now));
+        Assert.True(PlatformAdminEndpoints.ValidSubscriptionWindow(
+            SubscriptionStatuses.Trial, now, now.AddDays(14), now.AddDays(30), now));
+        Assert.False(PlatformAdminEndpoints.ValidSubscriptionWindow(
+            SubscriptionStatuses.Trial, now, null, now.AddDays(30), now));
+        Assert.False(PlatformAdminEndpoints.ValidSubscriptionWindow(
+            SubscriptionStatuses.Trial, now, now, now.AddDays(30), now));
+        Assert.False(PlatformAdminEndpoints.ValidSubscriptionWindow(
+            SubscriptionStatuses.Trial, now, now.AddDays(14), now.AddDays(7), now));
     }
 
     [Fact]
