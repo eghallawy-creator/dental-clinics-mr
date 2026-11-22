@@ -276,7 +276,6 @@ public static class PlatformAdminEndpoints
                 (input.TrialEndsAt is null || input.TrialEndsAt.Value <= startsAt))
                 return Results.BadRequest(new { error = "trial_end_must_follow_start" });
 
-            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
             var clinic = await db.Clinics.SingleOrDefaultAsync(x => x.Id == id);
             if (clinic is null) return Results.NotFound();
             if (clinic.Status != ClinicStatuses.Active)
@@ -307,7 +306,6 @@ public static class PlatformAdminEndpoints
             db.PlatformAuditEvents.Add(NewAudit(principal, "subscription.assigned", id,
                 $"Assigned {plan.Code}; {subscription.Status}; {plan.MonthlyPriceMru:0.00} MRU/month; max {plan.MaxUsers} accounts."));
             await db.SaveChangesAsync();
-            await tx.CommitAsync();
             return Results.Created($"/api/v1/platform/subscriptions/{subscription.Id}", new
             {
                 subscription.Id, subscription.ClinicId, subscription.PlanId, subscription.Status,
@@ -315,14 +313,14 @@ public static class PlatformAdminEndpoints
                 subscription.TrialEndsAt, subscription.EndsAt, subscription.IsCurrent,
                 currency = "MRU"
             });
-        }).RequireAuthorization("platform_admin");
+        }).RequireAuthorization("platform_admin")
+          .WithMetadata(new TenantTransactionMetadata(IsolationLevel.Serializable));
 
         endpoints.MapPost("platform/subscriptions/{id:guid}/cancel", async (
             Guid id, PlatformCancelSubscriptionRequest input, ClaimsPrincipal principal, DentalDb db) =>
         {
             if (!ValidReason(input.Reason))
                 return Results.BadRequest(new { error = "invalid_reason", minimumLength = 5, maximumLength = 300 });
-            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
             var subscription = await db.ClinicSubscriptions.SingleOrDefaultAsync(x => x.Id == id && x.IsCurrent);
             if (subscription is null) return Results.NotFound();
             var clinic = await db.Clinics.SingleOrDefaultAsync(x => x.Id == subscription.ClinicId);
@@ -338,9 +336,9 @@ public static class PlatformAdminEndpoints
             clinic.Version++;
             db.PlatformAuditEvents.Add(NewAudit(principal, "subscription.cancelled", clinic.Id, input.Reason!.Trim()));
             await db.SaveChangesAsync();
-            await tx.CommitAsync();
             return Results.Ok(new { subscription.Id, subscription.Status, subscription.EndsAt, clinic.MaxUsers });
-        }).RequireAuthorization("platform_admin");
+        }).RequireAuthorization("platform_admin")
+          .WithMetadata(new TenantTransactionMetadata(IsolationLevel.Serializable));
 
         endpoints.MapGet("platform/audit", async (DentalDb db, int? limit) =>
         {
