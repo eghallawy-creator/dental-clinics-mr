@@ -17,13 +17,13 @@ Default branch snapshot reviewed: `main` at `90c56cb3f576b1012497978a5e765bb009d
 | Reverse proxy | No trusted forwarded-header middleware in the current API startup | **Hard blocker for proxy deployment:** rate limiting currently partitions on the proxy peer IP unless trusted forwarding is implemented correctly |
 | Secrets | Root `.env.example` is a development template | No production secret manager or secret-file integration is configured |
 | Backups | `infra/backup/README.md` is a runbook template; no production repository, schedule, or restore target | No disaster-recovery claim is justified |
-| Medical files | SeaweedFS API work is in draft PR #42, stacked on PR #32 and the RLS work; production KMS, resumable uploads, and DB+object restore are open | No production clinical-file service |
-| Tenant isolation | RLS integration remains in draft PR #43; additional append-only audit hardening is draft PR #53 | No production tenant-isolation sign-off |
-| Sync/mobile | PowerSync and device work remain in draft PRs; README states Flutter is online-only | Do not advertise encrypted offline EHR as available |
-| CI | Latest backup PR #37 checks failed before runner steps were allocated; runner ID was 0 and logs/steps were absent | CI must be made executable and green on the exact release candidate |
+| Medical files | PR #42 contains the API foundation; PR #60 contains the Tus/SSE-KMS/ClamAV/Restic file-restore draft but is currently diverged from its base (mergeable=false). Lab tests exist but have not executed. | No production clinical-file service |
+| Tenant isolation | PR #43 is the combined RLS path. PR #53 is closed as superseded; PR #59 is the current append-only audit/runtime-role hardening follow-up. | No production tenant-isolation sign-off |
+| Sync/mobile | PR #43 wires the encrypted local database/session and first patient-write lane; other clinical tables remain download-only. PR #47 is the mobile QA/release draft. | Do not advertise a complete encrypted offline EHR |
+| CI | PR #54, #47 and #60 runs show runner_id=0, empty steps and pre-runner failure; job-log retrieval returned BlobNotFound. | No successful CI evidence for the release candidate |
 | Branch controls | The branches endpoint reported `protected:false` for `main`; the branch-protection endpoint was not readable through the current integration | Owner must verify and enable a main-branch ruleset manually |
 
-Relevant open draft PRs at review time: #31 (RLS release gate), #32 (SeaweedFS lab), #37 (pgBackRest/Restic), #38/#40 (PowerSync device/auth), #42 (medical-file API), #43 (combined RLS/subscriptions), #47 (mobile release), #50 (tus design), #51/#52 (billing/waiting room), and #53 (audit/auth hardening). Stacked PRs must be reviewed in dependency order, not merged independently.
+Relevant open draft PRs at review time: #31 (RLS release gate), #37 (pgBackRest/Restic), #40 (PowerSync foundation), #42 (medical-file API), #43 (combined RLS/subscriptions), #47 (mobile QA/release), #48 (PowerSync upload contract), #51/#52 (treatment billing/waiting room), #54 (CI quality gate), #55 (phase-six blueprint), #56 (production readiness), #58 (prescription core), #59 (RLS runtime-role/audit hardening), and #60 (Tus/KMS/file restore). PR #53 is closed as superseded by #59. Stacked PRs must be reviewed in dependency order, not merged independently.
 
 ## 2. Target production topology
 
@@ -195,8 +195,9 @@ Caddy can automatically obtain and renew public certificates when the hostname r
 - Monitor archive lag, last successful backup, repository capacity and failed checks.
 
 ### Medical files
-- Use a private S3-compatible endpoint, SSE-S3 or stronger KMS-backed encryption with documented key ownership and rotation.
-- SeaweedFS SSE-S3 is disabled unless a Key Encryption Key (KEK) is configured. Inject the KEK from OpenBao/approved KMS (for example, `WEED_S3_SSE_KEK`) rather than committing it or relying on a filer-local secret file. Every S3 API node that reads the same encrypted objects must use the same KEK; back up and test recovery of the KEK separately. Loss or mismatch of the KEK can make encrypted objects unreadable.
+- Use a private S3-compatible endpoint with an explicitly selected and tested server-side encryption mode. The current application draft exercises S3 SSE-KMS using a SeaweedFS KMS provider backed by OpenBao Transit; this lab configuration is synthetic and is not production key management.
+- Do not conflate SeaweedFS SSE-KMS with its separate SSE-S3/KEK mode. If SSE-S3 is selected, provision and protect the KEK (for example, WEED_S3_SSE_KEK) through the approved secret manager; every S3 API node that reads those objects must use the same KEK. If SSE-KMS is selected, configure the external KMS provider, key ID, service identity and recovery policy on every relevant S3 API node. In both modes, test old-object decryption after rotation and a key-recovery drill.
+- The Tus staging directory must be on a verified encrypted persistent volume outside Development. The application's configuration flag is an operator assertion, not automatic proof of disk encryption.
 - Verify the exact SeaweedFS backup path: filer backup/replication to external sinks can decrypt SSE objects before writing the destination, so the destination must provide its own at-rest encryption. Do not assume the source object's SSE metadata automatically protects the external backup copy.
 - Keep bucket credentials server-side; no S3 secrets in Flutter.
 - Require ClamAV to fail closed; validate MIME/signature, file size, checksums and ownership.
