@@ -55,4 +55,14 @@ jobs:
       - name: Rehearse encrypted backup, integrity check and byte-for-byte restore of one generated FAKE fixture
         env:
           DENTAL_RESTIC_DRILL_CONFIRM: SYNTHETIC_ONLY
+          DENTAL_RESTIC_DRILL_REPORT: ${{ runner.temp }}/restic-drill-result.json
         run: bash scripts/drill_restic_synthetic.sh
+
+      - name: Upload machine-readable Restic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: restic-restore-evidence
+          path: ${{ runner.temp }}/restic-drill-result.json
+          if-no-files-found: ignore
+          retention-days: 14
