@@ -66,7 +66,11 @@ class LabConfigTests(unittest.TestCase):
         self.assertIn('SEAWEEDFS_DATA_VOLUME:-$VOLUME_NAME', restore)
         self.assertIn('dental-seaweedfs-data', restore)
         self.assertIn('keep the synthetic Restic snapshot', restore)
-        self.assertIn('if [[ "$status" -eq 0 ]]', restore)
+        self.assertIn('if [[ "$status" -eq 0 || ! -f "$RESTORE_DIR/config" ]]', restore)
+        self.assertIn('FIXTURE_DIR="$(mktemp -d)"', restore)
+        self.assertIn('RESTORE_FIXTURE_MANIFEST="$FIXTURE_DIR/fixture.json"', restore)
+        self.assertIn('RESTIC_PASSWORD_FILE=', restore)
+        self.assertIn('password file (mode 0600)', restore)
 
     def test_seaweedfs_receives_approle_not_openbao_root_token(self):
         init = (ROOT / "init_openbao.py").read_text(encoding="utf-8")
@@ -75,6 +79,12 @@ class LabConfigTests(unittest.TestCase):
         self.assertIn('"secret_id": secret_id', init)
         self.assertIn('capabilities = ["update"]', init)
         self.assertNotIn('"token":', init)
+        self.assertIn('"allow_plaintext_backup": True', init)
+        smoke = (ROOT / "smoke_s3.py").read_text(encoding="utf-8")
+        self.assertIn('transit/backup/', smoke)
+        self.assertIn('transit/restore/', smoke)
+        production_readme = (ROOT / "production" / "README.md").read_text(encoding="utf-8")
+        self.assertIn("Do not enable Transit", production_readme)
         seaweed_service = compose.split("  seaweedfs:", 1)[1].split("  clamav:", 1)[0]
         self.assertNotIn("OPENBAO_ROOT_TOKEN", seaweed_service)
 
