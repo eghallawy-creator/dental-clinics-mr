@@ -86,6 +86,7 @@ This document is a preparation checklist, not evidence that the application has 
 
 - [ ] Decide between Microsoft Store distribution (MSIX/MSIXBundle) and direct distribution (signed installer).
 - [ ] For Microsoft Store, reserve the product in Partner Center and retrieve the exact package identity, publisher and display name.
+- [ ] Complete the first Microsoft Store submission manually in Partner Center; only then enable automated Store submissions through CI.
 - [ ] If using MSIX for Microsoft Store, ensure the package version's fourth/revision component is 0, as required by Microsoft's versioning rules.
 - [ ] For direct distribution, obtain a trusted Authenticode code-signing certificate and sign the installer and binaries.
 - [ ] Add app icon, file/product version metadata, publisher metadata and installer/uninstaller.
