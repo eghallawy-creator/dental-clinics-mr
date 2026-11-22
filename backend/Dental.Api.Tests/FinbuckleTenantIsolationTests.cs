@@ -2,6 +2,7 @@ using Dental.Api;
 using Finbuckle.MultiTenant.Abstractions;
 using Finbuckle.MultiTenant.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Xunit;
 
 namespace Dental.Api.Tests;
@@ -118,7 +119,7 @@ public sealed class FinbuckleTenantIsolationTests
             await seed.SaveChangesAsync();
         }
 
-        var store = new ClinicTenantStore(options);
+        var store = new ClinicTenantStore(options, new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["DENTAL_RLS_HMAC_KEY"] = new string('a', 64) }).Build());
         var found = await store.GetByIdentifierAsync(existingId.ToString("D"));
         Assert.NotNull(found);
         Assert.Equal(existingId.ToString("D"), found.Id);
