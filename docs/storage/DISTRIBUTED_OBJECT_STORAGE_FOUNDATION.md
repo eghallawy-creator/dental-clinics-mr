@@ -1,0 +1,106 @@
+# Distributed object-storage foundation (review only)
+
+**Status: draft infrastructure lab. Synthetic data only. Not approved for clinical use.**
+
+## Decision
+
+Use SeaweedFS as the first self-hosted, S3-compatible object-storage layer. Keep PostgreSQL as the system of record for clinic-scoped file metadata, authorization, lifecycle state, and audit events. Do not store image/video/document bytes in PostgreSQL rows.
+
+The lab topology is deliberately small and isolated:
+
+- one SeaweedFS master;
+- three volume-server processes with separate persistent Docker volumes;
+- one filer with a persistent metadata directory;
+- one S3 gateway;
+- an internal-only Docker network;
+- the S3 port is published to host loopback only (127.0.0.1:8333).
+
+This is a single-host functional lab, **not** a highly available or fault-tolerant cluster. Three containers on one physical host do not protect against host, disk, power, or site failure. Replication setting `001` is only a lab default and must be validated against the exact pinned SeaweedFS release and actual rack topology before production.
+
+## Start the isolated lab
+
+1. Choose and review a specific SeaweedFS release; do not use `latest`.
+2. Create `infra/storage-lab/.env` locally (never commit it):
+
+   ```dotenv
+   SEAWEEDFS_IMAGE=chrislusf/seaweedfs:<PINNED_VERSION>
+   SEAWEEDFS_S3_ACCESS_KEY=<UNIQUE_RANDOM_ACCESS_KEY>
+   SEAWEEDFS_S3_SECRET_KEY=<LONG_RANDOM_SECRET>
+   ```
+
+3. Start only the lab profile:
+
+   ```bash
+   docker compose --env-file infra/storage-lab/.env \
+     -f infra/storage-lab/compose.yaml --profile storage-lab config
+   docker compose --env-file infra/storage-lab/.env \
+     -f infra/storage-lab/compose.yaml --profile storage-lab up -d
+   ```
+
+4. Confirm service health and create a non-sensitive test bucket using an S3 client configured for `http://127.0.0.1:8333`.
+5. Upload, download, compare byte counts and independently compute SHA-256 before and after. Delete only synthetic test objects.
+
+The Compose file requires an explicit image tag and secrets. It does not publish master, volume, or filer ports to the host. Do not change the S3 binding to `0.0.0.0` or forward it from a router.
+
+## File identity and metadata model
+
+The application must generate opaque UUIDs. Never put patient names, national IDs, diagnoses, or other PHI in bucket names, object keys, paths, or logs.
+
+Suggested metadata fields in PostgreSQL (implementation still pending):
+
+- `id` (UUID), `clinic_id` (tenant FK), `patient_id` (nullable FK), `created_by`;
+- `object_key` (opaque, server-generated), `media_type`, `byte_length`;
+- `sha256` (computed by the server while streaming), `upload_state`;
+- `created_at`, `verified_at`, `scan_state`, `encryption_key_version`;
+- optional DICOM metadata only when explicitly required and protected as clinical data.
+
+Use a unique object key per logical upload, for example `objects/<clinic-uuid>/<file-uuid>`. Content-addressed deduplication across clinics is **disabled by default**: shared hashes can leak whether another clinic has a particular file and complicate deletion/retention boundaries. Any within-clinic deduplication requires a separate threat/privacy review.
+
+## Required upload lifecycle
+
+1. Authenticate the staff/device and resolve the clinic exclusively from the verified JWT/session; never accept a caller-supplied tenant ID as authority.
+2. Authorize the requested patient/file relationship and create a metadata row in `pending` state.
+3. Stream to a quarantine bucket/key with strict size, content-type, and request limits. Do not trust the filename or client MIME type.
+4. Compute SHA-256 while streaming; do not decode, resize, transcode, or recompress the payload.
+5. Run malware scanning (ClamAV or equivalent) before making the object available. Quarantine failures and record a metadata-only audit event.
+6. Verify the stored object by reading it back and comparing byte length and SHA-256.
+7. Mark the metadata row `available` only after all checks pass.
+8. Serve access through an authorized API or short-lived, narrowly scoped presigned URL. Audit every grant and download.
+
+Downloads must stream bytes without transformation and verify the expected length/hash where practical. Range requests should be supported for large radiographs and video files.
+
+## Security and resilience gates before any real patient data
+
+- TLS for every network hop; S3 gateway not publicly exposed directly.
+- Envelope encryption with a KMS-backed per-environment key hierarchy; key rotation and recovery tested. Do not invent or hard-code keys in source control.
+- Separate service identities and least-privilege bucket permissions.
+- Clinic authorization checked in the API before issuing every upload/download capability.
+- TUS/resumable upload with upload ownership, expiry, cleanup, and final checksum validation.
+- ClamAV quarantine and failure handling.
+- Independent off-host/off-site encrypted backups; object data and filer metadata both backed up consistently.
+- Restore drills proving object bytes, metadata, tenant links, and keys can all be recovered.
+- Multi-host deployment across failure domains, tested replication, monitoring, capacity alarms, and incident response.
+- PostgreSQL migrations, RLS/tenant-isolation tests, audit review, and Mauritanian privacy/legal approval.
+
+## Current implementation boundary
+
+Implemented in this PR:
+- isolated Compose lab topology for SeaweedFS master, three volume processes, filer, and S3 gateway;
+- persistent named volumes and loopback-only S3 exposure;
+- this architecture, lifecycle, and production-gate specification.
+
+Not implemented or validated yet:
+- no .NET storage adapter or upload/download API;
+- no production credentials, TLS, KMS, TUS, ClamAV, or object-lock/retention workflow;
+- no multi-host deployment or actual replication/failover test;
+- no end-to-end backup/restore test;
+- no real image/video/DICOM benchmark;
+- no 100-million-object capacity proof.
+
+Do not merge as a production-ready storage feature and do not upload real patient data. The next implementation PR must add the .NET S3 adapter, clinic-scoped metadata migrations and authorization tests, upload quarantine/scanning, and automated byte-for-byte integration tests against this isolated lab.
+
+## References
+
+- SeaweedFS official repository and Docker Compose topology: https://github.com/seaweedfs/seaweedfs
+- SeaweedFS production setup: https://github.com/seaweedfs/seaweedfs/wiki/Production-Setup
+- SeaweedFS REST/S3 API overview: https://github.com/seaweedfs/seaweedfs/blob/master/README.md
