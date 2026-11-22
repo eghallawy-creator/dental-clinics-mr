@@ -12,6 +12,7 @@ umask 077
 : "${AWS_ACCESS_KEY_ID:?Set AWS_ACCESS_KEY_ID}"
 : "${AWS_SECRET_ACCESS_KEY:?Set AWS_SECRET_ACCESS_KEY}"
 : "${AWS_DEFAULT_REGION:?Set AWS_DEFAULT_REGION}"
+command -v python3 >/dev/null || { printf '%s\n' 'Python 3 is required.' >&2; exit 3; }
 
 python3 - "$RESTIC_REPOSITORY" <<'PY'
 import ipaddress, re, sys
@@ -63,6 +64,23 @@ mkdir -p "$RESTIC_CACHE_DIR"
 }
 chmod 700 "$RESTIC_CACHE_DIR"
 export RESTIC_CACHE_DIR
+# Use only the explicit backup identity; do not inherit a developer profile or endpoint override.
+unset AWS_PROFILE AWS_DEFAULT_PROFILE AWS_SHARED_CREDENTIALS_FILE AWS_CONFIG_FILE \
+  AWS_ENDPOINT_URL AWS_ENDPOINT_URL_S3 AWS_WEB_IDENTITY_TOKEN_FILE AWS_ROLE_ARN \
+  AWS_CONTAINER_CREDENTIALS_RELATIVE_URI AWS_CONTAINER_CREDENTIALS_FULL_URI AWS_SESSION_TOKEN || true
+RESTIC_CACHE_DIR="${RESTIC_CACHE_DIR:-/var/cache/restic}"
+[[ "$RESTIC_CACHE_DIR" == /* && ! -L "$RESTIC_CACHE_DIR" ]] || {
+  printf '%s\n' 'RESTIC_CACHE_DIR must be an absolute non-symlink path.' >&2
+  exit 2
+}
+export RESTIC_CACHE_DIR
+mkdir -p "$RESTIC_CACHE_DIR"
+[[ -d "$RESTIC_CACHE_DIR" && ! -L "$RESTIC_CACHE_DIR" ]] || {
+  printf '%s\n' 'RESTIC_CACHE_DIR must resolve to a real directory.' >&2
+  exit 2
+}
+chmod 700 "$RESTIC_CACHE_DIR"
+
 restic version | grep -F "restic 0.20.0" >/dev/null || {
   printf '%s\n' 'This initialization script requires the reviewed Restic 0.20.0 binary.' >&2
   exit 2
