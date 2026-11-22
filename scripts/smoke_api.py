@@ -211,7 +211,7 @@ assert lease_claims["scope"] == "clinical_offline:read"
 assert lease_claims["offline_write"] == "patients_visits"
 assert lease_claims["exp"] - lease_claims["iat"] == 12 * 60 * 60
 print("PASS: offline lease is HMAC-signed, role-scoped and expires within 12 hours")
-expect(401, call("POST", "/api/v1/devices/offline-lease", a, lease_request)[0],
+expect(409, call("POST", "/api/v1/devices/offline-lease", a, lease_request)[0],
        "offline lease proof nonce and timestamp cannot be replayed")
 
 code, device_sync = call("POST", "/api/v1/sync/token", a, {"deviceId": device_id})
