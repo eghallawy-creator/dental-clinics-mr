@@ -33,10 +33,12 @@ Start the backup-enabled development database:
 The optional overlay enables `archive_mode=on`, `archive_command` and `archive_timeout`.
 The database container and pgBackRest use the same pinned binary so WAL archiving and
 backup operations cannot silently use different pgBackRest versions. The init SQL
-adds a local `postgres` database role for pgBackRest when the demo database was first
-created with `POSTGRES_USER=dental_dev`. If you attach this overlay to an already
-initialized development volume, create/verify that local superuser role manually
-before running `stanza-create`; init scripts are not rerun for existing volumes.
+creates a local `postgres` database role for a fresh volume. The
+`pgbackrest_init.sh` script also idempotently creates or verifies that role on an
+already-initialized volume, using the existing `dental_dev` database administrator
+over loopback and reading its password inside the container. The role has no
+password and is intended for local socket authentication by the `postgres` OS
+account; do not expose it through a permissive TCP authentication rule.
 
 Create and validate the stanza once:
 
