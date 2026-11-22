@@ -80,8 +80,10 @@ This is a starting allowlist, not a claim that the policy is already approved.
 | Raw attachments / image bytes | separate authorization; never implicit table sync |
 
 The current synthetic E2E test exercises only the patient-demographics decision:
-owner and dentist in clinic A receive clinic A's synthetic row; clinic B
-receives only its own; accountant receives no patient-demographics rows.
+owner, dentist and assistant in clinic A receive clinic A's synthetic row;
+clinic B receives only its own; accountant receives no patient-demographics rows.
+The API smoke test separately verifies that reception can enroll and obtain a
+token, then cannot obtain a new token after staff deactivation.
 It does **not** validate the full matrix above.
 
 ## 4. Token and Sync Stream contract
