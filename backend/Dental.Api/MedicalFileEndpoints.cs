@@ -1,0 +1,233 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using Microsoft.EntityFrameworkCore;
+
+namespace Dental.Api;
+
+public static class MedicalFileEndpoints
+{
+    public const int MaxFileBytes = 64 * 1024 * 1024;
+
+    public static bool TryDetectContentType(ReadOnlySpan<byte> bytes, out string contentType)
+    {
+        contentType = "";
+        ReadOnlySpan<byte> png = [137, 80, 78, 71, 13, 10, 26, 10];
+        if (bytes.Length >= png.Length && bytes[..png.Length].SequenceEqual(png))
+        {
+            contentType = "image/png";
+            return true;
+        }
+        if (bytes.Length >= 3 && bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff)
+        {
+            contentType = "image/jpeg";
+            return true;
+        }
+        if (bytes.Length >= 5 && bytes[..5].SequenceEqual("%PDF-"u8))
+        {
+            contentType = "application/pdf";
+            return true;
+        }
+        if (bytes.Length >= 132 && bytes.Slice(128, 4).SequenceEqual("DICM"u8))
+        {
+            contentType = "application/dicom";
+            return true;
+        }
+        return false;
+    }
+
+    public static string? NormalizeFileName(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw) || raw.Length > 512)
+            return null;
+        var normalized = raw.Replace('\\', '/');
+        var name = normalized[(normalized.LastIndexOf('/') + 1)..].Trim();
+        name = new string(name.Where(c => !char.IsControl(c) && c is not '/' and not '\\').ToArray());
+        if (name.Length is < 1 or > 180 || name is "." or "..")
+            return null;
+        return name;
+    }
+
+    public static IEndpointRouteBuilder MapMedicalFiles(this IEndpointRouteBuilder api)
+    {
+        api.MapGet("/patients/{patientId:guid}/medical-files", async (
+            Guid patientId, ClaimsPrincipal user, DentalDb db, IMedicalObjectStore store,
+            CancellationToken cancellationToken) =>
+        {
+            if (!store.IsConfigured)
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+            var clinic = Security.Clinic(user);
+            if (!await db.Patients.AnyAsync(
+                p => p.TenantId == clinic.ToString("D") && p.Id == patientId, cancellationToken))
+                return Results.NotFound();
+
+            var items = await db.MedicalFiles.AsNoTracking()
+                .Where(f => f.TenantId == clinic.ToString("D") && f.PatientId == patientId)
+                .OrderByDescending(f => f.CreatedAt)
+                .Take(100)
+                .Select(f => new
+                {
+                    f.Id, f.PatientId, f.OriginalFileName, f.ContentType,
+                    f.ByteLength, f.Sha256Hex, f.CreatedAt
+                })
+                .ToListAsync(cancellationToken);
+
+            Security.Audit(db, user, "medical_files.list", "patient", patientId);
+            await db.SaveChangesAsync(cancellationToken);
+            return Results.Ok(items);
+        }).RequireAuthorization("medical");
+
+        api.MapPost("/patients/{patientId:guid}/medical-files", async (
+            Guid patientId, ClaimsPrincipal user, DentalDb db, IMedicalObjectStore store,
+            HttpContext context, ILogger<MedicalFileEndpoints> logger) =>
+        {
+            if (!store.IsConfigured)
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+            var clinic = Security.Clinic(user);
+            var actor = Security.Actor(user);
+            if (!await db.Patients.AnyAsync(
+                p => p.TenantId == clinic.ToString("D") && p.Id == patientId,
+                context.RequestAborted))
+                return Results.NotFound();
+
+            if (!Guid.TryParse(context.Request.Headers["X-Operation-Id"], out var operationId) ||
+                operationId == Guid.Empty)
+                return Results.BadRequest(new { error = "invalid_operation_id" });
+
+            var fileName = NormalizeFileName(context.Request.Headers["X-File-Name"].ToString());
+            if (fileName is null)
+                return Results.BadRequest(new { error = "invalid_file_name" });
+
+            if (!context.Request.ContentLength.HasValue || context.Request.ContentLength.Value < 1)
+                return Results.StatusCode(StatusCodes.Status411LengthRequired);
+            if (context.Request.ContentLength.Value > MaxFileBytes)
+                return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+
+            var bytes = new byte[(int)context.Request.ContentLength.Value];
+            var offset = 0;
+            while (offset < bytes.Length)
+            {
+                var read = await context.Request.Body.ReadAsync(
+                    bytes.AsMemory(offset), context.RequestAborted);
+                if (read == 0) break;
+                offset += read;
+            }
+            if (offset != bytes.Length)
+                return Results.BadRequest(new { error = "incomplete_upload" });
+
+            var extra = new byte[1];
+            if (await context.Request.Body.ReadAsync(extra.AsMemory(), context.RequestAborted) != 0)
+                return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+
+            if (!TryDetectContentType(bytes, out var detectedType))
+                return Results.BadRequest(new { error = "unsupported_or_invalid_file_signature" });
+
+            var suppliedType = context.Request.ContentType?.Split(';', 2)[0].Trim().ToLowerInvariant();
+            var dicomOctetStream = detectedType == "application/dicom" &&
+                                   suppliedType == "application/octet-stream";
+            if (suppliedType != detectedType && !dicomOctetStream)
+                return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+
+            var sha256 = Convert.ToHexString(SHA256.HashData(bytes));
+            var previous = await db.MedicalFiles.AsNoTracking().FirstOrDefaultAsync(
+                f => f.TenantId == clinic.ToString("D") && f.OperationId == operationId,
+                context.RequestAborted);
+            if (previous is not null)
+            {
+                if (previous.PatientId != patientId ||
+                    previous.Sha256Hex != sha256 ||
+                    previous.OriginalFileName != fileName ||
+                    previous.ContentType != detectedType)
+                    return Results.Conflict(new { error = "operation_payload_mismatch" });
+
+                return Results.Ok(new { previous.Id, repeated = true });
+            }
+
+            // The key is random and contains no clinic ID, patient ID, or original filename.
+            var file = new MedicalFile
+            {
+                Id = Guid.NewGuid(),
+                ClinicId = clinic,
+                PatientId = patientId,
+                UploadedById = actor,
+                OperationId = operationId,
+                ObjectKey = "medical-files/" + Guid.NewGuid().ToString("N"),
+                OriginalFileName = fileName,
+                ContentType = detectedType,
+                Sha256Hex = sha256,
+                ByteLength = bytes.LongLength,
+                CreatedAt = DateTimeOffset.UtcNow
+            };
+
+            try
+            {
+                await store.PutAsync(file.ObjectKey, bytes, file.ContentType, context.RequestAborted);
+                // If the database transaction later rolls back or fails to commit, the
+                // endpoint filter removes this object as a compensating action.
+                TransactionCompensation.Register(context, ct => store.DeleteAsync(file.ObjectKey, ct));
+                db.MedicalFiles.Add(file);
+                Security.Audit(db, user, "medical_file.created", "medical_file", file.Id);
+                await db.SaveChangesAsync(context.RequestAborted);
+            }
+            catch (DbUpdateException)
+            {
+                return Results.Conflict(new { error = "medical_file_metadata_conflict" });
+            }
+            catch (Exception exception)
+            {
+                logger.LogError(exception, "Medical object upload failed for metadata ID {MedicalFileId}", file.Id);
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            }
+
+            return Results.Created(
+                "/api/v1/patients/" + patientId + "/medical-files/" + file.Id,
+                new { file.Id, file.OriginalFileName, file.ContentType, file.ByteLength, file.Sha256Hex, repeated = false });
+        }).RequireAuthorization("medical_write");
+
+        api.MapGet("/patients/{patientId:guid}/medical-files/{fileId:guid}", async (
+            Guid patientId, Guid fileId, ClaimsPrincipal user, DentalDb db,
+            IMedicalObjectStore store, HttpContext context, ILogger<MedicalFileEndpoints> logger) =>
+        {
+            if (!store.IsConfigured)
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+            var clinic = Security.Clinic(user);
+            var file = await db.MedicalFiles.AsNoTracking().FirstOrDefaultAsync(
+                f => f.TenantId == clinic.ToString("D") &&
+                     f.PatientId == patientId && f.Id == fileId,
+                context.RequestAborted);
+            if (file is null)
+                return Results.NotFound();
+
+            byte[] bytes;
+            try
+            {
+                bytes = await store.GetAsync(file.ObjectKey, context.RequestAborted);
+            }
+            catch (Exception exception)
+            {
+                logger.LogError(exception, "Medical object read failed for metadata ID {MedicalFileId}", file.Id);
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            }
+
+            var actualHash = SHA256.HashData(bytes);
+            var expectedHash = Convert.FromHexString(file.Sha256Hex);
+            if (bytes.LongLength != file.ByteLength ||
+                !CryptographicOperations.FixedTimeEquals(actualHash, expectedHash))
+            {
+                logger.LogCritical("Medical object integrity check failed for metadata ID {MedicalFileId}", file.Id);
+                return Results.StatusCode(StatusCodes.Status500InternalServerError);
+            }
+
+            Security.Audit(db, user, "medical_file.read", "medical_file", file.Id);
+            await db.SaveChangesAsync(context.RequestAborted);
+            context.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
+            context.Response.Headers.Pragma = "no-cache";
+            context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+            return Results.File(bytes, file.ContentType, file.OriginalFileName);
+        }).RequireAuthorization("medical");
+
+        return api;
+    }
+}
