@@ -262,6 +262,7 @@ public static class MedicalTusUploadEndpoints
         await using var stream = await tusFile.GetContentAsync(cancellationToken);
         if (!stream.CanSeek || stream.Length != length.Value)
         {
+            await stream.DisposeAsync();
             await DeleteTusFileBestEffortAsync(tusStore, uploadId, logger);
             return Results.BadRequest(new { error = "medical_upload_content_length_mismatch" });
         }
@@ -273,6 +274,7 @@ public static class MedicalTusUploadEndpoints
             await stream.ReadExactlyAsync(prefix, cancellationToken);
             if (!MedicalFileEndpoints.TryDetectContentType(prefix, out var detectedType))
             {
+                await stream.DisposeAsync();
                 await DeleteTusFileBestEffortAsync(tusStore, uploadId, logger);
                 return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
             }
@@ -282,6 +284,7 @@ public static class MedicalTusUploadEndpoints
                                    suppliedType == "application/octet-stream";
             if (suppliedType != detectedType && !dicomOctetStream)
             {
+                await stream.DisposeAsync();
                 await DeleteTusFileBestEffortAsync(tusStore, uploadId, logger);
                 return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
             }
@@ -306,6 +309,7 @@ public static class MedicalTusUploadEndpoints
 
             if (!clean)
             {
+                await stream.DisposeAsync();
                 await DeleteTusFileBestEffortAsync(tusStore, uploadId, logger);
                 return Results.UnprocessableEntity(new { error = "medical_file_rejected_by_antivirus" });
             }
@@ -380,6 +384,7 @@ public static class MedicalTusUploadEndpoints
                 {
                     await transaction.CommitAsync(cancellationToken);
                     await DeleteObjectBestEffortAsync(objectStore, file.ObjectKey, logger);
+                    await stream.DisposeAsync();
                     await DeleteTusFileBestEffortAsync(tusStore, uploadId, logger);
                     return ExistingResult(concurrent, uploadId, input.OperationId, actorId, patientId);
                 }
@@ -412,6 +417,7 @@ public static class MedicalTusUploadEndpoints
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             }
 
+            await stream.DisposeAsync();
             await DeleteTusFileBestEffortAsync(tusStore, uploadId, logger);
             return Results.Created(
                 "/api/v1/patients/" + patientId + "/medical-files/" + file.Id,
