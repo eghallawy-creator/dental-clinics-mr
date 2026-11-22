@@ -251,12 +251,23 @@ class OfflineLeaseManager {
       )).bytes;
 
       try {
-        final response = await api.call('POST', '/api/v1/devices/offline-lease', {
-          'deviceId': deviceId,
-          'issuedAt': issuedAt,
-          'nonce': nonce,
-          'proof': _encode(proof),
-        }) as Map<String, dynamic>;
+        final Map<String, dynamic> response;
+        try {
+          response = await api.call('POST', '/api/v1/devices/offline-lease', {
+            'deviceId': deviceId,
+            'issuedAt': issuedAt,
+            'nonce': nonce,
+            'proof': _encode(proof),
+          }) as Map<String, dynamic>;
+        } on DentalApiException catch (exception) {
+          final body = exception.body is Map
+              ? Map<String, dynamic>.from(exception.body as Map)
+              : <String, dynamic>{};
+          if (exception.statusCode == 403 && body['error'] == 'device_not_active') {
+            await clear();
+          }
+          rethrow;
+        }
 
         final token = response['leaseToken'];
         if (token is! String || token.isEmpty ||
@@ -306,6 +317,28 @@ class OfflineLeaseManager {
     } finally {
       secret.fillRange(0, secret.length, 0);
     }
+  }
+
+  /// Renews a lease before it approaches expiry. A network failure leaves
+  /// the existing lease untouched; local access remains bounded by its exp.
+  Future<OfflineLeaseClaims> renewIfNeeded({
+    DateTime? now,
+    Duration renewalWindow = const Duration(hours: 6),
+  }) async {
+    final current = (now ?? DateTime.now()).toUtc();
+    OfflineLeaseClaims? existing;
+    try {
+      existing = await verifyStoredLease(now: current);
+    } on FormatException {
+      existing = null;
+    } on StateError {
+      existing = null;
+    }
+    if (existing != null &&
+        existing.expiresAt.difference(current) > renewalWindow) {
+      return existing;
+    }
+    return issueOfflineLease(now: current);
   }
 
   Future<void> clear() => keyVault.clearOfflineLease();
