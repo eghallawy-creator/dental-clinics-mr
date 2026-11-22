@@ -127,10 +127,15 @@ registers the device and renews its lease on the online path, verifies the
 stored lease before opening the encrypted database on both paths, connects the
 PowerSync connector, supports pause/resume, and clears the lease on logout.
 Its optional cache-clear path refuses to erase pending uploads or unresolved
-conflicts. The existing login/logout screens are not yet wired to this
-coordinator; the app must call it and lock/close the clinical workspace when
-the connector receives a device-revocation response (the connector clears the
-stored lease). Hardware-backed key protection where available, key rotation,
+conflicts. The main Flutter login/restore/logout flow now calls this
+coordinator when POWER_SYNC_ENDPOINT is supplied at build time. On restart
+without a network, it uses the non-secret saved user/clinic/role metadata plus
+the device-bound lease to reopen only that identity's scoped database. The
+current UI falls back to cached patients, visits, appointments and invoices;
+patient creation is the only offline write exposed in the UI. Device rejection
+clears the lease and triggers the app's session-lock/logout path.
+
+Hardware-backed key protection where available, key rotation,
 safe migration, secure deletion and production encrypted backups remain
 required before actual patient data is stored locally.
 
