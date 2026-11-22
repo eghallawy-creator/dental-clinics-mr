@@ -4,13 +4,23 @@ on:
     paths:
       - 'infra/powersync-lab/**'
       - 'scripts/check_powersync_lab.py'
+      - 'scripts/generate_powersync_lab_token.py'
+      - 'scripts/test_powersync_lab_auth.py'
       - 'apps/clinic_app/lib/powersync_lab.dart'
+      - 'apps/clinic_app/lib/device_encrypted_synthetic_lab.dart'
+      - 'apps/clinic_app/lib/synthetic_device_key_vault.dart'
+      - 'apps/clinic_app/test/device_encrypted_synthetic_lab_test.dart'
       - '.github/workflows/powersync-sandbox-guards.yml'
   pull_request:
     paths:
       - 'infra/powersync-lab/**'
       - 'scripts/check_powersync_lab.py'
+      - 'scripts/generate_powersync_lab_token.py'
+      - 'scripts/test_powersync_lab_auth.py'
       - 'apps/clinic_app/lib/powersync_lab.dart'
+      - 'apps/clinic_app/lib/device_encrypted_synthetic_lab.dart'
+      - 'apps/clinic_app/lib/synthetic_device_key_vault.dart'
+      - 'apps/clinic_app/test/device_encrypted_synthetic_lab_test.dart'
       - '.github/workflows/powersync-sandbox-guards.yml'
 jobs:
   verify-synthetic-boundary:
@@ -18,7 +28,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Validate isolated lab configuration
-        run: python3 scripts/check_powersync_lab.py
+        run: |
+          python3 scripts/check_powersync_lab.py
+          python3 -m unittest discover -s scripts -p 'test_powersync_lab_auth.py' -v
       - name: Check example container compose syntax
         run: |
           cp infra/powersync-lab/.env.example infra/powersync-lab/.env
@@ -26,3 +38,78 @@ jobs:
             docker compose --env-file infra/powersync-lab/.env \
             -f infra/powersync-lab/compose.yaml \
             --profile powersync-lab config --quiet
+
+  verify-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate disposable synthetic credentials
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, secrets
+          folder = Path("infra/powersync-lab")
+          password = secrets.token_hex(24)
+          jwt_secret = secrets.token_urlsafe(48)
+          env = (
+              f"PS_LAB_DB_PASSWORD={password}\n"
+              f"PS_LAB_PG_URI=postgresql://fake_sync_admin:{password}@postgres-synthetic:5432/powersync_fake\n"
+              f"PS_LAB_JWT_SECRET={jwt_secret}\n"
+          )
+          path = folder / ".env"
+          path.write_text(env, encoding="utf-8")
+          os.chmod(path, 0o600)
+          PY
+      - name: Start isolated PostgreSQL, MongoDB and PowerSync
+        shell: bash
+        run: |
+          set -euo pipefail
+          export POWERSYNC_CONFIG_B64="$(base64 -w0 infra/powersync-lab/powersync.yaml)"
+          docker compose --env-file infra/powersync-lab/.env \
+            -f infra/powersync-lab/compose.yaml --profile powersync-lab up -d
+          ready=false
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8088/probes/liveness >/dev/null; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then
+            docker compose --env-file infra/powersync-lab/.env \
+              -f infra/powersync-lab/compose.yaml --profile powersync-lab ps
+            docker compose --env-file infra/powersync-lab/.env \
+              -f infra/powersync-lab/compose.yaml --profile powersync-lab logs
+            exit 1
+          fi
+      - name: Verify short-lived tokens are generated for both fake identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -a
+          source infra/powersync-lab/.env
+          set +a
+          python3 scripts/generate_powersync_lab_token.py fake-clinic-a > "$RUNNER_TEMP/fake-a.jwt"
+          python3 scripts/generate_powersync_lab_token.py fake-clinic-b > "$RUNNER_TEMP/fake-b.jwt"
+          python3 - <<'PY'
+          import base64, json, os
+          from pathlib import Path
+          for name in ("fake-a.jwt", "fake-b.jwt"):
+              token = (Path(os.environ["RUNNER_TEMP"]) / name).read_text().strip()
+              parts = token.split(".")
+              assert len(parts) == 3
+              payload = parts[1] + "=" * (-len(parts[1]) % 4)
+              claims = json.loads(base64.urlsafe_b64decode(payload))
+              assert claims["sub"] in {"fake-clinic-a", "fake-clinic-b"}
+              assert claims["aud"] == "authenticated"
+              assert claims["exp"] - claims["iat"] == 300
+          PY
+      - name: Stop and delete all synthetic lab volumes
+        if: always()
+        shell: bash
+        run: |
+          export POWERSYNC_CONFIG_B64="$(base64 -w0 infra/powersync-lab/powersync.yaml)"
+          docker compose --env-file infra/powersync-lab/.env \
+            -f infra/powersync-lab/compose.yaml --profile powersync-lab down -v || true

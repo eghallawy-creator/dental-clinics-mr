@@ -1,5 +1,8 @@
-# Based on uploaded Apache-2.0 PowerSync Service config grammar.
-# Only a SEPARATE fake_events table; no dental clinic database connections.
+# Synthetic-only PowerSync Service lab. Never connect to the clinical database.
+# The uploaded PowerSync Service v1.29.1 archive supports edition 3 Sync Streams
+# and auth.user_id() for the signed JWT's sub claim.
+telemetry:
+  disable_telemetry_sharing: true
 replication:
   connections:
     - type: postgresql
@@ -8,7 +11,8 @@ replication:
 storage:
   type: mongodb
   uri: !env PS_LAB_MONGO_URI
-port: 8080
+# The official container exposes port 80; keep this in sync with compose.yaml.
+port: 80
 sync_config:
   content: |
     config:
@@ -17,7 +21,8 @@ sync_config:
       synthetic_events:
         auto_subscribe: true
         queries:
-          - SELECT id, fake_label, created_at FROM fake_events
+          - SELECT id, fake_label, created_at FROM fake_events WHERE owner_id = auth.user_id()
+# HS256 for the disposable FAKE lab only. Never reuse the actual API JWT secret.
 client_auth:
   supabase: true
   supabase_jwt_secret: !env PS_LAB_JWT_SECRET

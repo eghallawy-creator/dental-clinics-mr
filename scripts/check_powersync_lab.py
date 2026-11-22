@@ -1,31 +1,58 @@
 #!/usr/bin/env python3
-"""Reject obvious accidental clinical-data replication in the optional demo stack.
-This static check is NOT a substitute for an actual security audit."""
+"""Static FAKE-only safety checks; NOT a clinical security audit or sync test."""
 from pathlib import Path
 import re
 
-root = Path(__file__).resolve().parents[1]
-lab = root / "infra" / "powersync-lab"
-rules = (lab / "powersync.yaml").read_text(encoding="utf-8")
-compose = (lab / "compose.yaml").read_text(encoding="utf-8")
-sql = (lab / "init.sql").read_text(encoding="utf-8")
-flutter = (root / "apps/clinic_app/lib/powersync_lab.dart").read_text(encoding="utf-8")
 
-queries = re.findall(r"(?m)^\s*-\s*(SELECT\s+[^\n]+)", rules, flags=re.I)
-assert queries, "missing explicit PowerSync source queries"
-for query in queries:
-    assert re.search(r"\bFROM\s+fake_events\b", query, flags=re.I), query
-    assert not re.search(r"\bJOIN\b", query, flags=re.I), query
-    for forbidden in ("patient", "clinic", "invoice", "visit", "appointment",
-                      "treatment", "medical", "lab_case", "staff", "payment"):
-        assert forbidden not in query.lower(), "protected content in query: " + forbidden
-assert "powersync_fake" in compose and "dental_demo" not in compose
-assert "127.0.0.1:8088:80" in compose, "PowerSync container port must match the official image"
-assert "journeyapps/powersync-service:1.29.1" in compose, "pin the reviewed service release"
-assert "journeyapps/powersync-service:latest" not in compose, "do not use a mutable image tag"
-assert "internal: true" in compose
-assert "PS_LAB_JWT_SECRET" in rules and "DENTAL_JWT_SECRET" not in rules
-assert "CREATE TABLE IF NOT EXISTS public.fake_events" in sql
-assert "Table.localOnly('fake_events'" in flutter, "clinical sync connection must remain disabled"
-assert "profiles: [powersync-lab]" in compose
-print("PASS: PowerSync service lab is opt-in and limited to FAKE events")
+EXPECTED_QUERY = (
+    "SELECT id, fake_label, created_at FROM fake_events "
+    "WHERE owner_id = auth.user_id()"
+)
+
+
+def validate_query(query: str) -> None:
+    """Fail closed if a future edit broadens the single synthetic stream."""
+    assert " ".join(query.strip().split()) == EXPECTED_QUERY, (
+        "Unapproved or unscoped PowerSync query: " + query
+    )
+
+
+def check() -> None:
+    root = Path(__file__).resolve().parents[1]
+    lab = root / "infra" / "powersync-lab"
+    rules = (lab / "powersync.yaml").read_text(encoding="utf-8")
+    compose = (lab / "compose.yaml").read_text(encoding="utf-8")
+    sql = (lab / "init.sql").read_text(encoding="utf-8")
+    flutter = (root / "apps/clinic_app/lib/powersync_lab.dart").read_text(encoding="utf-8")
+
+    queries = re.findall(r"(?m)^\s*-\s*(SELECT\s+[^\n]+)", rules, flags=re.I)
+    assert len(queries) == 1, "Expected exactly one explicit FAKE-only stream query"
+    validate_query(queries[0])
+    assert not re.search(r"(?m)^\s+query\s*:", rules), "No secondary sync queries allowed"
+    assert "edition: 3" in rules and "auth.user_id()" in rules
+    assert "port: 80" in rules and "disable_telemetry_sharing: true" in rules
+    assert "supabase: true" in rules
+    assert 'audience: ["authenticated"]' in rules
+    assert "PS_LAB_JWT_SECRET" in rules and "DENTAL_JWT_SECRET" not in rules
+
+    assert "powersync_fake" in compose and "dental_demo" not in compose
+    assert "127.0.0.1:8088:80" in compose
+    assert "/probes/liveness" in compose
+    assert "journeyapps/powersync-service:1.29.1" in compose
+    assert "journeyapps/powersync-service:latest" not in compose
+    assert "internal: true" in compose
+    assert "mongo-rs-init:" in compose and "--replSet" in compose
+    assert "service_completed_successfully" in compose
+    assert "profiles: [powersync-lab]" in compose
+
+    assert "CREATE TABLE IF NOT EXISTS public.fake_events" in sql
+    assert "owner_id TEXT NOT NULL" in sql
+    assert "'fake-clinic-a'" in sql and "'fake-clinic-b'" in sql
+    assert "Table.localOnly('fake_events'" in flutter, (
+        "Existing Flutter fake-data lab must stay local-only"
+    )
+    print("PASS: synthetic PowerSync service config is isolated and JWT-sub scoped")
+
+
+if __name__ == "__main__":
+    check()

@@ -24,34 +24,52 @@ services:
     image: mongo:7
     profiles: [powersync-lab]
     restart: "no"
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all", "--quiet"]
     volumes:
       - ps_fake_mongo:/data/db
     networks: [fake-only]
 
+  mongo-rs-init:
+    image: mongo:7
+    profiles: [powersync-lab]
+    depends_on:
+      mongodb-synthetic:
+        condition: service_started
+    restart: on-failure
+    entrypoint: ["bash", "-ec"]
+    command: >
+      mongosh --host mongodb-synthetic:27017 --eval
+      'try { rs.status().ok && quit(0) } catch (e) {}
+      rs.initiate({_id:"rs0",version:1,members:[{_id:0,host:"mongodb-synthetic:27017"}]})'
+    networks: [fake-only]
+
   powersync-synthetic:
-    # Version matches the uploaded PowerSync Service source archive (1.29.1).
-    # Upgrade only after reviewing release notes and re-running the isolated lab.
+    # Version verified against the uploaded Apache-2.0 source archive.
     image: journeyapps/powersync-service:1.29.1
     profiles: [powersync-lab]
     restart: "no"
     depends_on:
       postgres-synthetic:
         condition: service_healthy
-      mongodb-synthetic:
-        condition: service_started
+      mongo-rs-init:
+        condition: service_completed_successfully
     environment:
       POWERSYNC_CONFIG_B64: ${POWERSYNC_CONFIG_B64:?Export base64-encoded powersync.yaml}
       PS_LAB_PG_URI: ${PS_LAB_PG_URI:?Set an isolated synthetic PostgreSQL URI}
-      PS_LAB_MONGO_URI: "mongodb://mongodb-synthetic:27017/powersync_fake"
+      PS_LAB_MONGO_URI: "mongodb://mongodb-synthetic:27017/powersync_fake?replicaSet=rs0"
       PS_LAB_JWT_SECRET: ${PS_LAB_JWT_SECRET:?Set lab-only JWT secret}
     ports:
-      # The official image exposes container port 80; the config sets service port 8080.
       - "127.0.0.1:8088:80"
     networks: [fake-only]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:80/probes/liveness').then(r => r.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 2s
+      retries: 20
+      start_period: 30s
 
 networks:
   fake-only:
-    # No containers on this network may reach the clinic's clinical API or DB.
     internal: true
 
 volumes:
