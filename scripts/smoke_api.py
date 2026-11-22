@@ -117,6 +117,96 @@ expect(404, call("GET", "/api/v1/patients/" + patient_b, a)[0], "clinic A cannot
 assert len(call("GET", "/api/v1/patients", a)[1]) == 1
 assert len(call("GET", "/api/v1/patients", b)[1]) == 1
 
+# PowerSync API upload lane: client-generated patient IDs, atomic receipts,
+# optimistic concurrency and cross-clinic denial, all against real PostgreSQL.
+offline_patient_id = str(uuid.uuid4())
+offline_operation_id = str(uuid.uuid4())
+offline_client_id = str(uuid.uuid4())
+offline_put = {
+    "opId": 1,
+    "op": "PUT",
+    "table": "patients",
+    "id": offline_patient_id,
+    "data": {
+        "operation_id": offline_operation_id,
+        "name": "FAKE OFFLINE PATIENT",
+        "phone": "00000001",
+        "version": 1,
+        "updated_at": "2026-11-22T00:00:00Z",
+    },
+    "previousValues": None,
+}
+sync_batch = {"clientId": offline_client_id, "operations": [offline_put]}
+code, uploaded = call("POST", "/api/v1/sync/upload", a, sync_batch)
+expect(200, code, "PowerSync offline patient upload committed")
+assert uploaded["acceptedCount"] == 1
+expect(200, call("POST", "/api/v1/sync/upload", a, sync_batch)[0],
+       "PowerSync upload replay is idempotent")
+created_offline = call("GET", "/api/v1/patients/" + offline_patient_id, a)[1]
+assert created_offline["name"] == "FAKE OFFLINE PATIENT"
+assert created_offline["version"] == 1
+
+offline_patch = {
+    "opId": 2,
+    "op": "PATCH",
+    "table": "patients",
+    "id": offline_patient_id,
+    "data": {"name": "FAKE OFFLINE PATIENT UPDATED"},
+    "previousValues": {"version": 1},
+}
+patch_batch = {"clientId": offline_client_id, "operations": [offline_patch]}
+expect(200, call("POST", "/api/v1/sync/upload", a, patch_batch)[0],
+       "PowerSync patient update applies with matching base version")
+expect(200, call("POST", "/api/v1/sync/upload", a, patch_batch)[0],
+       "PowerSync patient update retry is idempotent")
+updated_offline = call("GET", "/api/v1/patients/" + offline_patient_id, a)[1]
+assert updated_offline["name"] == "FAKE OFFLINE PATIENT UPDATED"
+assert updated_offline["version"] == 2
+
+stale_patch = dict(offline_patch)
+stale_patch["opId"] = 3
+stale_patch["data"] = {"name": "FAKE STALE DEVICE EDIT"}
+stale_batch = {"clientId": offline_client_id, "operations": [stale_patch]}
+code, stale = call("POST", "/api/v1/sync/upload", a, stale_batch)
+expect(409, code, "stale PowerSync update returns a conflict")
+assert stale["conflicts"][0]["reason"] == "stale_version"
+assert stale["conflicts"][0]["server"]["version"] == 2
+expect(409, call("POST", "/api/v1/sync/upload", a, stale_batch)[0],
+       "stale PowerSync operation remains deterministically rejected")
+
+# Reusing a client operation sequence number with changed content must not be
+# acknowledged as a retry or mutate a second patient.
+changed_replay = dict(offline_put)
+changed_replay["data"] = dict(offline_put["data"], name="FAKE ALTERED REPLAY")
+code, changed_result = call("POST", "/api/v1/sync/upload", a, {
+    "clientId": offline_client_id, "operations": [changed_replay]
+})
+expect(409, code, "PowerSync client operation ID cannot be reused with new payload")
+assert changed_result["conflicts"][0]["reason"] == "client_operation_id_reused"
+
+# A clinic cannot use a sync upload to read or mutate another clinic's patient.
+cross_tenant_patch = dict(offline_patch)
+cross_tenant_patch["opId"] = 1
+code, cross_tenant = call("POST", "/api/v1/sync/upload", b, {
+    "clientId": str(uuid.uuid4()), "operations": [cross_tenant_patch]
+})
+expect(409, code, "PowerSync upload cannot cross clinic boundaries")
+assert cross_tenant["conflicts"][0]["reason"] == "record_not_found"
+
+# The first upload lane is deliberately patient-only; other clinical tables
+# cannot be made writable by submitting arbitrary table names.
+code, rejected_table = call("POST", "/api/v1/sync/upload", a, {
+    "clientId": str(uuid.uuid4()),
+    "operations": [{
+        "opId": 1, "op": "PUT", "table": "medical_alerts",
+        "id": str(uuid.uuid4()), "data": {}, "previousValues": None
+    }]
+})
+expect(422, code, "unimplemented clinical upload tables are explicitly rejected")
+assert rejected_table["error"] == "sync_table_not_writable"
+expect(401, call("POST", "/api/v1/sync/upload", None, sync_batch)[0],
+       "anonymous PowerSync upload is denied")
+
 # Experimental synthetic-only PNG gallery (no real patient images or X-rays).
 # Generated 24x24 pixel graphic; this fixture is not copied from Apexo.
 synthetic_png = (
