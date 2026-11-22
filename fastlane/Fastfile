@@ -103,7 +103,8 @@ platform :android do
 
       aab = File.join(APP_ROOT, "build/app/outputs/bundle/release/app-release.aab")
       UI.user_error!("Release AAB was not produced: #{aab}") unless File.file?(aab)
-      sh("jarsigner", "-verify", "-verbose", "-certs", aab)
+      verification = sh("jarsigner", "-verify", "-verbose", "-certs", aab)
+      UI.user_error!("Android AAB is not signed or its signature cannot be verified.") unless verification.match?(/jar verified\./i)
 
       upload_to_play_store(
         json_key_data: ENV.fetch("PLAY_STORE_JSON_KEY"),
@@ -177,6 +178,7 @@ platform :ios do
     update_code_signing_settings(
       use_automatic_signing: false,
       path: File.join(APP_ROOT, "ios/Runner.xcodeproj"),
+      targets: ["Runner"],
       team_id: ENV.fetch("APPLE_TEAM_ID"),
       bundle_identifier: bundle_id,
       code_sign_identity: "Apple Distribution",
