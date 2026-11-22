@@ -14,7 +14,7 @@
 - [x] Experimental OS-backed device key store for a non-clinical test key only.
 - [x] Separate five-minute, clinic/role-scoped PowerSync JWT issuer and audit trail (review branch; Service is not deployed).
 - [x] Opt-in PowerSync 1.29.1 PostgreSQL storage and role-filtered Sync Streams configuration examples.
-- [x] Encrypted clinical PowerSync schema foundation (12 synced read-model tables + local-only conflict table; synthetic tests only).
+- [x] Encrypted clinical PowerSync schema foundation (11 synced local tables across 12 role-filtered streams + local-only conflict table; synthetic tests only).
 - [x] OS secure-storage clinical DB key vault and AES-256-GCM recovery bundle; encrypted database-file restore test (synthetic data only).
 - [x] Patient-only API-backed PowerSync upload lane with tenant-scoped replay receipts, optimistic version checks and durable local conflict preservation.
 - [x] Added real PostgreSQL CI stream-query test for two clinics/five roles (awaiting successful GitHub Actions execution).
@@ -22,7 +22,7 @@
 - [x] Flutter offline lease signature/identity/role/expiry verifier and mandatory database-open authorization callback.
 - [x] Wire ClinicalSyncSession into Flutter login/restore/logout with offline restart, scoped encrypted database, local patient/visit/appointment/invoice reads and patient-only offline creation (POWER_SYNC_ENDPOINT build flag required).
 - [x] Chunked AES-256-GCM clinical backup/restore helper with clinic-bound AAD and synthetic multi-chunk/tamper tests.
-- [ ] Connect encrypted clinical DB and PowerSync connector to Flutter login/session lifecycle.
+- [x] Connect encrypted clinical DB and PowerSync connector to Flutter login/session lifecycle, including background pause, foreground resume and lease-expiry lockout.
 - [ ] Validate PowerSync Service YAML and streams using the pinned Service runtime.
 - [ ] Extend transactional uploads to appointments, visits, billing, alerts, odontogram, treatment plans and lab cases.
 - [ ] Run Android/iOS/Windows acceptance tests for offline restart, lease expiry, revocation, conflict handling and recovery.
