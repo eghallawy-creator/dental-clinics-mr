@@ -11,6 +11,8 @@ This repository uses one required CI gate for the four engineering suites reques
 
 The caller workflow is .github/workflows/ci-quality-gate.yml. It invokes the four reusable workflows and produces one final status check named **CI Quality Gate / ci-gate**. That check fails unless every required suite succeeds.
 
+Feature branches are tested through the pull_request event only; push-triggered runs are limited to main. This avoids running the same four suites twice for every feature-branch commit and conserves the private repository's included compute usage.
+
 ## Evidence saved for every run
 
 Each suite uploads a separate artifact even when its test/build step fails:
