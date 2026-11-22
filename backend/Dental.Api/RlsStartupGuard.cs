@@ -24,6 +24,7 @@ public static class RlsStartupGuard
         "dental_lookup_platform_admin_for_login",
         "dental_platform_clinic_staff_counts",
         "dental_staff_email_exists",
+        "dental_is_first_owner_provisioning",
         "dental_context_is_valid",
         "dental_rls_secret_is_configured"
     ];
@@ -96,6 +97,8 @@ public static class RlsStartupGuard
                                  AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') NOT LIKE '%dental_is_platform_admin%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_current_clinic_id%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_platform_admin%'
+                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_first_owner_provisioning%'
+                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%owner%'
                              ELSE
                                  coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_current_clinic_id%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_current_clinic_id%'
@@ -131,6 +134,8 @@ public static class RlsStartupGuard
                                  AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') NOT LIKE '%dental_is_platform_admin%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_current_clinic_id%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_platform_admin%'
+                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_first_owner_provisioning%'
+                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%owner%'
                              ELSE
                                  coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_current_clinic_id%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_current_clinic_id%'
