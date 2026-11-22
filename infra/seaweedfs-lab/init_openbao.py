@@ -135,9 +135,11 @@ path "transit/keys/{key_name}" {{
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_suffix(".json.tmp")
     temporary.write_text(json.dumps(config, indent=2), encoding="utf-8")
-    temporary.chmod(0o600)
+    temporary.chmod(0o400)
+    os.chown(temporary, 1000, 1000)
     temporary.replace(destination)
-    destination.chmod(0o600)
+    os.chown(destination, 1000, 1000)
+    destination.chmod(0o400)
     print("SeaweedFS S3 config created with a least-privilege OpenBao AppRole; root token was not exported.")
 
 
