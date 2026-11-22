@@ -41,7 +41,7 @@ FROM public.\"Staff\"
 WHERE \"EmailNormalized\" = 'CLINIC-B@EXAMPLE.INVALID'
 """).split("|")
 clinic_a, staff_a = a
-clinic_b, _staff_b = b
+clinic_b, staff_b = b
 assert clinic_a != clinic_b, "CI fixture clinics must be distinct"
 
 role = run_psql(app_url, """
@@ -71,7 +71,7 @@ FROM (
                  AND cardinality(p.polroles) = 1
                  AND 0::oid = ANY (p.polroles)
            ) AS public_restrictive
-    FROM unnest(ARRAY['Clinics', 'PlatformAdmins', 'PlatformAuditEvents', 'SubscriptionPlans', 'ClinicSubscriptions', 'Staff', 'Patients', 'Visits', 'DentalChairs', 'Appointments', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts', 'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages']::text[]) AS expected(name)
+    FROM unnest(ARRAY['Clinics', 'PlatformAdmins', 'PlatformAuditEvents', 'SubscriptionPlans', 'ClinicSubscriptions', 'Staff', 'Patients', 'Visits', 'DentalChairs', 'Appointments', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts', 'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages', 'TrustedDevices', 'SyncOperationReceipts']::text[]) AS expected(name)
     LEFT JOIN pg_class c
       ON c.relname = expected.name
      AND c.relnamespace = 'public'::regnamespace
@@ -183,6 +183,128 @@ VALUES
 COMMIT;
 """, expect_success=False)
 print("PASS: composite foreign key blocks A linking a visit to B patient")
+
+# Trusted devices and append-only sync receipts are clinic-owned security records.
+device_a = str(uuid.uuid4())
+device_b = str(uuid.uuid4())
+device_a_row = str(uuid.uuid4())
+device_b_row = str(uuid.uuid4())
+client_id = str(uuid.uuid4())
+receipt_a = str(uuid.uuid4())
+receipt_b = str(uuid.uuid4())
+nonce_hex = "00" * 12
+cipher_hex = "11" * 32
+tag_hex = "22" * 16
+payload_hash = "A" * 64
+
+def insert_trusted_device(clinic, staff, row_id, device_id, name):
+    signature = rls_signature(clinic, "owner")
+    run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature}', true);
+INSERT INTO public."TrustedDevices"
+    ("Id", "ClinicId", "UserId", "DeviceId", "DeviceName", "SecretKeyVersion",
+     "SecretNonce", "SecretCiphertext", "SecretTag", "Active", "Version",
+     "LastLeaseIssuedAtUnixSeconds", "CreatedAt", "LastSeenAt", "RevokedAt")
+VALUES
+    ('{row_id}', '{clinic}', '{staff}', '{device_id}', '{name}', 'v1',
+     decode('{nonce_hex}', 'hex'), decode('{cipher_hex}', 'hex'), decode('{tag_hex}', 'hex'),
+     true, 1, 0, now(), now(), NULL);
+COMMIT;
+""")
+
+insert_trusted_device(clinic_a, staff_a, device_a_row, device_a, "RLS SYNTHETIC DEVICE A")
+insert_trusted_device(clinic_b, staff_b, device_b_row, device_b, "RLS SYNTHETIC DEVICE B")
+
+def insert_sync_receipt(clinic, device_id, receipt_id, client_id, operation_id):
+    signature = rls_signature(clinic, "owner")
+    run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature}', true);
+INSERT INTO public."SyncOperationReceipts"
+    ("Id", "ClinicId", "DeviceId", "ClientId", "ClientOperationId", "PayloadSha256", "CreatedAt")
+VALUES
+    ('{receipt_id}', '{clinic}', '{device_id}', '{client_id}', {operation_id}, '{payload_hash}', now());
+COMMIT;
+""")
+
+insert_sync_receipt(clinic_a, device_a, receipt_a, client_id, 1)
+insert_sync_receipt(clinic_b, device_b, receipt_b, str(uuid.uuid4()), 1)
+device_visibility = run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+SELECT (SELECT count(*) FROM public."TrustedDevices" WHERE "DeviceId" = '{device_a}')
+       || '|' ||
+       (SELECT count(*) FROM public."TrustedDevices" WHERE "DeviceId" = '{device_b}')
+       || '|' ||
+       (SELECT count(*) FROM public."SyncOperationReceipts" WHERE "Id" = '{receipt_a}')
+       || '|' ||
+       (SELECT count(*) FROM public."SyncOperationReceipts" WHERE "Id" = '{receipt_b}');
+COMMIT;
+""").splitlines()
+assert device_visibility[-2] == "1|0|1|0", device_visibility
+print("PASS: trusted devices and sync receipts are isolated across clinics")
+
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+INSERT INTO public."TrustedDevices"
+    ("Id", "ClinicId", "UserId", "DeviceId", "DeviceName", "SecretKeyVersion",
+     "SecretNonce", "SecretCiphertext", "SecretTag", "Active", "Version",
+     "LastLeaseIssuedAtUnixSeconds", "CreatedAt", "LastSeenAt", "RevokedAt")
+VALUES
+    ('{uuid.uuid4()}', '{clinic_b}', '{staff_b}', '{uuid.uuid4()}',
+     'RLS DEVICE TENANT SPOOF', 'v1', decode('{nonce_hex}', 'hex'),
+     decode('{cipher_hex}', 'hex'), decode('{tag_hex}', 'hex'),
+     true, 1, 0, now(), now(), NULL);
+COMMIT;
+""", expect_success=False)
+print("PASS: TrustedDevices WITH CHECK rejects a foreign clinic ID")
+
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+INSERT INTO public."SyncOperationReceipts"
+    ("Id", "ClinicId", "DeviceId", "ClientId", "ClientOperationId", "PayloadSha256", "CreatedAt")
+VALUES
+    ('{uuid.uuid4()}', '{clinic_a}', '{device_b}', '{uuid.uuid4()}', 2, '{payload_hash}', now());
+COMMIT;
+""", expect_success=False)
+print("PASS: sync receipt cannot reference another clinic's device")
+
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+UPDATE public."TrustedDevices" SET "Active" = false,
+    "RevokedAt" = now(), "Version" = "Version" + 1
+WHERE "DeviceId" = '{device_b}';
+COMMIT;
+""")
+assert run_psql(admin_url, f'SELECT "Active"::text FROM public."TrustedDevices" WHERE "DeviceId" = \'{device_b}\'') == "true"
+print("PASS: clinic A cannot revoke clinic B devices")
+
+run_psql(app_url, f"""
+BEGIN;
+SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.actor_role', 'owner', true);
+SELECT set_config('app.clinic_signature', '{signature_a}', true);
+UPDATE public."SyncOperationReceipts" SET "PayloadSha256" = '{"B" * 64}'
+WHERE "Id" = '{receipt_a}';
+COMMIT;
+""", expect_success=False)
+print("PASS: sync receipts are append-only for the API role")
 
 assert run_psql(migrator_url, 'SELECT count(*) FROM public."Patients"') == "0"
 print("PASS: FORCE ROW LEVEL SECURITY also applies to the table owner without tenant context")
