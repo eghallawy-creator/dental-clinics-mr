@@ -116,9 +116,9 @@ Do not merge as a production-ready storage feature and do not upload real patien
 - Upload routes are mapped only in Development with `DENTAL_DEMO_SCHEMA=true`; never enable this experimental flow for real patient data.
 - The adapter uses one S3 PutObject request and is capped at 5 GB; TUS/multipart is not implemented.
 
-The metadata-only PostgreSQL addition is in `backend/Dental.Api/SqlMigrations/20261122_ClinicalFiles.sql`. It creates the ClinicId-scoped table, idempotency unique index, patient/time lookup index, and basic state/length/SHA-256 constraints. It does not configure RLS or apply itself. Apply only through the controlled migration process after review; verify the EF model and schema against PostgreSQL before deployment.
+The metadata-only PostgreSQL addition is in `backend/Dental.Api/SqlMigrations/20261122_ClinicalFiles.sql`. It creates the ClinicId-scoped table, idempotency unique index, patient/time lookup index, positive version/length and SHA-256/state constraints, and clinic-aware foreign keys to Clinics and Patients (using a composite clinic/patient reference). It does not configure RLS or apply itself. Apply only through the controlled migration process after review; verify the EF model and schema against PostgreSQL before deployment.
 
-The adapter and endpoint have not yet passed CI or a live SeaweedFS/PostgreSQL integration run. No production readiness claim is made.
+The adapter and endpoint have not yet passed CI or a live SeaweedFS/PostgreSQL integration run. The S3 adapter's read operation now addresses only the clean `objects/` namespace; it cannot return bytes from `quarantine/`. Promotion checks for an existing clean object before copying, so a retry after an interrupted copy/delete can finish cleanup. No production readiness claim is made.
 
 ## References
 
