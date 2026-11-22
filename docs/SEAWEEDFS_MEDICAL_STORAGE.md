@@ -49,13 +49,17 @@ export MedicalStorage__AccessKey="$DENTAL_S3_ACCESS_KEY"
 export MedicalStorage__SecretKey="$DENTAL_S3_SECRET_KEY"
 export MedicalFileScanner__Host=127.0.0.1
 export MedicalFileScanner__Port=3310
+export MedicalFileScanner__ConnectTimeoutSeconds=5
+export MedicalFileScanner__ScanTimeoutSeconds=180
 dotnet run --project backend/Dental.Api
 
 # After stopping the API, return to the first terminal:
 # docker compose --env-file .env down -v
 ```
 
-The `.env` is created with mode 0600 on POSIX and is Git-ignored. It contains S3 credentials plus SSE-S3 KEK secrets. Keep it private and never copy it to the app, phone, screenshots or support logs. The only published port is S3 on host loopback `127.0.0.1:8333`; Admin UI and WebDAV are disabled; Iceberg/Lance listeners are disabled; IAM write operations remain read-only in this single-node lab. Telemetry is explicitly disabled. The local endpoint uses HTTP only because it is loopback development; production must use TLS.
+The `.env` is created with mode 0600 on POSIX and is Git-ignored. It contains S3 credentials plus SSE-S3 KEK secrets. Keep it private and never copy it to the app, phone, screenshots or support logs. The only published ports are S3 (`127.0.0.1:8333`) and ClamAV (`127.0.0.1:3310`), both loopback-only. Admin UI and WebDAV are disabled; Iceberg/Lance listeners are disabled; IAM write operations remain read-only in this single-node lab. Telemetry is explicitly disabled. The local S3 endpoint uses HTTP only because it is loopback development; production must use TLS.
+
+ClamAV is configured with `StreamMaxLength=80M`, `MaxFileSize=80M`, `MaxScanSize=128M`, `ReadTimeout=180`, `MaxThreads=2` and `MaxQueue=4` so the scanner can accept the API's 64 MiB maximum. ClamAV's sample configuration has a lower default stream cap, so keep these values aligned with the API upload limit. The API uses a 5-second TCP connection deadline and a separate 180-second total scan deadline. The ClamAV TCP protocol is unencrypted; never expose port 3310 to a LAN or the public internet. For production, place the scanner on a private service network or use a protected local socket/proxy. ClamAV recommends at least 3 GiB RAM and prefers 4 GiB; size the host/container accordingly.
 
 ## Release and security limitations
 
@@ -63,7 +67,7 @@ The `.env` is created with mode 0600 on POSIX and is Git-ignored. It contains S3
 - SSE-S3 is requested and tested in the lab, but production KEK custody must move to a managed secret/KMS system with tested rotation and independently protected recovery copies. Losing the KEK can make encrypted objects unrecoverable.
 - Production S3 credentials must be a restricted service identity limited to the intended bucket and object read/write operations; do not use an administrator credential. Bucket policy must deny public access.
 - HTTPS is required outside Development. No public bucket, direct mobile storage credentials or unbounded presigned URLs.
-- Upload now sends the bounded payload to ClamAV using the clamd INSTREAM protocol before writing the object to SeaweedFS. An infected verdict returns 422; unavailable, timed-out or malformed scanner responses fail closed with 503. Unscanned content is never persisted. This does not replace deep format validation, PDF sanitization, EXIF stripping or DICOM de-identification.
+- Upload sends the bounded payload to ClamAV using the clamd INSTREAM protocol before writing the object to SeaweedFS. An infected verdict returns 422; unavailable, timed-out or malformed scanner responses fail closed with 503. The CI smoke script includes the harmless EICAR test signature and verifies rejection before persistence. Runtime CI has not executed yet because GitHub Actions runners are not being allocated. This does not replace deep format validation, PDF sanitization, EXIF stripping or DICOM de-identification.
 - The API currently has no reviewed deletion/retention endpoint, quota management, background orphan reconciliation, immutable audit archive, encrypted offline file cache, or tested backup/restore of both PostgreSQL metadata and object bytes.
 - PostgreSQL migration `20261122_medical_files_rls.sql` must be applied after `20261121_postgres_rls_tenant_isolation.sql`; the startup guard refuses to run if `MedicalFiles` lacks its single clinic-isolation policy.
 - This work is stacked on the draft RLS branch. PR #28's clinic-subscription RLS integration blocker remains unresolved. Do not merge this stack into `main` until all related RLS work is reconciled and the owner explicitly approves.
@@ -74,7 +78,7 @@ The `.env` is created with mode 0600 on POSIX and is Git-ignored. It contains S3
 - [ ] Verify two-clinic upload/list/download and guessed-ID denial against real PostgreSQL
 - [ ] Review S3 service account policy, private bucket policy, TLS and network isolation
 - [ ] External KMS/secret manager, key rotation and recovery drill
-- [x] Fail-closed ClamAV malware scan before object persistence (scanner protocol unit tests and synthetic CI service)
+- [ ] Execute ClamAV clean/infected end-to-end tests in GitHub Actions (code and EICAR fixture added; runner allocation currently blocked)
 - [ ] Safe PDF/DICOM parsing and metadata sanitization
 - [ ] Durable upload/finalize/outbox/orphan-reconciliation workflow
 - [ ] Object+database backup consistency and full restore rehearsal
