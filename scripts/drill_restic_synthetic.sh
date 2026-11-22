@@ -38,7 +38,7 @@ restic_local() {
 
 restic_local init >/dev/null
 restic_local backup "$work/source" --tag dental-synthetic-only >/dev/null
-restic_local check >/dev/null
+restic_local check --read-data >/dev/null
 restic_local restore latest --target "$work/restore" >/dev/null
 
 mapfile -d '' recovered < <(find "$work/restore" -type f -name fixture.txt -print0)
@@ -48,4 +48,39 @@ if [[ "${#recovered[@]}" != 1 ]] ||
   exit 1
 fi
 
-printf '%s\n' 'PASS: synthetic restic backup, check, restore and byte comparison'
+source_sha256="$(sha256sum "$work/source/fixture.txt" | awk '{print $1}')"
+restored_sha256="$(sha256sum "${recovered[0]}" | awk '{print $1}')"
+snapshot_json="$(restic_local snapshots --json)"
+snapshot_id="$(python3 -c 'import json,sys; items=json.load(sys.stdin); assert len(items) == 1; print(items[0]["id"])' <<< "$snapshot_json")"
+
+if [[ -n "${DENTAL_RESTIC_DRILL_REPORT:-}" ]]; then
+  python3 - "${DENTAL_RESTIC_DRILL_REPORT}" "$snapshot_id" "$source_sha256" "$restored_sha256" <<'PY'
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+report_path, snapshot_id, source_sha256, restored_sha256 = sys.argv[1:]
+report = {
+    "schema_version": 1,
+    "status": "passed",
+    "drill": "restic-encrypted-synthetic-file-restore",
+    "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+    "restic_version": "0.20.0",
+    "snapshot_id": snapshot_id,
+    "source_sha256": source_sha256,
+    "restored_sha256": restored_sha256,
+    "sha256_match": source_sha256 == restored_sha256,
+    "repository_check": "passed-with-read-data",
+    "synthetic_data_only": True,
+}
+assert report["sha256_match"], "restored file hash differs from source"
+path = Path(report_path)
+path.parent.mkdir(parents=True, exist_ok=True)
+with path.open("x", encoding="utf-8") as stream:
+    json.dump(report, stream, indent=2, sort_keys=True)
+    stream.write("\n")
+PY
+fi
+
+printf '%s\n' 'PASS: encrypted Restic backup, full data check, restore and SHA-256 equality'
