@@ -50,7 +50,7 @@ BEGIN
         ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "FK_MedicationRequests_Staff_ClinicId_PrescriberId"
             FOREIGN KEY ("ClinicId","PrescriberId") REFERENCES public."Staff" ("ClinicId","Id") ON DELETE RESTRICT;
     END IF;
-END
+END;
 $phase6$;
 
 ALTER TABLE public."MedicationRequests" ENABLE ROW LEVEL SECURITY;
