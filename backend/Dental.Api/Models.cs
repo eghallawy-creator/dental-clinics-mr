@@ -410,8 +410,6 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<Patient>().Property(x=>x.Version).IsConcurrencyToken();
         b.Entity<Visit>().HasKey(x=>x.Id);
         b.Entity<Visit>().HasIndex(x=>new{x.TenantId,x.PatientId});
-        b.Entity<Visit>().HasIndex(x=>new{x.TenantId,x.OperationId})
-            .HasDatabaseName("UX_Visits_Clinic_Operation").IsUnique();
         b.Entity<Visit>().Property(x=>x.ClinicalNote).HasMaxLength(4000);
         b.Entity<DentalChair>().HasKey(x=>x.Id);
         b.Entity<DentalChair>().HasIndex(x=>new{x.TenantId,x.Name}).IsUnique();
