@@ -74,7 +74,8 @@ The `.env` is created with mode 0600 on POSIX and is Git-ignored. It contains S3
 - [ ] Verify two-clinic upload/list/download and guessed-ID denial against real PostgreSQL
 - [ ] Review S3 service account policy, private bucket policy, TLS and network isolation
 - [ ] External KMS/secret manager, key rotation and recovery drill
-- [x] Fail-closed ClamAV malware scan before object persistence (scanner protocol unit tests and synthetic CI service)\n- [ ] Safe PDF/DICOM parsing and metadata sanitization
+- [x] Fail-closed ClamAV malware scan before object persistence (scanner protocol unit tests and synthetic CI service)
+- [ ] Safe PDF/DICOM parsing and metadata sanitization
 - [ ] Durable upload/finalize/outbox/orphan-reconciliation workflow
 - [ ] Object+database backup consistency and full restore rehearsal
 - [ ] Retention, legal hold, deletion and audit policy
