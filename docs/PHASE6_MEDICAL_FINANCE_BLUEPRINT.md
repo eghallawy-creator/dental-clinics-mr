@@ -23,13 +23,14 @@ The implementation must preserve:
 
 ### Required branch order
 
-1. Repair GitHub Actions runner allocation and obtain inspectable logs for all workflow families.
-2. Validate PR #43 and integrate it into the RLS branch only after its complete RLS, pgrls and PostgreSQL proof gates pass.
-3. Validate PR #31 and integrate the complete RLS stack into `main` only after explicit owner approval.
-4. Rebase/reconcile PR #51 and PR #52 onto the approved RLS baseline; preserve their treatment-to-invoice and appointment-queue behavior.
-5. Build Phase 6 feature slices on that unified baseline. Do not create production tables outside the RLS registry.
+1. Review PR #54 (CI Quality Gate) as the proposed single required check. It preserves backend, PostgreSQL, Flutter and Odontogram evidence, but it is not proof of passing tests: its latest run also failed before job steps because no hosted runner was assigned.
+2. Restore GitHub Actions runner allocation and obtain inspectable logs for all workflow families. Do not keep rerunning jobs while they fail before `Set up job`.
+3. Validate PR #43 and its security-hardening child PR #53. PR #53 adds append-only audit permissions and authentication regression tests; integrate it into the RLS branch only after all PostgreSQL, pgrls and API checks pass.
+4. Validate PR #31 and integrate the complete RLS stack into `main` only after explicit owner approval.
+5. Rebase/reconcile PR #51 and PR #52 onto the approved RLS baseline; preserve their treatment-to-invoice and appointment-queue behavior and resolve any `Models.cs` / `Program.cs` overlap.
+6. Build Phase 6 feature slices on that unified baseline. Do not create production tables outside the RLS registry.
 
-PR #51 and #52 currently remain separate draft work; their CI failures occurred before job steps ran, so they are not evidence of application test failures or passes.
+PR #51 and #52 remain separate draft work. PR #53 and #54 are also drafts. The observed CI failures occurred before job steps ran, so they are not evidence of application test failures or passes.
 
 ## 2. Clinical prescribing and authorizations
 
