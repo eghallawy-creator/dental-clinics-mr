@@ -122,7 +122,6 @@ path "transit/keys/{key_name}" {{
                     "secret_id": secret_id,
                     "transit_path": "transit",
                     "request_timeout": 15,
-                    "cache_enabled": False,
                 }
             },
             "buckets": {
