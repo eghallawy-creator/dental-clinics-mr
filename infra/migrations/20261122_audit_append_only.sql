@@ -12,7 +12,7 @@ BEGIN
         RAISE EXCEPTION 'Run this migration as dental_migrator, not %', current_user;
     END IF;
 END
-$;
+$$;
 
 ALTER TABLE public."Audit" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."Audit" FORCE ROW LEVEL SECURITY;
