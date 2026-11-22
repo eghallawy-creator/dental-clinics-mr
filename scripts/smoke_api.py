@@ -163,10 +163,11 @@ medical_headers = {
     "X-Operation-Id": medical_operation,
     "X-File-Name": "folder\\synthetic-xray.png",
 }
-code, upload_body, _ = call_bytes("POST", medical_path_a, a, synthetic_png_bytes, "image/png", medical_headers)
+code, upload_body, upload_headers = call_bytes("POST", medical_path_a, a, synthetic_png_bytes, "image/png", medical_headers)
 expect(201, code, "clinic A uploads a synthetic PNG to private SeaweedFS storage")
 medical_record = json.loads(upload_body)
 medical_file_id = medical_record["id"]
+assert "no-store" in upload_headers.get("Cache-Control", "")
 assert medical_record["sha256Hex"] and len(medical_record["sha256Hex"]) == 64
 code, retry_body, _ = call_bytes("POST", medical_path_a, a, synthetic_png_bytes, "image/png", medical_headers)
 expect(200, code, "medical file upload is idempotent")
@@ -208,6 +209,8 @@ code, medical_bytes, medical_response_headers = call_bytes(
 expect(200, code, "clinic A downloads its medical file through the API")
 assert medical_bytes == synthetic_png_bytes
 assert medical_response_headers.get("X-Content-Type-Options") == "nosniff"
+assert "no-store" in medical_response_headers.get("Cache-Control", "")
+assert medical_response_headers.get("Pragma") == "no-cache"
 expect(401, call_bytes("GET", medical_path_a + "/" + medical_file_id)[0],
        "anonymous medical file download denied")
 expect(404, call("GET", medical_path_a, b)[0],
