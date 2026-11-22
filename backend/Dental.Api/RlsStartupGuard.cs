@@ -37,10 +37,26 @@ public static class RlsStartupGuard
         await connection.OpenAsync(cancellationToken);
 
         await using (var roleCommand = new NpgsqlCommand("""
-            SELECT current_user, r.rolsuper, r.rolbypassrls,
-                   has_schema_privilege(current_user, 'public', 'CREATE'),
-                   pg_has_role(current_user, 'dental_migrator', 'MEMBER'),
-                   pg_has_role(current_user, 'dental_auth_definer', 'MEMBER')
+            SELECT current_user,
+                   r.rolsuper
+                   OR r.rolbypassrls
+                   OR r.rolcreatedb
+                   OR r.rolcreaterole
+                   OR r.rolreplication
+                   OR NOT r.rolcanlogin
+                   OR r.rolinherit
+                   OR has_schema_privilege(current_user, 'public', 'CREATE')
+                   OR has_database_privilege(current_user, current_database(), 'CREATE')
+                   OR EXISTS (
+                       SELECT 1
+                       FROM pg_roles candidate
+                       WHERE candidate.rolname <> current_user
+                         AND pg_has_role(current_user, candidate.oid, 'MEMBER')
+                   )
+                   OR pg_has_role(
+                       current_user,
+                       (SELECT datdba FROM pg_database WHERE datname = current_database()),
+                       'MEMBER') AS unsafe_role
             FROM pg_roles r
             WHERE r.rolname = current_user
             """, connection))
@@ -50,12 +66,11 @@ public static class RlsStartupGuard
                 throw new InvalidOperationException("RLS guard could not resolve the connected PostgreSQL role.");
 
             var role = reader.GetString(0);
-            if (role != "dental_app" || reader.GetBoolean(1) || reader.GetBoolean(2) ||
-                reader.GetBoolean(3) || reader.GetBoolean(4) || reader.GetBoolean(5))
+            if (role != "dental_app" || reader.GetBoolean(1))
             {
                 throw new InvalidOperationException(
-                    $"Unsafe PostgreSQL API role '{role}'. Expected dental_app with no SUPERUSER, " +
-                    "BYPASSRLS, public CREATE, migrator membership or definer-role membership.");
+                    $"Unsafe PostgreSQL API role '{role}'. Expected dental_app with LOGIN, NOINHERIT, " +
+                    "no elevated role attributes, no role memberships, no database/schema CREATE, and no database ownership.");
             }
         }
 
@@ -171,6 +186,63 @@ public static class RlsStartupGuard
                 "]; unsafe RLS/policy/ownership tables: [" + string.Join(", ", badTables) + "].");
         }
 
+        await using (var dangerousPrivilegeCommand = new NpgsqlCommand("""
+            SELECT count(*)
+            FROM unnest(@tables) AS protected(table_name)
+            WHERE has_table_privilege(
+                      current_user, format('public.%I', table_name), 'TRUNCATE')
+               OR has_table_privilege(
+                      current_user, format('public.%I', table_name), 'REFERENCES')
+               OR has_any_column_privilege(
+                      current_user, format('public.%I', table_name), 'REFERENCES')
+               OR has_table_privilege(
+                      current_user, format('public.%I', table_name), 'TRIGGER')
+               OR has_table_privilege(
+                      current_user, format('public.%I', table_name), 'MAINTAIN')
+            """, connection))
+        {
+            dangerousPrivilegeCommand.Parameters.AddWithValue("tables", RequiredTables);
+            var unsafeCount = Convert.ToInt32(
+                await dangerousPrivilegeCommand.ExecuteScalarAsync(cancellationToken));
+            if (unsafeCount != 0)
+                throw new InvalidOperationException(
+                    "RLS privilege guard failed: dental_app must not have TRUNCATE, REFERENCES, TRIGGER or MAINTAIN on protected relations.");
+        }
+
+        await using (var appendOnlyCommand = new NpgsqlCommand("""
+            SELECT count(*)
+            FROM (VALUES
+                ('Audit'),
+                ('PlatformAuditEvents'),
+                ('SyncOperationReceipts')
+            ) AS append_only(table_name)
+            WHERE NOT has_table_privilege(
+                      current_user, format('public.%I', table_name), 'SELECT')
+               OR NOT has_table_privilege(
+                      current_user, format('public.%I', table_name), 'INSERT')
+               OR has_table_privilege(
+                      current_user, format('public.%I', table_name), 'UPDATE')
+               OR has_any_column_privilege(
+                      current_user, format('public.%I', table_name), 'UPDATE')
+               OR has_table_privilege(
+                      current_user, format('public.%I', table_name), 'DELETE')
+               OR has_table_privilege(
+                      current_user, format('public.%I', table_name), 'TRUNCATE')
+               OR has_table_privilege(
+                      current_user, format('public.%I', table_name), 'REFERENCES')
+               OR has_table_privilege(
+                      current_user, format('public.%I', table_name), 'TRIGGER')
+               OR has_table_privilege(
+                      current_user, format('public.%I', table_name), 'MAINTAIN')
+            """, connection))
+        {
+            var unsafeCount = Convert.ToInt32(
+                await appendOnlyCommand.ExecuteScalarAsync(cancellationToken));
+            if (unsafeCount != 0)
+                throw new InvalidOperationException(
+                    "RLS append-only guard failed: dental_app must have only SELECT/INSERT on Audit, PlatformAuditEvents and SyncOperationReceipts.");
+        }
+
         await using (var subscriptionForeignKeys = new NpgsqlCommand("""
             SELECT count(*)
             FROM pg_constraint
@@ -217,13 +289,66 @@ public static class RlsStartupGuard
         }
 
         await using (var definerRole = new NpgsqlCommand("""
-            SELECT NOT rolcanlogin AND rolbypassrls
-            FROM pg_roles WHERE rolname = 'dental_auth_definer'
+            SELECT NOT rolcanlogin
+               AND NOT rolsuper
+               AND NOT rolcreatedb
+               AND NOT rolcreaterole
+               AND NOT rolreplication
+               AND rolbypassrls
+               AND NOT rolinherit
+               AND NOT has_schema_privilege('dental_auth_definer', 'public', 'CREATE')
+               AND NOT has_database_privilege('dental_auth_definer', current_database(), 'CREATE')
+               AND NOT EXISTS (
+                   SELECT 1
+                   FROM pg_roles candidate
+                   WHERE candidate.rolname <> 'dental_auth_definer'
+                     AND pg_has_role('dental_auth_definer', candidate.oid, 'MEMBER')
+               )
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM pg_roles member_role
+                    WHERE member_role.rolname NOT IN ('dental_auth_definer', 'dental_migrator')
+                      AND pg_has_role(member_role.oid, 'dental_auth_definer', 'MEMBER')
+                )
+            FROM pg_roles
+            WHERE rolname = 'dental_auth_definer'
             """, connection))
         {
             var safe = await definerRole.ExecuteScalarAsync(cancellationToken);
             if (safe is not true)
-                throw new InvalidOperationException("dental_auth_definer must be NOLOGIN and BYPASSRLS.");
+                throw new InvalidOperationException(
+                    "dental_auth_definer must be NOLOGIN, NOINHERIT, BYPASSRLS-only, and have no role memberships.");
+        }
+
+        await using (var migratorRole = new NpgsqlCommand("""
+            SELECT NOT r.rolsuper
+               AND NOT r.rolbypassrls
+               AND NOT r.rolcreatedb
+               AND NOT r.rolcreaterole
+               AND NOT r.rolreplication
+               AND r.rolcanlogin
+               AND NOT r.rolinherit
+               AND NOT has_database_privilege('dental_migrator', current_database(), 'CREATE')
+               AND NOT pg_has_role(
+                   'dental_migrator',
+                   (SELECT datdba FROM pg_database WHERE datname = current_database()),
+                   'MEMBER')
+               AND pg_has_role('dental_migrator', 'dental_auth_definer', 'SET')
+               AND NOT pg_has_role('dental_migrator', 'dental_auth_definer', 'USAGE')
+               AND NOT EXISTS (
+                   SELECT 1
+                   FROM pg_roles candidate
+                   WHERE candidate.rolname NOT IN ('dental_migrator', 'dental_auth_definer')
+                     AND pg_has_role('dental_migrator', candidate.oid, 'MEMBER')
+               )
+            FROM pg_roles r
+            WHERE r.rolname = 'dental_migrator'
+            """, connection))
+        {
+            var safe = await migratorRole.ExecuteScalarAsync(cancellationToken);
+            if (safe is not true)
+                throw new InvalidOperationException(
+                    "dental_migrator must be a NOINHERIT, non-elevated login with SET-only membership in dental_auth_definer.");
         }
 
         await using (var secretCommand = new NpgsqlCommand("""
@@ -253,7 +378,7 @@ public static class RlsStartupGuard
                   AND owner_role.rolname = 'dental_auth_definer'
                   AND EXISTS (
                       SELECT 1 FROM unnest(coalesce(p.proconfig, ARRAY[]::text[])) setting
-                      WHERE setting LIKE 'search_path=%'
+                      WHERE setting = 'search_path=pg_catalog, public, pg_temp'
                   )
               )
             """, connection))
@@ -280,7 +405,7 @@ public static class RlsStartupGuard
               AND owner_role.rolname = 'dental_auth_definer'
               AND EXISTS (
                   SELECT 1 FROM unnest(coalesce(p.proconfig, ARRAY[]::text[])) setting
-                  WHERE setting LIKE 'search_path=%'
+                  WHERE setting = 'search_path=pg_catalog, public, pg_temp'
               )
               AND has_function_privilege(current_user, p.oid, 'EXECUTE')
             """, connection))
