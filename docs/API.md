@@ -58,3 +58,14 @@ All prices and subscription snapshots are in MRU. Updating a plan affects future
 Important: this is manual subscription administration only. There is no payment gateway, card collection, recurring charge, invoice, tax, proration, refund, automated renewal or automatic expiry processing. Clinic provisioning creates an owner password hash but does not send an email; the platform operator must deliver the initial password through a secure out-of-band channel. Password reset and first-login password-change flows remain future work.
 
 The platform role is not a clinic role and cannot use patient or clinical endpoints. Platform responses expose clinic directory metadata and aggregate active-account counts only; they do not return patient records, clinical notes, odontograms, images, invoices or payments.
+
+
+## Medication requests — synthetic draft
+
+- POST /api/v1/patients/{patientId}/medication-requests — create a clinic-scoped draft request. Requires a medical-write role and an operationId for idempotency.
+- GET /api/v1/patients/{patientId}/medication-requests — list requests for a patient in the caller's clinic.
+- POST /api/v1/medication-requests/{id}/sign — the assigned prescriber signs the draft using the expected version; successful signing changes status to active.
+- POST /api/v1/medication-requests/{id}/cancel — cancel an active request with a reason and expected version.
+- GET /api/v1/medication-requests/{id}/print-data — return a minimal, clinic-scoped prescription print projection; cancelled requests cannot be printed as active.
+
+The first implementation is a structured medication-request lifecycle slice with same-clinic patient/prescriber foreign keys, idempotency, optimistic concurrency and restricted lifecycle-column updates. It is not a complete e-prescribing or medication-safety system: allergy/interaction screening, dose-range validation, controlled-drug rules, pharmacy transmission/dispensing, inventory/lot tracking, insurance, consent and clinical approval workflows are not implemented. Use synthetic fixtures only; do not issue real prescriptions from this draft.
