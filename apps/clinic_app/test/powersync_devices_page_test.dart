@@ -28,6 +28,7 @@ class FakeDentalApi extends DentalApi {
 
   final String staffId;
   final devices = <Map<String, dynamic>>[];
+  String? issuedToken;
 
   @override
   Future<dynamic> call(String method, String path, [Map<String, dynamic>? input]) async {
@@ -44,8 +45,9 @@ class FakeDentalApi extends DentalApi {
       return {'deviceId': id, 'registered': true};
     }
     if (method == 'POST' && path == '/api/v1/sync/token') {
+      issuedToken = fakeJwt(DateTime.now().toUtc().add(const Duration(minutes: 5)));
       return {
-        'token': fakeJwt(DateTime.now().toUtc().add(const Duration(minutes: 5))),
+        'token': issuedToken,
         'endpoint': 'https://sync.example.invalid',
         'expiresInSeconds': 300,
       };
@@ -97,7 +99,7 @@ void main() {
     expect(api.devices, hasLength(1));
     expect(find.text('Dental Clinic App'), findsOneWidget);
     expect(find.textContaining('https://sync.example.invalid'), findsOneWidget);
-    expect(find.textContaining('FAKE-SESSION-TOKEN'), findsNothing);
+    expect(find.textContaining(api.issuedToken!), findsNothing);
 
     await tester.tap(find.byTooltip('إيقاف الجهاز'));
     await tester.pumpAndSettle();
