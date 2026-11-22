@@ -94,7 +94,8 @@ AS $$
 $$;
 
 -- These three SECURITY DEFINER functions are the only deliberate cross-tenant
--- entry points. They return login material for one exact email or grouped counts only.
+-- entry points. They return login material plus the matching clinic status for one exact
+-- email, platform identity for one exact email, or grouped counts only.
 CREATE OR REPLACE FUNCTION public.dental_lookup_staff_for_login(p_email text)
 RETURNS TABLE (
     "Id" uuid,
@@ -102,18 +103,20 @@ RETURNS TABLE (
     "EmailNormalized" text,
     "PasswordHash" text,
     "Role" text,
-    "Active" boolean
+    "Active" boolean,
+    "ClinicStatus" text
 )
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $$
-    SELECT s."Id", s."ClinicId", s."EmailNormalized", s."PasswordHash", s."Role", s."Active"
+AS $
+    SELECT s."Id", s."ClinicId", s."EmailNormalized", s."PasswordHash", s."Role", s."Active", c."Status"
     FROM public."Staff" AS s
+    JOIN public."Clinics" AS c ON c."Id" = s."ClinicId"
     WHERE s."EmailNormalized" = p_email
     LIMIT 1
-$$;
+$;
 
 CREATE OR REPLACE FUNCTION public.dental_lookup_platform_admin_for_login(p_email text)
 RETURNS TABLE (
@@ -153,6 +156,7 @@ GRANT SELECT ON TABLE public."DentalRlsSecrets" TO dental_auth_definer;
 GRANT USAGE ON SCHEMA public TO dental_app, dental_auth_definer;
 GRANT SELECT ("Id", "ClinicId", "EmailNormalized", "PasswordHash", "Role", "Active")
     ON public."Staff" TO dental_auth_definer;
+GRANT SELECT ("Id", "Status") ON public."Clinics" TO dental_auth_definer;
 GRANT SELECT ("Id", "DisplayName", "EmailNormalized", "PasswordHash", "Active")
     ON public."PlatformAdmins" TO dental_auth_definer;
 

@@ -58,7 +58,8 @@ transaction and sets only the requested clinic identifier.
   schema CREATE, and no membership in privileged roles.
 - `dental_auth_definer`: NOLOGIN BYPASSRLS role with column-level SELECT only.
   It owns three fixed-search-path SECURITY DEFINER functions:
-  - one staff lookup by exact normalized email;
+  - one staff lookup by exact normalized email, including only the linked clinic's
+    active/suspended status;
   - one platform-admin lookup by exact normalized email;
   - one grouped active-staff count function, which returns data only for the
     platform-admin transaction role;
