@@ -218,48 +218,56 @@ class OfflineLeaseManager {
     _requireSecureTransport();
     final secretText = await keyVault.loadOrCreateDeviceSecret();
     final secret = _deviceSecretBytes(secretText);
-    final current = (now ?? DateTime.now()).toUtc();
-    final issuedAt = current.millisecondsSinceEpoch ~/ 1000;
-    final nonce = _encode(_randomBytes(24));
-    final message = utf8.encode(
-      'dental-offline-lease-request-v1\n'
-      '$clinicId\n'
-      '$userId\n'
-      '$deviceId\n'
-      '$issuedAt\n'
-      '$nonce',
-    );
-    final proof = (await _hmac.calculateMac(
-      message,
-      secretKey: SecretKey(secret),
-    )).bytes;
+    try {
+      final current = (now ?? DateTime.now()).toUtc();
+      final issuedAt = current.millisecondsSinceEpoch ~/ 1000;
+      final nonce = _encode(_randomBytes(24));
+      final message = utf8.encode(
+        'dental-offline-lease-request-v1\n'
+        '$clinicId\n'
+        '$userId\n'
+        '$deviceId\n'
+        '$issuedAt\n'
+        '$nonce',
+      );
+      final proof = (await _hmac.calculateMac(
+        message,
+        secretKey: SecretKey(secret),
+      )).bytes;
 
-    final response = await api.call('POST', '/api/v1/devices/offline-lease', {
-      'deviceId': deviceId,
-      'issuedAt': issuedAt,
-      'nonce': nonce,
-      'proof': _encode(proof),
-    }) as Map<String, dynamic>;
+      try {
+        final response = await api.call('POST', '/api/v1/devices/offline-lease', {
+          'deviceId': deviceId,
+          'issuedAt': issuedAt,
+          'nonce': nonce,
+          'proof': _encode(proof),
+        }) as Map<String, dynamic>;
 
-    final token = response['leaseToken'];
-    if (token is! String || token.isEmpty ||
-        response['deviceId'] != deviceId ||
-        response['expiresInSeconds'] != OfflineLeaseVerifier.maximumLifetimeSeconds) {
-      throw StateError('The API returned an invalid offline lease.');
+        final token = response['leaseToken'];
+        if (token is! String || token.isEmpty ||
+            response['deviceId'] != deviceId ||
+            response['expiresInSeconds'] != OfflineLeaseVerifier.maximumLifetimeSeconds) {
+          throw StateError('The API returned an invalid offline lease.');
+        }
+
+        final claims = await OfflineLeaseVerifier(
+          deviceId: deviceId,
+          deviceSecret: secret,
+        ).verify(
+          token,
+          expectedUserId: userId,
+          expectedClinicId: clinicId,
+          expectedRole: role,
+          now: current,
+        );
+        await keyVault.storeOfflineLease(token);
+        return claims;
+      } finally {
+        proof.fillRange(0, proof.length, 0);
+      }
+    } finally {
+      secret.fillRange(0, secret.length, 0);
     }
-
-    final claims = await OfflineLeaseVerifier(
-      deviceId: deviceId,
-      deviceSecret: secret,
-    ).verify(
-      token,
-      expectedUserId: userId,
-      expectedClinicId: clinicId,
-      expectedRole: role,
-      now: current,
-    );
-    await keyVault.storeOfflineLease(token);
-    return claims;
   }
 
   Future<OfflineLeaseClaims> verifyStoredLease({DateTime? now}) async {
@@ -269,16 +277,20 @@ class OfflineLeaseManager {
     }
     final secretText = await keyVault.loadOrCreateDeviceSecret();
     final secret = _deviceSecretBytes(secretText);
-    return OfflineLeaseVerifier(
-      deviceId: deviceId,
-      deviceSecret: secret,
-    ).verify(
-      token,
-      expectedUserId: userId,
-      expectedClinicId: clinicId,
-      expectedRole: role,
-      now: now,
-    );
+    try {
+      return await OfflineLeaseVerifier(
+        deviceId: deviceId,
+        deviceSecret: secret,
+      ).verify(
+        token,
+        expectedUserId: userId,
+        expectedClinicId: clinicId,
+        expectedRole: role,
+        now: now,
+      );
+    } finally {
+      secret.fillRange(0, secret.length, 0);
+    }
   }
 
   Future<void> clear() => keyVault.clearOfflineLease();
