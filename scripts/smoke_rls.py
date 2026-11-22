@@ -146,6 +146,24 @@ WHERE conrelid = 'public."MedicationRequests"'::regclass
 assert medication_foreign_keys == "3", medication_foreign_keys
 print("PASS: prescriptions have validated same-clinic foreign keys to clinic, patient and prescriber")
 
+medication_constraints = run_psql(admin_url, """
+SELECT count(*)
+FROM pg_constraint
+WHERE conrelid = 'public."MedicationRequests"'::regclass
+  AND contype = 'c'
+  AND convalidated
+  AND conname = ANY (ARRAY[
+      'CK_MedicationRequests_ClinicId','CK_MedicationRequests_Intent',
+      'CK_MedicationRequests_RequiredText','CK_MedicationRequests_Status',
+      'CK_MedicationRequests_DurationDays','CK_MedicationRequests_Quantity',
+      'CK_MedicationRequests_RefillsAllowed','CK_MedicationRequests_Priority',
+      'CK_MedicationRequests_ValidUntil','CK_MedicationRequests_SignatureState',
+      'CK_MedicationRequests_Version'
+  ])
+""")
+assert medication_constraints == "11", medication_constraints
+print("PASS: prescription integrity constraints are present and validated")
+
 medication_privileges = run_psql(admin_url, """
 SELECT has_table_privilege('dental_app', 'public."MedicationRequests"', 'SELECT')::text || '|' ||
        has_table_privilege('dental_app', 'public."MedicationRequests"', 'INSERT')::text || '|' ||

@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS public."MedicationRequests" (
     "Version" integer NOT NULL DEFAULT 1, "CreatedAt" timestamp with time zone NOT NULL,
     "UpdatedAt" timestamp with time zone NOT NULL,
     CONSTRAINT "CK_MedicationRequests_ClinicId" CHECK ("ClinicId" <> '00000000-0000-0000-0000-000000000000'::uuid),
+    CONSTRAINT "CK_MedicationRequests_Intent" CHECK ("Intent" = 'order'),
+    CONSTRAINT "CK_MedicationRequests_RequiredText" CHECK (char_length(btrim("MedicationName")) BETWEEN 1 AND 200 AND char_length(btrim("Strength")) BETWEEN 1 AND 80 AND char_length(btrim("Form")) BETWEEN 1 AND 80 AND char_length(btrim("Dose")) BETWEEN 1 AND 120 AND char_length(btrim("Route")) BETWEEN 1 AND 80 AND char_length(btrim("Frequency")) BETWEEN 1 AND 120 AND char_length(btrim("QuantityUnit")) BETWEEN 1 AND 24),
     CONSTRAINT "CK_MedicationRequests_Status" CHECK ("Status" IN ('draft','active','on_hold','cancelled','completed','entered_in_error')),
     CONSTRAINT "CK_MedicationRequests_DurationDays" CHECK ("DurationDays" BETWEEN 1 AND 365),
     CONSTRAINT "CK_MedicationRequests_Quantity" CHECK ("Quantity" > 0 AND "Quantity" <= 10000),
@@ -38,6 +40,18 @@ CREATE INDEX IF NOT EXISTS "IX_MedicationRequests_ClinicId_Status_AuthoredAt" ON
 CREATE INDEX IF NOT EXISTS "IX_MedicationRequests_ClinicId_PrescriberId" ON public."MedicationRequests" ("ClinicId","PrescriberId");
 DO $phase6$
 BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='CK_MedicationRequests_ClinicId') THEN
+        ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "CK_MedicationRequests_ClinicId"
+            CHECK ("ClinicId" <> '00000000-0000-0000-0000-000000000000'::uuid);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='CK_MedicationRequests_Intent') THEN
+        ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "CK_MedicationRequests_Intent"
+            CHECK ("Intent" = 'order');
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='CK_MedicationRequests_RequiredText') THEN
+        ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "CK_MedicationRequests_RequiredText"
+            CHECK (char_length(btrim("MedicationName")) BETWEEN 1 AND 200 AND char_length(btrim("Strength")) BETWEEN 1 AND 80 AND char_length(btrim("Form")) BETWEEN 1 AND 80 AND char_length(btrim("Dose")) BETWEEN 1 AND 120 AND char_length(btrim("Route")) BETWEEN 1 AND 80 AND char_length(btrim("Frequency")) BETWEEN 1 AND 120 AND char_length(btrim("QuantityUnit")) BETWEEN 1 AND 24);
+    END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='FK_MedicationRequests_Clinics_ClinicId') THEN
         ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "FK_MedicationRequests_Clinics_ClinicId"
             FOREIGN KEY ("ClinicId") REFERENCES public."Clinics" ("Id") ON DELETE RESTRICT;

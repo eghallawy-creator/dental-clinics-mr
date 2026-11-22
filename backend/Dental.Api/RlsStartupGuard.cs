@@ -270,6 +270,34 @@ public static class RlsStartupGuard
                     "MedicationRequests must have validated restrictive foreign keys to Clinics, Patients and Staff in the same clinic.");
         }
 
+        await using (var medicationChecks = new NpgsqlCommand("""
+            SELECT count(*)
+            FROM pg_constraint
+            WHERE conrelid = 'public."MedicationRequests"'::regclass
+              AND contype = 'c'
+              AND convalidated
+              AND conname = ANY (ARRAY[
+                  'CK_MedicationRequests_ClinicId',
+                  'CK_MedicationRequests_Intent',
+                  'CK_MedicationRequests_RequiredText',
+                  'CK_MedicationRequests_Status',
+                  'CK_MedicationRequests_DurationDays',
+                  'CK_MedicationRequests_Quantity',
+                  'CK_MedicationRequests_RefillsAllowed',
+                  'CK_MedicationRequests_Priority',
+                  'CK_MedicationRequests_ValidUntil',
+                  'CK_MedicationRequests_SignatureState',
+                  'CK_MedicationRequests_Version'
+              ])
+            """, connection))
+        {
+            var count = Convert.ToInt32(
+                await medicationChecks.ExecuteScalarAsync(cancellationToken));
+            if (count != 11)
+                throw new InvalidOperationException(
+                    "MedicationRequests is missing one or more required validated data-integrity constraints.");
+        }
+
         await using (var medicationPermissions = new NpgsqlCommand("""
             SELECT has_table_privilege(current_user, 'public."MedicationRequests"', 'SELECT')
                AND has_table_privilege(current_user, 'public."MedicationRequests"', 'INSERT')

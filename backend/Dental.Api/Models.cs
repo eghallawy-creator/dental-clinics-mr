@@ -608,6 +608,12 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<MedicationRequest>().Property(x=>x.Version).IsConcurrencyToken();
         b.Entity<MedicationRequest>().ToTable(t =>
         {
+            t.HasCheckConstraint("CK_MedicationRequests_ClinicId",
+                "\"ClinicId\" <> '00000000-0000-0000-0000-000000000000'::uuid");
+            t.HasCheckConstraint("CK_MedicationRequests_Intent",
+                "\"Intent\" = 'order'");
+            t.HasCheckConstraint("CK_MedicationRequests_RequiredText",
+                "char_length(btrim(\"MedicationName\")) BETWEEN 1 AND 200 AND char_length(btrim(\"Strength\")) BETWEEN 1 AND 80 AND char_length(btrim(\"Form\")) BETWEEN 1 AND 80 AND char_length(btrim(\"Dose\")) BETWEEN 1 AND 120 AND char_length(btrim(\"Route\")) BETWEEN 1 AND 80 AND char_length(btrim(\"Frequency\")) BETWEEN 1 AND 120 AND char_length(btrim(\"QuantityUnit\")) BETWEEN 1 AND 24");
             t.HasCheckConstraint("CK_MedicationRequests_Status", "\"Status\" IN ('draft','active','on_hold','cancelled','completed','entered_in_error')");
             t.HasCheckConstraint("CK_MedicationRequests_DurationDays", "\"DurationDays\" BETWEEN 1 AND 365");
             t.HasCheckConstraint("CK_MedicationRequests_Quantity", "\"Quantity\" > 0 AND \"Quantity\" <= 10000");
