@@ -10,6 +10,8 @@ on:
       - "infra/backup/env/**"
       - "infra/backup/systemd/**"
       - "scripts/test_restic_backup.sh"
+      - "scripts/test_restic_backup_offsite.sh"
+      - "scripts/restic_backup_offsite.sh"
       - "infra/backup/systemd/dental-restic-verify.timer"
       - "infra/backup/systemd/dental-restic-verify.service"
       - "infra/backup/systemd/dental-pgbackrest-verify.timer"
@@ -55,6 +57,9 @@ jobs:
           bash -n scripts/test_restic_backup.sh
           bash -n scripts/pgbackrest_verify.sh
           bash -n scripts/restic_verify.sh
+          bash -n scripts/restic_backup_offsite.sh
+          bash -n scripts/test_restic_backup_offsite.sh
+          bash scripts/test_restic_backup_offsite.sh
           bash scripts/test_restic_backup.sh
           bash -n scripts/pgbackrest_backup.sh
           if DENTAL_BACKUP_DRILL_CONFIRM= bash scripts/drill_pgbackrest_synthetic.sh 2>/dev/null; then
