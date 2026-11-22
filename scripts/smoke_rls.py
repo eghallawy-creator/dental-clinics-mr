@@ -53,6 +53,37 @@ FROM pg_roles WHERE rolname = current_user
 assert role == "dental_app|false|false|false", role
 print("PASS: API connects with least-privilege dental_app role")
 
+protected_policy_shape = run_psql(admin_url, """
+SELECT count(*)
+FROM (
+    SELECT expected.name,
+           count(p.oid) AS total_policies,
+           count(p.oid) FILTER (
+               WHERE p.polcmd = '*'
+                 AND p.polpermissive
+                 AND cardinality(p.polroles) = 1
+                 AND 'dental_app'::regrole::oid = ANY (p.polroles)
+           ) AS app_permissive,
+           count(p.oid) FILTER (
+               WHERE p.polcmd = '*'
+                 AND NOT p.polpermissive
+                 AND cardinality(p.polroles) = 1
+                 AND 0::oid = ANY (p.polroles)
+           ) AS public_restrictive
+    FROM unnest(ARRAY['Clinics', 'PlatformAdmins', 'PlatformAuditEvents', 'Staff', 'Patients', 'Visits', 'DentalChairs', 'Appointments', 'Invoices', 'Payments', 'Audit', 'MedicalAlerts', 'ToothFindings', 'TreatmentPlanItems', 'LabCases', 'SyntheticPatientImages']::text[]) AS expected(name)
+    LEFT JOIN pg_class c
+      ON c.relname = expected.name
+     AND c.relnamespace = 'public'::regnamespace
+    LEFT JOIN pg_policy p ON p.polrelid = c.oid
+    GROUP BY expected.name
+) AS policy_shape
+WHERE total_policies <> 2
+   OR app_permissive <> 1
+   OR public_restrictive <> 1
+""")
+assert protected_policy_shape == "0", protected_policy_shape
+print("PASS: all protected tables have a dental_app permissive policy and PUBLIC restrictive floor")
+
 assert run_psql(app_url, 'SELECT count(*) FROM public."Patients"') == "0"
 assert run_psql(app_url, 'SELECT count(*) FROM public."Clinics"') == "0"
 print("PASS: no tenant context fails closed on clinic-owned and directory rows")
