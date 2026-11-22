@@ -13,7 +13,7 @@ if [[ -n "${DENTAL_BACKUP_ALERT_NTFY_URL:-}" ]]; then
     printf '%s\n' 'Alert endpoint must use HTTPS.' >&2
     exit 2
   fi
-  if [[ "$DENTAL_BACKUP_ALERT_NTFY_URL" == *$'\n'* || "$DENTAL_BACKUP_ALERT_NTFY_URL" == *'"'* || "$DENTAL_BACKUP_ALERT_NTFY_URL" == *\\\\* ]]; then
+  if [[ "$DENTAL_BACKUP_ALERT_NTFY_URL" == *$'\n'* || "$DENTAL_BACKUP_ALERT_NTFY_URL" == *'"'* || "$DENTAL_BACKUP_ALERT_NTFY_URL" == *\\* ]]; then
     printf '%s\n' 'Alert endpoint contains invalid characters.' >&2
     exit 2
   fi
