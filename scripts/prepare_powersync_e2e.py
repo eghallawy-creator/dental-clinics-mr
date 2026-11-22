@@ -2,6 +2,8 @@
 """Start/stop the isolated FAKE PowerSync E2E stack; no clinical data is used."""
 import argparse
 import base64
+import argparse
+import base64
 import json
 import os
 import secrets
@@ -11,12 +13,37 @@ import urllib.error
 import urllib.request
 import uuid
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
 LAB = ROOT / "infra" / "powersync-lab"
 PROJECT = "dental-powersync-e2e"
 BASE = os.environ.get("DENTAL_TEST_BASE", "http://127.0.0.1:5000").rstrip("/")
+POWERSYNC_ENDPOINT = os.environ.get(
+    "DENTAL_POWERSYNC_ENDPOINT", "http://127.0.0.1:8088"
+).rstrip("/")
+
+
+def require_loopback_origin(value: str, name: str) -> None:
+    parsed = urlsplit(value)
+    if (
+        parsed.scheme not in ("http", "https")
+        or parsed.hostname not in ("localhost", "127.0.0.1", "::1")
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise RuntimeError(
+            f"{name} must be a loopback-only HTTP(S) origin for the synthetic lab."
+        )
+
+
+require_loopback_origin(BASE, "DENTAL_TEST_BASE")
+require_loopback_origin(POWERSYNC_ENDPOINT, "DENTAL_POWERSYNC_ENDPOINT")
+if POWERSYNC_ENDPOINT != "http://127.0.0.1:8088":
+    raise RuntimeError("The synthetic PowerSync endpoint must be http://127.0.0.1:8088")
 
 
 def api_call(method: str, path: str, token: str | None = None, data: dict | None = None):
@@ -75,6 +102,11 @@ def start() -> None:
     jwks = api_call("GET", "/api/v1/sync/jwks")
     if not isinstance(jwks, dict) or not jwks.get("keys"):
         raise RuntimeError("Dental API did not publish a valid public JWKS")
+    for key in jwks["keys"]:
+        if key.get("kty") != "RSA" or key.get("alg") != "RS256" or key.get("use") != "sig":
+            raise RuntimeError("The synthetic lab requires public RS256 signing keys")
+        if any(secret_name in key for secret_name in ("d", "p", "q", "dp", "dq", "qi", "oth")):
+            raise RuntimeError("Refusing to copy private RSA parameters into the lab JWKS")
     clinic_a, staff_a, role_a = clinic_identity("clinic-a@example.invalid", password)
     clinic_b, staff_b, role_b = clinic_identity("clinic-b@example.invalid", password)
     clinic_a_dentist, staff_a_dentist, role_dentist = clinic_identity(
