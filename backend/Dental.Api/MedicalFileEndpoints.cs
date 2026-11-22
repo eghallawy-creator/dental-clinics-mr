@@ -8,6 +8,7 @@ namespace Dental.Api;
 public static class MedicalFileEndpoints
 {
     public const int MaxFileBytes = 64 * 1024 * 1024;
+    // Each transfer buffers at most 64 MiB; two shared slots cap aggregate in-memory pressure.
     private static readonly SemaphoreSlim TransferSlots = new(2, 2);
 
     public static bool TryDetectContentType(ReadOnlySpan<byte> bytes, out string contentType)
