@@ -31,6 +31,39 @@ public sealed class ClamAvMedicalFileScannerTests
             () => ScanWithResponseAsync("stream: ERROR"));
     }
 
+    [Fact]
+    public async Task TimesOutWhenScannerDoesNotReturnAVerdict()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var server = Task.Run(async () =>
+        {
+            using var client = await listener.AcceptTcpClientAsync();
+            await Task.Delay(TimeSpan.FromSeconds(2));
+        });
+
+        try
+        {
+            var scanner = new ClamAvMedicalFileScanner(
+                Options.Create(new MedicalFileScannerOptions
+                {
+                    Host = "127.0.0.1",
+                    Port = port,
+                    ConnectTimeoutSeconds = 2,
+                    ScanTimeoutSeconds = 1
+                }));
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => scanner.IsCleanAsync("synthetic-file"u8.ToArray(), CancellationToken.None));
+            await server;
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
     private static async Task<bool> ScanWithResponseAsync(string response)
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -72,7 +105,8 @@ public sealed class ClamAvMedicalFileScannerTests
                 {
                     Host = "127.0.0.1",
                     Port = port,
-                    ConnectTimeoutSeconds = 5
+                    ConnectTimeoutSeconds = 5,
+                    ScanTimeoutSeconds = 5
                 }));
 
             var result = await scanner.IsCleanAsync(
