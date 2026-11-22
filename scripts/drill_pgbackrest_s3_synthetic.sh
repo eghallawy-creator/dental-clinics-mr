@@ -187,7 +187,7 @@ fi
 assert_marker_count() {
   local marker="$1" expected="$2" actual
   actual="$(docker exec "$restore_container" psql -U postgres -d dental_demo -Atqc \
-    "SELECT count(*) FROM backup_drill_marker WHERE marker = '$marker'"
+    "SELECT count(*) FROM backup_drill_marker WHERE marker = '$marker'")"
   if [[ "$actual" != "$expected" ]]; then
     printf 'FAIL: marker %s expected %s, got %s\n' "$marker" "$expected" "$actual" >&2
     exit 1
