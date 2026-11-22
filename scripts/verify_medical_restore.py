@@ -45,5 +45,35 @@ assert hashlib.sha256(payload).hexdigest() == manifest["sha256"]
 assert headers.get("X-Content-Type-Options") == "nosniff"
 assert "no-store" in headers.get("Cache-Control", "")
 assert headers.get("Pragma") == "no-cache"
-print("PASS: API metadata still resolves the Restic-restored SeaweedFS medical object; SHA-256 matches.")
+
+# The same restore must preserve both clinics' independent objects and tenant
+# boundaries. The fixture is created by smoke_api.py using synthetic bytes only.
+clinic_b_patient_id = manifest.get("clinicBPatientId")
+clinic_b_file_id = manifest.get("clinicBFileId")
+if clinic_b_patient_id and clinic_b_file_id:
+    status, login_body, _ = request("POST", "/api/v1/auth/login", body={
+        "email": "clinic-b@example.invalid",
+        "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"],
+    })
+    assert status == 200, f"clinic B login failed after restore: HTTP {status}"
+    token_b = json.loads(login_body)["accessToken"]
+
+    clinic_b_path = (
+        "/api/v1/patients/" + clinic_b_patient_id +
+        "/medical-files/" + clinic_b_file_id
+    )
+    status, clinic_b_payload, clinic_b_headers = request("GET", clinic_b_path, token_b)
+    assert status == 200, f"clinic B restored medical file was not downloadable: HTTP {status}"
+    assert clinic_b_payload == expected, "clinic B restored file bytes differ from the pre-backup payload"
+    assert hashlib.sha256(clinic_b_payload).hexdigest() == manifest["sha256"]
+    assert clinic_b_headers.get("X-Content-Type-Options") == "nosniff"
+    assert "no-store" in clinic_b_headers.get("Cache-Control", "")
+    assert clinic_b_headers.get("Pragma") == "no-cache"
+
+    status, _, _ = request("GET", clinic_b_path, token)
+    assert status == 404, "clinic A must not read clinic B's restored medical file"
+    status, _, _ = request("GET", path, token_b)
+    assert status == 404, "clinic B must not read clinic A's restored medical file"
+
+print("PASS: Restic-restored SeaweedFS objects remain byte-identical, SHA-256 verified and isolated across clinics.")
 manifest_path.unlink(missing_ok=True)
