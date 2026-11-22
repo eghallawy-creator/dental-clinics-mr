@@ -29,6 +29,7 @@ public sealed class PowerSyncTokenIssuerTests
         new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
+                ["DENTAL_JWT_SECRET"] = "Different_API_Signing_Key_For_Unit_Tests_0123456789",
                 ["DENTAL_POWERSYNC_JWT_SECRET"] = secret
             })
             .Build();
@@ -88,6 +89,21 @@ public sealed class PowerSyncTokenIssuerTests
         var principal = ClinicUser(Guid.NewGuid(), Guid.NewGuid(), Roles.PlatformAdmin);
         Assert.Throws<UnauthorizedAccessException>(
             () => PowerSyncTokenIssuer.Issue(principal, Configuration()));
+    }
+
+    [Fact]
+    public void ReusingApiSigningKeyFailsClosed()
+    {
+        var principal = ClinicUser(Guid.NewGuid(), Guid.NewGuid(), Roles.Owner);
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["DENTAL_JWT_SECRET"] = Secret,
+                ["DENTAL_POWERSYNC_JWT_SECRET"] = Secret
+            })
+            .Build();
+        Assert.Throws<InvalidOperationException>(
+            () => PowerSyncTokenIssuer.Issue(principal, config));
     }
 
     [Theory]
