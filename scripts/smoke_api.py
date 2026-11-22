@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 """Black-box API smoke test with synthetic data only (no external packages)."""
+import base64
+import hashlib
+import hmac
 import json
 import os
 import uuid
@@ -45,7 +48,44 @@ expect(401, call("POST", "/api/v1/auth/login", data={
 
 a = login("clinic-a@example.invalid")
 b = login("clinic-b@example.invalid")
-assert call("GET", "/api/v1/me", a)[1]["clinicId"] != call("GET", "/api/v1/me", b)[1]["clinicId"]
+me_a = call("GET", "/api/v1/me", a)[1]
+me_b = call("GET", "/api/v1/me", b)[1]
+assert me_a["clinicId"] != me_b["clinicId"]
+
+# PowerSync receives a separate five-minute, read-only token. Verify the
+# signature and the JSON parameters used by auth.parameter() in Sync Streams.
+sync_status, sync_result = call("POST", "/api/v1/sync/token", a)
+expect(200, sync_status, "clinic staff receives PowerSync sync token")
+sync_token = sync_result["accessToken"]
+header_b64, payload_b64, signature_b64 = sync_token.split(".")
+signing_input = (header_b64 + "." + payload_b64).encode("ascii")
+secret = os.environ["DENTAL_POWERSYNC_JWT_SECRET"].encode("utf-8")
+expected_signature = base64.urlsafe_b64encode(
+    hmac.new(secret, signing_input, hashlib.sha256).digest()
+).decode("ascii").rstrip("=")
+assert hmac.compare_digest(signature_b64, expected_signature), "PowerSync JWT signature invalid"
+payload_bytes = base64.urlsafe_b64decode(
+    payload_b64 + "=" * (-len(payload_b64) % 4)
+)
+sync_claims = json.loads(payload_bytes.decode("utf-8"))
+assert sync_claims["aud"] == "dental-powersync"
+assert sync_claims["sub"] == me_a["id"]
+assert sync_claims["clinic_id"] == me_a["clinicId"]
+assert sync_claims["scope"] == "clinic_sync:read"
+assert sync_claims["parameters"] == {
+    "clinic_id": me_a["clinicId"], "role": "owner"
+}
+assert 0 < sync_claims["exp"] - sync_claims["iat"] <= 300
+assert sync_result["expiresInSeconds"] == 300
+code, sync_b_result = call("POST", "/api/v1/sync/token", b)
+expect(200, code, "second clinic receives its own PowerSync token")
+sync_b_payload = json.loads(base64.urlsafe_b64decode(
+    sync_b_result["accessToken"].split(".")[1] +
+    "=" * (-len(sync_b_result["accessToken"].split(".")[1]) % 4)
+).decode("utf-8"))
+assert sync_b_payload["parameters"]["clinic_id"] == me_b["clinicId"]
+assert sync_b_payload["parameters"]["clinic_id"] != sync_claims["parameters"]["clinic_id"]
+print("PASS: PowerSync tokens are signed, short-lived and clinic-scoped")
 
 op_id = str(uuid.uuid4())
 data = {"operationId": op_id, "name": "Synthetic Patient A", "phone": "0000"}
@@ -549,6 +589,8 @@ code, admin_login = call("POST", "/api/v1/platform/auth/login", data={
 })
 expect(200, code, "platform admin login")
 platform = admin_login["accessToken"]
+expect(403, call("POST", "/api/v1/sync/token", platform)[0],
+       "platform admin cannot receive a clinic PowerSync token")
 code, platform_me = call("GET", "/api/v1/me", platform)
 expect(200, code, "platform admin session revalidation")
 assert platform_me["role"] == "platform_admin" and platform_me["scope"] == "platform"
