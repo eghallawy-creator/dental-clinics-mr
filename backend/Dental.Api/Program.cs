@@ -358,6 +358,19 @@ api.MapPost("/appointments/{id:guid}/cancel",async(
     appointment.Version++;
     appointment.CancelledAt=DateTimeOffset.UtcNow;
     Security.Audit(db,user,"appointment.cancelled","appointment",appointment.Id);
+    // If a waitlist entry was linked to this slot, reopen it for the next vacancy.
+    var linkedWaitlist = await db.AppointmentWaitlist.Where(x =>
+        x.TenantId == clinic.ToString("D") &&
+        x.BookedAppointmentId == appointment.Id && x.Status == "booked").ToListAsync();
+    foreach (var entry in linkedWaitlist)
+    {
+        entry.Status = "active";
+        entry.BookedAt = null;
+        entry.BookedAppointmentId = null;
+        entry.Version++;
+        Security.Audit(db,user,"appointment_waitlist.reopened_after_cancellation",
+            "appointment_waitlist",entry.Id);
+    }
     try {await db.SaveChangesAsync();}
     catch(DbUpdateConcurrencyException){return Results.Conflict(new{error="concurrent_appointment_update"});}
     return Results.Ok(new{appointment.Id,appointment.Status,appointment.Version,repeated=false});
