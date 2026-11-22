@@ -101,8 +101,8 @@ public static class BillingDetailsEndpoints
                 invoice.Description,
                 PatientName = patientName,
                 invoice.TotalMru,
-                PaidMru = paid,
-                BalanceMru = invoice.TotalMru - paid
+                CurrentPaidMru = paid,
+                CurrentBalanceMru = invoice.TotalMru - paid
             });
         }).RequireAuthorization("billing");
 
