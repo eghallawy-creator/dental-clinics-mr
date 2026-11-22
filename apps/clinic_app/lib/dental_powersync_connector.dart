@@ -12,11 +12,11 @@ import 'api.dart';
 class DentalPowerSyncConnector extends ps.PowerSyncBackendConnector {
   DentalPowerSyncConnector({
     required this.api,
-    required this.powerSyncEndpoint,
+    required String powerSyncEndpoint,
     required this.deviceId,
     this.onDeviceRejected,
-  }) {
-    final uri = Uri.tryParse(powerSyncEndpoint);
+  }) : powerSyncEndpoint = _normalizeEndpoint(powerSyncEndpoint) {
+    final uri = Uri.tryParse(this.powerSyncEndpoint);
     if (uri == null || !uri.hasAuthority || uri.host.isEmpty ||
         uri.userInfo.isNotEmpty || uri.query.isNotEmpty || uri.fragment.isNotEmpty ||
         (uri.scheme != 'https' &&
@@ -36,6 +36,14 @@ class DentalPowerSyncConnector extends ps.PowerSyncBackendConnector {
   final String powerSyncEndpoint;
   final String deviceId;
   final Future<void> Function()? onDeviceRejected;
+
+  static String _normalizeEndpoint(String value) {
+    var normalized = value.trim();
+    while (normalized.endsWith('/')) {
+      normalized = normalized.substring(0, normalized.length - 1);
+    }
+    return normalized;
+  }
 
   @override
   Future<ps.PowerSyncCredentials?> fetchCredentials() async {
