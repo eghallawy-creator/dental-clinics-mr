@@ -98,6 +98,7 @@ public static class RlsStartupGuard
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_current_clinic_id%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_platform_admin%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_first_owner_provisioning%'
+                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%"Role"%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%owner%'
                              ELSE
                                  coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_current_clinic_id%'
@@ -135,6 +136,7 @@ public static class RlsStartupGuard
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_current_clinic_id%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_platform_admin%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%dental_is_first_owner_provisioning%'
+                                 AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%"Role"%'
                                  AND coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%owner%'
                              ELSE
                                  coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_current_clinic_id%'
@@ -297,6 +299,20 @@ public static class RlsStartupGuard
                 !definition.Contains("dental_context_is_valid", StringComparison.Ordinal))
                 throw new InvalidOperationException(
                     "RLS platform-admin helper must require a valid signature, platform role and reserved platform tenant ID.");
+        }
+
+        await using (var firstOwnerCommand = new NpgsqlCommand(
+            "SELECT pg_get_functiondef('public.dental_is_first_owner_provisioning(uuid)'::regprocedure)",
+            connection))
+        {
+            var definition = (string?)await firstOwnerCommand.ExecuteScalarAsync(cancellationToken);
+            if (definition is null ||
+                !definition.Contains("app.provisioning_clinic_id", StringComparison.Ordinal) ||
+                !definition.Contains("dental_is_platform_admin", StringComparison.Ordinal) ||
+                !definition.Contains("NOT EXISTS", StringComparison.Ordinal) ||
+                !definition.Contains("Staff", StringComparison.Ordinal))
+                throw new InvalidOperationException(
+                    "RLS first-owner helper must require a signed platform context, an explicit target clinic and no existing Staff rows.");
         }
 
         logger.LogInformation(
