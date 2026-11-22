@@ -28,6 +28,7 @@ jobs:
       DENTAL_JWT_ISSUER: dental-mr
       DENTAL_JWT_AUDIENCE: dental-app
       DENTAL_POWERSYNC_JWT_SECRET: Synthetic_PowerSync_CI_Secret_Only_0123456789_ABCDEF
+      DENTAL_DEVICE_SECRET_ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY
       DENTAL_DEMO_SCHEMA: 'true'
       DENTAL_BOOTSTRAP_PASSWORD: 'TestPasswordForCIOnly_1234'
       DENTAL_PLATFORM_ADMIN_EMAIL: platform-admin@example.invalid
