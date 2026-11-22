@@ -370,7 +370,7 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<LabCase>().IsMultiTenant();
         b.Entity<SyntheticPatientImage>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
         b.Entity<SyntheticPatientImage>().IsMultiTenant();
-        b.Entity<MedicalFile>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
+        b.Entity<MedicalFile>().Property(x=>x.TenantId).IsRequired().HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
         b.Entity<MedicalFile>().IsMultiTenant();
         b.Entity<StaffUser>().HasKey(x=>x.Id);
         b.Entity<StaffUser>().HasIndex(x=>x.EmailNormalized).IsUnique();
