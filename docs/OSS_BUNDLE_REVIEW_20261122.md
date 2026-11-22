@@ -34,7 +34,7 @@ These are not new integrations and remain governed by the earlier review in `doc
 
 ## Recommended integration order
 
-1. **Repair and prove the current RLS branch first.** The previous PR #29 CI attempt failed because `StaffEndpoints.cs` lacked `using System.Data;` for `IsolationLevel`. The latest observed PR head now contains that import, and its new Backend CI / PostgreSQL RLS smoke runs were still in progress at the time of this review. Treat the branch as unverified until those runs finish successfully; nullable converter warnings in `Models.cs` remain to be reviewed.
+1. **Repair and prove the current RLS branch first.** The previous PR #29 CI attempt failed because `StaffEndpoints.cs` lacked `using System.Data;` for `IsolationLevel`. The latest observed PR head now contains that import and its Backend CI has passed; the PostgreSQL RLS smoke and Flutter runs were still in progress at the time of this update. Treat the branch as unverified until all required checks finish successfully; nullable converter warnings in `Models.cs` remain to be reviewed.
 2. Add Testcontainers-based PostgreSQL tests for RLS policies, restricted roles, composite foreign keys, connection-pool reuse, migrations and negative cross-tenant access. Keep CI fail-closed.
 3. Implement separate least-privilege database connections for clinic API, platform administration and background workers. The current platform prototype documents shared database-role access as a production gap.
 4. Add OpenTelemetry with strict PHI redaction and bounded-cardinality attributes.
