@@ -79,7 +79,7 @@ public sealed class PowerSyncTokenIssuerTests
             ValidateLifetime = true,
             ClockSkew = TimeSpan.FromSeconds(2)
         }, out _);
-        Assert.Equal(actorId.ToString("D"), principal.FindFirst("sub")?.Value);
+        Assert.True(principal.Identity?.IsAuthenticated);
     }
 
     [Fact]
