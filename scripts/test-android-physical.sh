@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+APK="apps/clinic_app/build/app/outputs/flutter-apk/app-debug.apk"
+FLOW=".maestro/flows/clinic-app-smoke.yaml"
+
+command -v adb >/dev/null || { echo "adb is required" >&2; exit 1; }
+command -v maestro >/dev/null || { echo "Maestro is required" >&2; exit 1; }
+test -s "$APK" || { echo "APK not found: $APK" >&2; exit 1; }
+test -s "$FLOW" || { echo "Maestro flow not found: $FLOW" >&2; exit 1; }
+
+DEVICE="${ANDROID_SERIAL:-}"
+if [[ -z "$DEVICE" ]]; then
+  mapfile -t DEVICES < <(adb devices | awk '$2 == "device" {print $1}')
+  if [[ "${#DEVICES[@]}" -ne 1 ]]; then
+    echo "Connect exactly one authorized Android device or set ANDROID_SERIAL." >&2
+    exit 1
+  fi
+  DEVICE="${DEVICES[0]}"
+fi
+
+[[ "$(adb -s "$DEVICE" get-state)" == "device" ]] || {
+  echo "Android device is not authorized/ready: $DEVICE" >&2
+  exit 1
+}
+
+IS_EMULATOR="$(adb -s "$DEVICE" shell getprop ro.kernel.qemu | tr -d '\r')"
+[[ "$IS_EMULATOR" != "1" ]] || {
+  echo "This script is for a physical Android device, not an emulator." >&2
+  exit 1
+}
+
+adb -s "$DEVICE" install -r "$APK"
+maestro --device "$DEVICE" test "$FLOW"
+echo "Physical Android smoke test passed: $DEVICE"
