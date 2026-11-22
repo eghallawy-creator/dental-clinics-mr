@@ -56,6 +56,7 @@ void main() {
           'accessToken': 'FAKE_SHORT_LIVED_SYNC_JWT',
           'expiresInSeconds': 300,
           'audience': 'dental-powersync',
+          'deviceId': '${dev}',
         }));
       } else {
         request.response.statusCode = HttpStatus.notFound;
@@ -70,6 +71,7 @@ void main() {
       final connector = DentalPowerSyncConnector(
         api: api,
         powerSyncEndpoint: 'http://127.0.0.1:${server.port}',
+        deviceId: '${dev}',
       );
       final credentials = await connector.fetchCredentials();
 
@@ -110,6 +112,7 @@ void main() {
       final connector = DentalPowerSyncConnector(
         api: api,
         powerSyncEndpoint: 'http://127.0.0.1:${server.port}',
+        deviceId: '${dev}',
       );
       await connector.uploadData(database.database);
 
@@ -163,6 +166,7 @@ void main() {
         api: DentalApi('http://127.0.0.1:${server.port}')
           ..accessToken = 'FAKE_API_ACCESS_TOKEN',
         powerSyncEndpoint: 'http://127.0.0.1:${server.port}',
+        deviceId: '${dev}',
       );
       await connector.uploadData(database.database);
 
