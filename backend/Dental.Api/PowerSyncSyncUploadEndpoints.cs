@@ -341,10 +341,11 @@ public static class PowerSyncSyncUploadEndpoints
                         });
 
                     var payloadHash = PayloadHash(operation);
+                    // Operation UUIDs are unique per clinic, not per device:
+                    // restoring a queue on another enrolled device must remain idempotent.
                     var receipt = await db.SyncOperationReceipts.AsNoTracking()
                         .FirstOrDefaultAsync(x =>
                             x.TenantId == clinic &&
-                            x.DeviceId == input.DeviceId &&
                             x.OperationId == operation.OperationId);
 
                     if (receipt != null)
