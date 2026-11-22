@@ -46,8 +46,8 @@ Create and validate the stanza once:
 Run an initial full backup, then differential and incremental backups. The synthetic acceptance drill below verifies a full → differential → incremental chain:
 
     docker compose -f infra/compose.yaml -f infra/backup/compose.backup.yaml exec -T -u postgres postgres pgbackrest --stanza=dental --type=full backup
-    scripts/pgbackrest_backup.sh diff
-    scripts/pgbackrest_backup.sh incr
+    bash scripts/pgbackrest_backup.sh diff
+    bash scripts/pgbackrest_backup.sh incr
 
 Inspect backup metadata:
 
