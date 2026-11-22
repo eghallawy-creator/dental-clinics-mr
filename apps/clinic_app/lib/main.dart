@@ -7,6 +7,7 @@ import 'odontogram_page.dart';
 import 'offline_demo_page.dart';
 import 'clinic_workflows.dart';
 import 'medical_alerts_page.dart';
+import 'medical_files_page.dart';
 import 'staff_management_page.dart';
 import 'lab_cases_page.dart';
 import 'synthetic_images_page.dart';
@@ -228,6 +229,22 @@ class _DentalAppState extends State<DentalApp> {
                     Navigator.pop(context);
                     appNavigator.currentState?.push(MaterialPageRoute(
                       builder: (_) => MedicalAlertsPage(
+                        api: api!,
+                        patientId: patient['id'].toString(),
+                        patientName: patient['name'].toString(),
+                        canWrite: role == 'owner' || role == 'dentist',
+                      ),
+                    ));
+                  },
+                ),
+              if (role == 'owner' || role == 'dentist' || role == 'assistant')
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.folder_shared_outlined),
+                  label: const Text('الملفات الطبية الآمنة'),
+                  onPressed: () {
+                    Navigator.pop(context);
+                    appNavigator.currentState?.push(MaterialPageRoute(
+                      builder: (_) => MedicalFilesPage(
                         api: api!,
                         patientId: patient['id'].toString(),
                         patientName: patient['name'].toString(),
