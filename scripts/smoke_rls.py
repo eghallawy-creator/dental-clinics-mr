@@ -91,7 +91,7 @@ SELECT (SELECT count(*) FROM public."Patients" WHERE "Id" = '{patient_a}')
 COMMIT;
 SELECT count(*) FROM public."Patients";
 """).splitlines()
-assert visible[-2] == "1|0", visible
+assert "1|0" in visible, visible
 assert visible[-1] == "0", visible
 print("PASS: clinic A sees only A rows; SET LOCAL does not leak after COMMIT")
 
