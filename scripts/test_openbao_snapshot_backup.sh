@@ -31,6 +31,9 @@ case "$1" in
     [[ "$2" == "raft" && "$3" == "snapshot" && "$4" == "save" && -n "${5:-}" ]] || exit 9
     printf '%s\n' 'synthetic OpenBao raft snapshot' > "$5"
     ;;
+  token)
+    [[ "$2" == "revoke" && "$3" == "-self" ]] || exit 9
+    ;;
   *) printf 'unexpected bao command: %s\n' "$*" >&2; exit 8 ;;
 esac
 MOCK
@@ -92,6 +95,10 @@ grep -F "openbao-kms-backup" "$RESTIC_TEST_LOG" >/dev/null || {
 }
 grep -F "write -format=json auth/approle/login" "$BAO_TEST_LOG" >/dev/null || {
   printf '%s\n' 'FAIL: OpenBao AppRole login was not used for a short-lived token.' >&2
+  exit 1
+}
+grep -F "token revoke -self" "$BAO_TEST_LOG" >/dev/null || {
+  printf '%s\n' 'FAIL: temporary OpenBao snapshot token was not revoked.' >&2
   exit 1
 }
 grep -F "openbao-raft.snapshot" "$BAO_TEST_LOG" >/dev/null || {
