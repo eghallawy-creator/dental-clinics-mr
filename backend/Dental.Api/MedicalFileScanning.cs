@@ -75,7 +75,7 @@ public sealed class ClamAvMedicalFileScanner(
             throw new IOException("ClamAV response exceeded the protocol limit or did not close.");
 
         var records = Encoding.ASCII.GetString(response.ToArray())
-            .Split(['\\0', '\\n'], StringSplitOptions.RemoveEmptyEntries);
+            .Split(['\0', '\n'], StringSplitOptions.RemoveEmptyEntries);
         if (records.Length == 1 && records[0].Equals("stream: OK", StringComparison.Ordinal))
             return true;
         if (records.Any(record =>
