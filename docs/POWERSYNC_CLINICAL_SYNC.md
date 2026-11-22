@@ -113,9 +113,9 @@ Trusted-device and offline-lease foundations are now present:
   its clinic and device ID through authenticated associated data.
 - POST /api/v1/devices/offline-lease requires an HMAC proof from that device.
   Its timestamp is monotonic and consumed once to prevent request replay.
-- The API issues a device-specific HMAC-SHA256 offline lease using the
-  installation proof secret, with a 12-hour maximum lifetime, clinic/user/device/role
-  claims and a narrow offline write scope. Owner, dentist and reception roles
+- The API issues a device-specific HMAC-SHA256 offline lease using the scoped
+  clinic/user/role proof secret, with a 12-hour maximum lifetime,
+  clinic/user/device/role claims and a narrow offline write scope. Owner, dentist and reception roles
   may create/update patients offline; assistant and accountant leases are read-only.
 - Separate PowerSync download credentials are short-lived (5 minutes), RS256-signed
   by the server's private key, device-bound, and verifiable through the public JWKS
@@ -135,15 +135,19 @@ Trusted-device and offline-lease foundations are now present:
 A ClinicalSyncSession coordinator now provides startOnline/startOffline,
 registers the device and renews its lease on the online path, verifies the
 stored lease before opening the encrypted database on both paths, connects the
-PowerSync connector, supports pause/resume, and clears the lease on logout.
-Its optional cache-clear path refuses to erase pending uploads or unresolved
-conflicts. The main Flutter login/restore/logout flow now calls this
-coordinator when POWER_SYNC_ENDPOINT is supplied at build time. On restart
-without a network, it uses the non-secret saved user/clinic/role metadata plus
-the device-bound lease to reopen only that identity's scoped database. The
-current UI falls back to cached patients, visits, appointments and invoices;
-patient creation is the only offline write exposed in the UI. Device rejection
-clears the lease and triggers the app's session-lock/logout path.
+PowerSync connector, pauses replication in the background and resumes it in the
+foreground. A five-minute monitor renews online leases when they approach the
+six-hour renewal window and locks the workspace when an offline lease expires.
+The first-sync completion marker is stored in a local-only sync_metadata table:
+offline startup and all offline reads/writes are blocked until PowerSync has
+completed its first sync. The main Flutter login/restore/logout flow calls
+this coordinator when POWER_SYNC_ENDPOINT is supplied at build time. On
+restart without a network, the non-secret saved user/clinic/role metadata and
+device-bound lease reopen only that identity's previously synchronized cache.
+The current UI falls back to cached patients, visits, appointments and
+invoices; patient creation and editing are the only offline writes exposed.
+Device rejection, staff revocation and clinic suspension clear authorization
+and trigger the app's session-lock/logout path.
 
 Hardware-backed key protection where available, key rotation,
 safe migration, secure deletion and production encrypted backups remain
@@ -153,11 +157,11 @@ required before actual patient data is stored locally.
 
 - [ ] Obtain a successful CI run for the 12-stream PostgreSQL/two-clinic/five-role test.
 - [ ] Validate the example YAML with the pinned PowerSync Service runtime.
-- [x] Add the Flutter synced schema, encrypted SQLite opening and local conflict table (synthetic tests only).
+- [x] Add the Flutter synced schema, encrypted SQLite opening, local conflict table and first-sync readiness marker (synthetic tests only).
 - [x] Add OS secure-storage key generation and AES-256-GCM recovery-bundle foundation (synthetic tests only).
 - [x] Add patient-only transactional uploads, replay receipts and stale-version conflict preservation.
-- [x] Add ClinicalSyncSession coordinator for online/offline start, lease gating, connector setup, pause/resume and logout cleanup.
-- [x] Wire ClinicalSyncSession into the existing login/restore/logout lifecycle; invalid or rejected leases close the clinical database and trigger the session-lock/logout path.
+- [x] Add ClinicalSyncSession coordinator for online/offline start, lease gating, connector setup, lease renewal/expiry monitor, first-sync readiness and logout cleanup.
+- [x] Wire ClinicalSyncSession into Flutter login/restore/logout and foreground/background lifecycle; offline use is blocked until the first PowerSync sync completes.
 - [ ] Extend API upload support to all other writable clinical domains.
 - [x] Add trusted-device registration, encrypted device-secret storage, 12-hour HMAC offline leases, one-time proof timestamps and owner revocation API.
 - [x] Add local lease verification and require an authorization callback before opening the encrypted clinical database.
