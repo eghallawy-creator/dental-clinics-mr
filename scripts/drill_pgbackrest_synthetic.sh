@@ -87,7 +87,7 @@ fi
   -c "INSERT INTO backup_drill_marker(marker) VALUES ('at-pitr-target')"
 
 target_time="$("${compose[@]}" exec -T postgres psql -U postgres -d dental_demo -Atqc \
-  "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US')")"
+  "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '+00'")"
 
 "${compose[@]}" exec -T postgres psql -U postgres -d dental_demo -v ON_ERROR_STOP=1 \
   -c "INSERT INTO backup_drill_marker(marker) VALUES ('after-pitr-target')"
