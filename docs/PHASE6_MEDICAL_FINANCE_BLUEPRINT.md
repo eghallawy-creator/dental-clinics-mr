@@ -324,3 +324,23 @@ Tax rules must be configurable by effective date, transaction category, exemptio
 The integrated Phase 6 branch now adds clinic-scoped fiscal periods, PCM-versioned chart accounts, balanced journal entries/lines, posting and exact reversal workflows, plus trial-balance and preliminary class-based P&L/balance-sheet-account reports. Database enforcement includes FORCE RLS, composite same-clinic foreign keys, column-scoped grants, append-only journal lines and triggers for balanced posting, reversal integrity, non-overlapping periods and period closure.
 
 No chart codes are seeded or treated as authoritative. The accountant must select/import the applicable PCM edition and approve each account mapping. Invoices and payments are not yet auto-posted; cash sessions, bank/wallet reconciliation, purchasing, stock/COGS, tax, opening balances, closing entries and statutory reports remain release gates. The current reports are operational previews, not audited statutory financial statements.
+
+
+## Phase 6 delivery status (2026-11-22)
+
+| Workstream | Current implementation | Status |
+|---|---|---|
+| Prescriptions | Prescription request/sign/cancel and print projection hardening in PR #65 | Draft; legal completeness and runtime validation pending |
+| Treatment billing | Completed-only billing, invoice linkage, payment receipt/print data in PR #68 | Draft; no automatic GL posting |
+| Appointment workflow | Check-in/check-out timestamps and waiting-room queue in PR #68 | Draft |
+| General ledger | PCM-versioned accounts, fiscal periods, balanced journals, posting/reversal and preliminary reports in PR #69 | Draft; no opening balances or subledger integration |
+| Clinical/financial approvals | No generic approval or insurance preauthorization workflow yet | Not implemented |
+| Cash registers | No cash sessions, opening/closing counts, cashier shifts or cash movement ledger | Not implemented |
+| Banks and wallets | No bank/wallet account registry, statement import, transfer or reconciliation | Not implemented |
+| Purchasing and suppliers | No supplier master, purchase orders, goods receipts or AP subledger | Not implemented |
+| Inventory | No stock ledger, lots, costing, returns, inventory valuation or COGS integration | Not implemented |
+| Tax and statutory accounting | No DGI tax engine, tax invoice sequence, opening/closing entries or approved statutory statement layouts | Not implemented |
+| Reports and printing | Trial balance and preliminary P&L/balance-sheet account projections; invoice/receipt data projections | Partial; no cash flow, aging, final PDF/A4/58/80mm rendering or print acceptance |
+| CI / acceptance | PR #54 and PR #68 record runner_id=0, no steps/logs; exact owner-side cause unconfirmed | Blocked; no build or test suite has executed |
+
+**Release decision:** Phase 6 is not complete and must not be marked done. Keep PRs #65, #68 and #69 Draft/unmerged. Resolve runner allocation, execute the full backend/PostgreSQL/RLS/API gate, review all failures and evidence, then complete approvals, cash/bank, purchasing, inventory, tax, statutory reporting and final print/device acceptance before production.
