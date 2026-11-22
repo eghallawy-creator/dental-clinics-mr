@@ -171,6 +171,25 @@ void main() {
     expect(patientTable.localOnly, isFalse);
   });
 
+  test('clinical rows are not opened before offline lease authorization', () async {
+    final folder = await Directory.systemTemp.createTemp('dental-clinical-lease-gate-');
+    final path = ClinicalOfflineDatabase.testFilePath(folder);
+    try {
+      final clinical = ClinicalOfflineDatabase(
+        path: path,
+        keyVault: ClinicalDeviceKeyVault(MemoryClinicalSecretStore()),
+        authorizeOpen: () async {
+          throw StateError('synthetic test: offline lease expired');
+        },
+      );
+      await expectLater(clinical.open(), throwsStateError);
+      expect(clinical.isOpen, isFalse);
+      expect(await File(path).exists(), isFalse);
+    } finally {
+      await folder.delete(recursive: true);
+    }
+  });
+
   test('existing encrypted database is not recreated when its device key is missing', () async {
     final folder = await Directory.systemTemp.createTemp('dental-clinical-missing-key-');
     final path = ClinicalOfflineDatabase.testFilePath(folder);
