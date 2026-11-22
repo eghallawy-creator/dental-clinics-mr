@@ -5,6 +5,38 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Dental.Api;
 
+public static class TransactionCompensation
+{
+    private static readonly object ItemKey = new();
+
+    public static void Register(HttpContext context, Func<CancellationToken, Task> compensation)
+    {
+        if (!context.Items.TryGetValue(ItemKey, out var value) ||
+            value is not List<Func<CancellationToken, Task>> actions)
+        {
+            actions = [];
+            context.Items[ItemKey] = actions;
+        }
+        actions.Add(compensation);
+    }
+
+    public static async Task RunAsync(HttpContext context, ILogger logger)
+    {
+        if (!context.Items.TryGetValue(ItemKey, out var value) ||
+            value is not List<Func<CancellationToken, Task>> actions)
+            return;
+
+        context.Items.Remove(ItemKey);
+        for (var i = actions.Count - 1; i >= 0; i--)
+        {
+            try { await actions[i](CancellationToken.None); }
+            catch (Exception exception)
+            {
+                logger.LogError(exception, "A transaction compensation action failed; reconciliation is required.");
+            }
+        }
+    }
+}
 /// <summary>Endpoint metadata for the few operations that require SERIALIZABLE isolation.</summary>
 public sealed record TenantTransactionMetadata(IsolationLevel IsolationLevel);
 
@@ -101,7 +133,11 @@ public sealed class ClinicRlsTransactionFilter : IEndpointFilter
 
             var result = await next(context);
             if (result is IStatusCodeHttpResult { StatusCode: >= 400 })
+            {
+                await TransactionCompensation.RunAsync(http,
+                    http.RequestServices.GetRequiredService<ILogger<ClinicRlsTransactionFilter>>());
                 return result; // Dispose rolls the transaction back.
+            }
 
             await transaction.CommitAsync(cancellationToken);
             return result;
@@ -109,12 +145,16 @@ public sealed class ClinicRlsTransactionFilter : IEndpointFilter
         catch (Exception exception) when (BookingConcurrency.IsRetryable(exception))
         {
             // PostgreSQL may already have aborted/completed the transaction for SQLSTATE 40001.
-            // The await-using scope disposes it safely; a second explicit rollback can throw.
+            // Remove any uploaded object whose metadata transaction did not commit.
+            await TransactionCompensation.RunAsync(http,
+                http.RequestServices.GetRequiredService<ILogger<ClinicRlsTransactionFilter>>());
             return Results.Conflict(new { error = "concurrent_transaction_retry" });
         }
         catch
         {
             // Disposing the uncommitted transaction rolls it back if it is still active.
+            await TransactionCompensation.RunAsync(http,
+                http.RequestServices.GetRequiredService<ILogger<ClinicRlsTransactionFilter>>());
             throw;
         }
     }
