@@ -6,6 +6,7 @@ on:
       - 'scripts/check_powersync_lab.py'
       - 'scripts/test_powersync_lab_auth.py'
       - 'scripts/prepare_powersync_e2e.py'
+      - 'backend/Dental.Api/PowerSyncTokenService.cs'
       - 'apps/clinic_app/lib/powersync_device_auth.dart'
       - 'apps/clinic_app/test/powersync_synthetic_e2e_test.dart'
       - 'apps/clinic_app/lib/powersync_lab.dart'
