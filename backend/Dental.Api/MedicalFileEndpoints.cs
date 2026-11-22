@@ -223,10 +223,10 @@ public static class MedicalFileEndpoints
 
             try
             {
-                await store.PutAsync(file.ObjectKey, bytes, file.ContentType, context.RequestAborted);
-                // If the database transaction later rolls back or fails to commit, the
-                // endpoint filter removes this object as a compensating action.
+                // Register before PUT so ambiguous network failures are compensated too:
+                // S3 may have accepted the object even if its response was lost.
                 TransactionCompensation.Register(context, ct => store.DeleteAsync(file.ObjectKey, ct));
+                await store.PutAsync(file.ObjectKey, bytes, file.ContentType, context.RequestAborted);
                 db.MedicalFiles.Add(file);
                 Security.Audit(db, user, "medical_file.created", "medical_file", file.Id);
                 await db.SaveChangesAsync(context.RequestAborted);
