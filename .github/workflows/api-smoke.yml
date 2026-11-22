@@ -192,20 +192,28 @@ jobs:
           lint_sarif_status=$?
           pgrls lint --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --format markdown --output artifacts/pgrls/lint.md --fail-on error
           lint_markdown_status=$?
-          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode anon --auth-function public.dental_current_clinic_id --format json --output artifacts/pgrls/anonymous-read.json --probe
+          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode anon --auth-function public.dental_current_clinic_id --format json --output artifacts/pgrls/anonymous-read.json
           anon_status=$?
-          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode cross-tenant --auth-function public.dental_current_clinic_id --format json --output artifacts/pgrls/cross-tenant.json --probe
+          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode anon --auth-function public.dental_current_clinic_id --format text --output artifacts/pgrls/anonymous-read.probe.txt --probe
+          anon_probe_status=$?
+          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode cross-tenant --auth-function public.dental_current_clinic_id --format json --output artifacts/pgrls/cross-tenant.json
           cross_tenant_status=$?
-          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode write --auth-function public.dental_current_clinic_id --format json --output artifacts/pgrls/write-isolation.json --probe
+          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode cross-tenant --auth-function public.dental_current_clinic_id --format text --output artifacts/pgrls/cross-tenant.probe.txt --probe
+          cross_tenant_probe_status=$?
+          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode write --auth-function public.dental_current_clinic_id --format json --output artifacts/pgrls/write-isolation.json
           write_status=$?
-          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode escalation --format json --output artifacts/pgrls/role-escalation.json --probe --strict
+          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode write --auth-function public.dental_current_clinic_id --format text --output artifacts/pgrls/write-isolation.probe.txt --probe
+          write_probe_status=$?
+          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode escalation --format json --output artifacts/pgrls/role-escalation.json --strict
           escalation_status=$?
+          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode escalation --format text --output artifacts/pgrls/role-escalation.probe.txt --probe --strict
+          escalation_probe_status=$?
           pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode reachability --format json --output artifacts/pgrls/view-reachability.json --strict
           reachability_status=$?
           pgrls matrix --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --roles dental_app,dental_migrator --format json --output artifacts/pgrls/role-access-matrix.json
           matrix_status=$?
-          printf 'pgrls exit codes: lint-sarif=%s lint-markdown=%s anon=%s cross-tenant=%s write=%s escalation=%s reachability=%s matrix=%s\\n' "$lint_sarif_status" "$lint_markdown_status" "$anon_status" "$cross_tenant_status" "$write_status" "$escalation_status" "$reachability_status" "$matrix_status"
-          if [ "$lint_sarif_status" -ne 0 ] || [ "$lint_markdown_status" -ne 0 ] || [ "$anon_status" -ne 0 ] || [ "$cross_tenant_status" -ne 0 ] || [ "$write_status" -ne 0 ] || [ "$escalation_status" -ne 0 ] || [ "$reachability_status" -ne 0 ] || [ "$matrix_status" -ne 0 ]; then
+          printf 'pgrls exit codes: lint-sarif=%s lint-markdown=%s anon=%s anon-probe=%s cross-tenant=%s cross-probe=%s write=%s write-probe=%s escalation=%s escalation-probe=%s reachability=%s matrix=%s\\n' "$lint_sarif_status" "$lint_markdown_status" "$anon_status" "$anon_probe_status" "$cross_tenant_status" "$cross_tenant_probe_status" "$write_status" "$write_probe_status" "$escalation_status" "$escalation_probe_status" "$reachability_status" "$matrix_status"
+          if [ "$lint_sarif_status" -ne 0 ] || [ "$lint_markdown_status" -ne 0 ] || [ "$anon_status" -ne 0 ] || [ "$anon_probe_status" -ne 0 ] || [ "$cross_tenant_status" -ne 0 ] || [ "$cross_tenant_probe_status" -ne 0 ] || [ "$write_status" -ne 0 ] || [ "$write_probe_status" -ne 0 ] || [ "$escalation_status" -ne 0 ] || [ "$escalation_probe_status" -ne 0 ] || [ "$reachability_status" -ne 0 ] || [ "$matrix_status" -ne 0 ]; then
             exit 1
           fi
       - name: Enforce pgrls proof coverage
