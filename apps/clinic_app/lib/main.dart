@@ -1222,7 +1222,7 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
                 final session = clinicalSession;
                 if (session == null || !session.isDatabaseOpen) return;
                 Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => SyncConflictsPage(database: session.database),
+                  builder: (_) => SyncConflictsPage(database: session.database, api: api!),
                 ));
               },
             ),
