@@ -65,10 +65,12 @@ powersync.yaml must use the same key ID, HS256 algorithm and Base64URL key.
 
 The current ordinary API token is not reused as the PowerSync token. This
 prevents an API audience or expiry policy from being silently assumed to fit
-the replication service. Deactivation and clinic suspension prevent new sync
-tokens from being issued. Do not assume that an already-open Service connection
-is instantly revoked; implement and test disconnect/re-authentication plus the
-separate bounded offline lease before production.
+the replication service. Device-bound sync tokens are issued only to active
+registered devices. Staff deactivation, clinic suspension and device revocation
+prevent new tokens/leases from being issued. An already-issued offline lease
+remains valid until expiry (maximum 12 hours) while the device is disconnected;
+the Flutter lifecycle must enforce that bound and disconnect/re-authenticate
+when online access is denied.
 
 ## Data boundaries in the example
 
@@ -92,9 +94,13 @@ repository still lacks a production migration baseline.
 ## What this does NOT complete
 
 PowerSync Service is the replication/download component; it does not replace
-the ASP.NET Core domain API. Client writes must be uploaded through the API,
-where clinic authorization, role policy, idempotency, audit and validation are
-enforced. Never grant the mobile app direct write credentials to PostgreSQL.
+the ASP.NET Core domain API. The Flutter connector uses the normal API token
+for uploads; the first transactional upload lane supports patient create/update
+only. Tenant-scoped receipts make retries idempotent, stale patient versions
+return the server snapshot, and rejected local operations are preserved in the
+encrypted local-only conflict table. Other clinical tables remain download-only
+until their domain-specific write rules are implemented. Never grant the mobile
+app direct write credentials to PostgreSQL.
 
 Still required before clinical use:
 
@@ -107,8 +113,10 @@ Still required before clinical use:
 3. Expand API-backed upload transactions to appointments, visits, billing,
    alerts, odontogram, treatment plans and laboratory cases, each with
    domain-specific idempotency and conflict rules.
-4. Implement signed offline authorization leases, trusted-device registration,
-   device-bound proof, lease expiry, remote revocation and reconnect behavior.
+4. Connect the implemented device registration, HMAC offline lease, local
+   lease verifier and owner revocation APIs to the Flutter login/logout and
+   reconnect lifecycle. Existing offline leases expire within 12 hours; remote
+   revocation cannot instantly invalidate a disconnected device.
 5. Add recovery-code presentation/rotation UX and production key-rotation drills.
 6. Run encrypted backup/restore drills on Android, iOS and Windows, including
    interrupted backup, wrong recovery code, lost device and key recovery.
