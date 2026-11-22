@@ -50,6 +50,29 @@ REVOKE ALL ON FUNCTION public.dental_staff_email_exists(text) FROM PUBLIC;
 ALTER FUNCTION public.dental_staff_email_exists(text) OWNER TO dental_auth_definer;
 GRANT EXECUTE ON FUNCTION public.dental_staff_email_exists(text) TO dental_app, dental_migrator;
 
+-- A platform context may create only the first owner of a newly-created clinic.
+-- The target clinic ID is transaction-local; the function also verifies the signed
+-- platform context and checks for any existing Staff row using the definer's narrow
+-- ClinicId SELECT privilege. It returns no Staff data.
+CREATE OR REPLACE FUNCTION public.dental_is_first_owner_provisioning(p_clinic_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $
+    SELECT public.dental_is_platform_admin()
+       AND pg_catalog.current_setting('app.provisioning_clinic_id', true) = p_clinic_id::text
+       AND NOT EXISTS (
+           SELECT 1 FROM public."Staff" AS s
+           WHERE s."ClinicId" = p_clinic_id
+       )
+$;
+
+REVOKE ALL ON FUNCTION public.dental_is_first_owner_provisioning(uuid) FROM PUBLIC;
+ALTER FUNCTION public.dental_is_first_owner_provisioning(uuid) OWNER TO dental_auth_definer;
+GRANT EXECUTE ON FUNCTION public.dental_is_first_owner_provisioning(uuid) TO dental_app, dental_migrator;
+
 -- The platform control plane can insert a clinic directory row. RLS still requires
 -- a valid signed platform-admin context; clinic users cannot create directory rows.
 GRANT INSERT ON public."Clinics" TO dental_app;
@@ -95,14 +118,22 @@ CREATE POLICY clinic_isolation ON public."Staff"
     USING ("ClinicId" = (SELECT public.dental_current_clinic_id()))
     WITH CHECK (
         "ClinicId" = (SELECT public.dental_current_clinic_id())
-        OR (SELECT public.dental_is_platform_admin())
+        OR (
+            "Role" = 'owner'
+            AND (SELECT public.dental_is_platform_admin())
+            AND (SELECT public.dental_is_first_owner_provisioning("ClinicId"))
+        )
     );
 CREATE POLICY clinic_isolation_floor ON public."Staff"
     AS RESTRICTIVE FOR ALL TO PUBLIC
     USING ("ClinicId" = (SELECT public.dental_current_clinic_id()))
     WITH CHECK (
         "ClinicId" = (SELECT public.dental_current_clinic_id())
-        OR (SELECT public.dental_is_platform_admin())
+        OR (
+            "Role" = 'owner'
+            AND (SELECT public.dental_is_platform_admin())
+            AND (SELECT public.dental_is_first_owner_provisioning("ClinicId"))
+        )
     );
 
 COMMIT;
