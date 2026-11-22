@@ -14,6 +14,8 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using Amazon;
+using Amazon.KeyManagementService;
 
 var builder=WebApplication.CreateBuilder(args);
 var config=builder.Configuration;
@@ -65,6 +67,22 @@ if(config.GetValue<bool>("ObjectStorage:SeaweedS3:Enabled"))
             "ClamAV must be enabled with valid host/port/timeout settings before clinical uploads are registered.")
         .ValidateOnStart();
     builder.Services.AddSingleton<IClinicalFileScanner, ClamAvClinicalFileScanner>();
+
+    var kmsSection = config.GetSection("ObjectStorage:KmsEnvelope");
+    builder.Services.AddOptions<KmsEnvelopeOptions>()
+        .Bind(kmsSection)
+        .Validate(x => x.IsValid(out _),
+            "KMS envelope encryption must be enabled with a valid key ID and region when clinical object storage is enabled.")
+        .ValidateOnStart();
+    builder.Services.AddSingleton<IAmazonKeyManagementService>(sp =>
+    {
+        var settings = sp.GetRequiredService<IOptions<KmsEnvelopeOptions>>().Value;
+        if (!settings.IsValid(out var error)) throw new InvalidOperationException(error);
+        // Use the AWS SDK default credential chain (prefer workload/instance roles).
+        // Never place AWS access keys in application configuration or source control.
+        return new AmazonKeyManagementServiceClient(RegionEndpoint.GetBySystemName(settings.Region));
+    });
+    builder.Services.AddSingleton<IEnvelopeEncryptionService, AwsKmsEnvelopeEncryptionService>();
 }
 var app=builder.Build();
 if(!app.Environment.IsDevelopment())app.UseHsts();
