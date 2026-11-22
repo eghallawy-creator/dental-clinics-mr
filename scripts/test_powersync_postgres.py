@@ -243,6 +243,14 @@ with psycopg.connect(conninfo, row_factory=dict_row) as connection:
                             "SELECT set_config('powersync.test.role', %s, true)",
                             (role,),
                         )
+                        cur.execute(
+                            "SELECT set_config('powersync.test.device_id', %s, true)",
+                            (stable_id(f"device:{suffix}:{role}"),),
+                        )
+                        cur.execute(
+                            "SELECT set_config('powersync.test.scope', %s, true)",
+                            ("clinic_sync:read",),
+                        )
                         rows = cur.execute(query).fetchall()
                     returned_ids = {str(row["id"]) for row in rows}
                     expected_id = id_by_clinic[suffix]
