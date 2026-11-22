@@ -186,6 +186,17 @@ ALTER FUNCTION public.dental_lookup_staff_for_login(text) OWNER TO dental_auth_d
 ALTER FUNCTION public.dental_lookup_platform_admin_for_login(text) OWNER TO dental_auth_definer;
 ALTER FUNCTION public.dental_platform_clinic_staff_counts() OWNER TO dental_auth_definer;
 REVOKE CREATE ON SCHEMA public FROM dental_auth_definer;
+-- ALTER OWNER rewrites the old owner's ACL entry. Grant its reviewed execution
+-- rights explicitly as the new NOLOGIN owner; membership grants SET, never INHERIT.
+SET LOCAL ROLE dental_auth_definer;
+GRANT EXECUTE ON FUNCTION public.dental_context_is_valid(),
+    public.dental_rls_secret_is_configured(),
+    public.dental_lookup_staff_for_login(text),
+    public.dental_lookup_platform_admin_for_login(text),
+    public.dental_platform_clinic_staff_counts()
+TO dental_migrator;
+RESET ROLE;
+
 
 -- Composite unique keys make tenant ownership part of every important relationship.
 -- UUID primary keys remain unchanged.

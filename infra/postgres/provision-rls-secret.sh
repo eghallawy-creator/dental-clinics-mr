@@ -1,7 +1,7 @@
 #!/bin/sh
 # Run as the PostgreSQL bootstrap superuser AFTER the application schema exists.
-# Deliberately separate from docker-entrypoint init: EF Core EnsureCreated must
-# see an empty schema before this non-application table is created.
+# Deliberately separate from schema migrations: provision the protected key after
+# InitialSchema exists and before the reviewed isolation migration is applied.
 set -eu
 
 : "${DENTAL_DB_ADMIN_PASSWORD:?DENTAL_DB_ADMIN_PASSWORD must be set}"
@@ -22,8 +22,8 @@ esac
 }
 
 psql -X -v ON_ERROR_STOP=1 \
-  -v rls_hmac_key="$DENTAL_RLS_HMAC_KEY" \
   --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
+\getenv rls_hmac_key DENTAL_RLS_HMAC_KEY
 DO $$
 DECLARE
     missing text[];

@@ -200,6 +200,17 @@ ALTER FUNCTION public.dental_lookup_staff_for_login(text) OWNER TO dental_auth_d
 ALTER FUNCTION public.dental_lookup_platform_admin_for_login(text) OWNER TO dental_auth_definer;
 ALTER FUNCTION public.dental_platform_clinic_staff_counts() OWNER TO dental_auth_definer;
 REVOKE CREATE ON SCHEMA public FROM dental_auth_definer;
+-- ALTER OWNER rewrites the old owner's ACL entry. Grant its reviewed execution
+-- rights explicitly as the new NOLOGIN owner; membership grants SET, never INHERIT.
+SET LOCAL ROLE dental_auth_definer;
+GRANT EXECUTE ON FUNCTION public.dental_context_is_valid(),
+    public.dental_rls_secret_is_configured(),
+    public.dental_lookup_staff_for_login(text),
+    public.dental_lookup_platform_admin_for_login(text),
+    public.dental_platform_clinic_staff_counts()
+TO dental_migrator;
+RESET ROLE;
+
 
 -- Composite unique keys make tenant ownership part of every important relationship.
 -- UUID primary keys remain unchanged.
@@ -485,6 +496,11 @@ REVOKE ALL ON FUNCTION public.dental_is_first_owner_provisioning(uuid) FROM PUBL
 GRANT EXECUTE ON FUNCTION public.dental_is_first_owner_provisioning(uuid) TO dental_app, dental_migrator;
 ALTER FUNCTION public.dental_is_first_owner_provisioning(uuid) OWNER TO dental_auth_definer;
 REVOKE CREATE ON SCHEMA public FROM dental_auth_definer;
+SET LOCAL ROLE dental_auth_definer;
+GRANT EXECUTE ON FUNCTION public.dental_staff_email_exists(text),
+    public.dental_is_first_owner_provisioning(uuid) TO dental_migrator;
+RESET ROLE;
+
 
 -- The platform control plane can insert a clinic directory row. RLS still requires
 -- a valid signed platform-admin context; clinic users cannot create directory rows.

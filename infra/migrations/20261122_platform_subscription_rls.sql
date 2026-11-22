@@ -75,6 +75,11 @@ REVOKE ALL ON FUNCTION public.dental_is_first_owner_provisioning(uuid) FROM PUBL
 GRANT EXECUTE ON FUNCTION public.dental_is_first_owner_provisioning(uuid) TO dental_app, dental_migrator;
 ALTER FUNCTION public.dental_is_first_owner_provisioning(uuid) OWNER TO dental_auth_definer;
 REVOKE CREATE ON SCHEMA public FROM dental_auth_definer;
+SET LOCAL ROLE dental_auth_definer;
+GRANT EXECUTE ON FUNCTION public.dental_staff_email_exists(text),
+    public.dental_is_first_owner_provisioning(uuid) TO dental_migrator;
+RESET ROLE;
+
 
 -- The platform control plane can insert a clinic directory row. RLS still requires
 -- a valid signed platform-admin context; clinic users cannot create directory rows.

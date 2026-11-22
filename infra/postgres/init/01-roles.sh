@@ -10,10 +10,10 @@ set -eu
 : "${POSTGRES_DB:?POSTGRES_DB must be set}"
 
 psql -X -v ON_ERROR_STOP=1 \
-  -v migrator_password="$DENTAL_DB_MIGRATOR_PASSWORD" \
-  -v app_password="$DENTAL_DB_APP_PASSWORD" \
-  -v database_name="$POSTGRES_DB" \
   --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
+\getenv migrator_password DENTAL_DB_MIGRATOR_PASSWORD
+\getenv app_password DENTAL_DB_APP_PASSWORD
+\getenv database_name POSTGRES_DB
 SELECT format(
     'CREATE ROLE dental_migrator LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD %L',
     :'migrator_password')

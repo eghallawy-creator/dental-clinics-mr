@@ -28,6 +28,8 @@ fi
 sh infra/postgres/provision-rls-secret.sh >/dev/null
 migrate
 [ "$(scalar 'SELECT count(*) FROM "__EFMigrationsHistory"')" = 2 ]
+[ "$(PGPASSWORD="$DENTAL_DB_MIGRATOR_PASSWORD" psql -X -qAt -v ON_ERROR_STOP=1 -U dental_migrator -d "$POSTGRES_DB" -c 'SELECT count(*) FROM "Patients"')" = 0 ]
+[ "$(PGPASSWORD="$DENTAL_DB_APP_PASSWORD" psql -X -qAt -v ON_ERROR_STOP=1 -U dental_app -d "$POSTGRES_DB" -c 'SELECT count(*) FROM "Patients"')" = 0 ]
 [ "$(scalar "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relrowsecurity AND c.relforcerowsecurity")" = 23 ]
 [ "$(scalar "SELECT count(*) FROM pg_policies WHERE schemaname='public'")" = 46 ]
 [ "$(scalar "SELECT has_table_privilege('dental_app','public.\"PaymentRefunds\"','UPDATE') OR has_table_privilege('dental_app','public.\"Payments\"','DELETE')")" = f ]
