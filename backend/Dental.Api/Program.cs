@@ -182,7 +182,7 @@ if(args.Contains("--bootstrap-platform-admin")){
     return;
 }
 app.MapGet("/health",()=>Results.Ok(new{status="ok",release="prototype"}));
-var api=app.MapGroup("/api/v1").AddEndpointFilter<ClinicRlsTransactionFilter>();
+var api=app.MapGroup("/api/v1").AddEndpointFilter<ClinicRlsTransactionFilter>().RequireAuthorization();
 api.MapPost("/auth/login",async(Login input,DentalDb db,IPasswordHasher<StaffUser> hasher,IConfiguration cfg)=>{
     if(string.IsNullOrWhiteSpace(input.Email)||string.IsNullOrWhiteSpace(input.Password))return Results.Unauthorized();
     var email=input.Email.Trim().ToUpperInvariant();
@@ -192,7 +192,7 @@ api.MapPost("/auth/login",async(Login input,DentalDb db,IPasswordHasher<StaffUse
     if(!string.Equals(login.ClinicStatus,ClinicStatuses.Active,StringComparison.Ordinal))
         return Results.Json(new{error="clinic_suspended"},statusCode:StatusCodes.Status403Forbidden);
     return Results.Ok(new{accessToken=Security.Token(login.User,cfg),expiresInSeconds=1800,clinicId=login.User.TenantId,role=login.User.Role});
-}).RequireRateLimiting("login");
+}).RequireRateLimiting("login").AllowAnonymous();
 api.MapGet("/me",async(ClaimsPrincipal user,DentalDb db)=>{
     var actor=Security.Actor(user);
     if(user.IsInRole(Roles.PlatformAdmin)){
