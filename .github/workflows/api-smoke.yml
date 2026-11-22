@@ -124,14 +124,14 @@ jobs:
           SQL
           PGPASSWORD="$DENTAL_DB_ADMIN_PASSWORD" sh infra/postgres/init/01-roles.sh
           psql -h "$PGHOST" -U "$POSTGRES_USER" -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 <<'SQL'
-          DO $
+          DO $roles_probe$
           BEGIN
               IF pg_has_role('dental_membership_probe', 'dental_app', 'MEMBER')
                  OR pg_has_role('dental_membership_probe', 'dental_migrator', 'MEMBER') THEN
                   RAISE EXCEPTION 'Role bootstrap left a non-superuser member able to assume a privileged login';
               END IF;
           END
-          $;
+          $roles_probe$;
           DROP ROLE dental_membership_probe;
           SQL
           PGPASSWORD="$DENTAL_DB_ADMIN_PASSWORD" sh infra/postgres/provision-rls-secret.sh
