@@ -177,6 +177,59 @@ void main() {
     }
   });
 
+  test('patient edits upload as versioned PATCH operations', () async {
+    final folder = await Directory.systemTemp.createTemp('dental-sync-patient-patch-');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final received = <Map<String, dynamic>>[];
+    final subscription = server.listen((request) async {
+      final body = jsonDecode(await utf8.decoder.bind(request).join())
+          as Map<String, dynamic>;
+      received.add(body);
+      request.response.statusCode = HttpStatus.ok;
+      request.response.headers.contentType = ContentType.json;
+      request.response.write(jsonEncode({'acceptedCount': 1}));
+      await request.response.close();
+    });
+
+    try {
+      final database = ClinicalOfflineDatabase(
+        path: ClinicalOfflineDatabase.testFilePath(folder),
+        keyVault: ClinicalDeviceKeyVault(MemoryClinicalSecretStore()),
+        authorizeOpen: () async {},
+      );
+      await database.open();
+      await insertFakePatient(database);
+      final api = DentalApi('http://127.0.0.1:${server.port}')
+        ..accessToken = 'FAKE_API_ACCESS_TOKEN';
+      final connector = DentalPowerSyncConnector(
+        api: api,
+        powerSyncEndpoint: 'http://127.0.0.1:${server.port}',
+        deviceId: 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f2',
+      );
+
+      await connector.uploadData(database.database);
+      await database.database.execute(
+        'UPDATE patients SET name = ? WHERE id = ?',
+        ['FAKE-UPDATED-PATIENT', '0f50a8c0-01f2-4d67-99e8-3a9e3a9c2f71'],
+      );
+      await connector.uploadData(database.database);
+
+      expect(received, hasLength(2));
+      final operations = received.last['operations'] as List<dynamic>;
+      expect(operations, hasLength(1));
+      expect(operations.single['op'], 'PATCH');
+      expect(operations.single['table'], 'patients');
+      expect(operations.single['data']['name'], 'FAKE-UPDATED-PATIENT');
+      expect(operations.single['previousValues']['version'], 1);
+      expect(await database.pendingUploadCount(), 0);
+      await database.close();
+    } finally {
+      await subscription.cancel();
+      await server.close(force: true);
+      await folder.delete(recursive: true);
+    }
+  });
+
   test('409 conflict is preserved locally before the CRUD queue is completed', () async {
     final folder = await Directory.systemTemp.createTemp('dental-sync-upload-conflict-');
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
