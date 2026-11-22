@@ -24,7 +24,7 @@ public sealed class SeaweedS3Options
             !string.IsNullOrEmpty(endpoint.UserInfo) || !string.IsNullOrEmpty(endpoint.Query) ||
             !string.IsNullOrEmpty(endpoint.Fragment))
         {
-            error = "ObjectStorage:SeaweedS3:ServiceUrl must be HTTPS; HTTP is allowed only for loopback development.";
+            error = "ObjectStorage:SeaweedS3:ServiceUrl must use HTTPS unless an explicit Development-only HTTP exception is enabled.";
             return false;
         }
         if (string.IsNullOrWhiteSpace(Region) || string.IsNullOrWhiteSpace(AccessKey) ||
@@ -40,9 +40,9 @@ public sealed class SeaweedS3Options
             error = "SeaweedFS S3 bucket name is invalid.";
             return false;
         }
-        if (MaxObjectBytes is < 1 or > 5L * 1024 * 1024 * 1024)
+        if (MaxObjectBytes is < 1 or > 5_000_000_000L)
         {
-            error = "MaxObjectBytes must be between 1 byte and 5 GiB for this single-request adapter.";
+            error = "MaxObjectBytes must be between 1 byte and 5 GB for this single-request adapter.";
             return false;
         }
         error = "";
