@@ -141,6 +141,18 @@ public sealed class PowerSyncTokenServiceTests
 
 public sealed class SyncDeviceRulesTests
 {
+    [Theory]
+    [InlineData(Roles.Owner, true)]
+    [InlineData(Roles.Dentist, true)]
+    [InlineData(Roles.Assistant, true)]
+    [InlineData(Roles.Reception, true)]
+    [InlineData(Roles.Accountant, true)]
+    [InlineData(Roles.PlatformAdmin, false)]
+    [InlineData("unknown", false)]
+    [InlineData(null, false)]
+    public void SyncRoleAllowlistIsExplicit(string? role, bool expected) =>
+        Assert.Equal(expected, SyncDeviceRules.CanSyncRole(role));
+
     [Fact]
     public void DeviceCredentialsRequireExactClinicStaffAndNonRevokedDevice()
     {
