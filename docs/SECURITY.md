@@ -51,9 +51,10 @@ staff and clinic provisioning, subscription assignment/cancellation, appointment
   counts and a boolean-only platform duplicate-email check. Their search path pins `pg_temp` last.
 
 The API startup guard checks role flags and both inbound and outbound role
-memberships, database/schema creation rights, object ownership, the exact PERMISSIVE/RESTRICTIVE policy
-structure, unknown ClinicId-bearing tables, exact SECURITY DEFINER search paths,
-and append-only privileges. The runtime role must have only SELECT/INSERT on
+memberships, database/schema creation rights, object ownership, the exact
+PERMISSIVE/RESTRICTIVE policy structure, unknown ClinicId-bearing tables,
+exact SECURITY DEFINER search paths, append-only privileges, and that only
+the migration owner and fixed-purpose definer can read the RLS signing secret. The runtime role must have only SELECT/INSERT on
 `Audit`, `PlatformAuditEvents` and `SyncOperationReceipts`; UPDATE, DELETE,
 TRUNCATE, REFERENCES, TRIGGER and MAINTAIN are denied. It refuses to serve
 traffic if these checks drift. The runtime role is also denied TRUNCATE,
