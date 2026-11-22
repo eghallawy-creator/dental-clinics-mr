@@ -452,6 +452,10 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<ClinicalFile>().HasIndex(x=>new{x.TenantId,x.PatientId,x.CreatedAt});
         b.Entity<ClinicalFile>().Property(x=>x.MediaType).HasMaxLength(120).IsRequired();
         b.Entity<ClinicalFile>().Property(x=>x.Sha256Hex).HasMaxLength(64).IsRequired();
+        b.Entity<ClinicalFile>().Property(x=>x.CiphertextSha256Hex).HasMaxLength(64).IsRequired();
+        b.Entity<ClinicalFile>().Property(x=>x.EncryptionKeyId).HasMaxLength(2048).IsRequired();
+        b.Entity<ClinicalFile>().Property(x=>x.EncryptedDataKeyBase64).IsRequired();
+        b.Entity<ClinicalFile>().Property(x=>x.EncryptionAlgorithm).HasMaxLength(64).IsRequired();
         b.Entity<ClinicalFile>().Property(x=>x.State).HasMaxLength(24).IsRequired();
         b.Entity<ClinicalFile>().Property(x=>x.Version).IsConcurrencyToken();
         b.Entity<SyntheticPatientImage>().HasKey(x=>x.Id);
