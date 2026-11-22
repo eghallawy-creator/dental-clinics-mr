@@ -134,14 +134,17 @@ class ClinicalSyncSession {
   /// Logout clears the lease. Optional cache clearing is refused while uploads
   /// or unresolved conflicts remain, preventing silent loss of offline edits.
   Future<void> logout({bool clearLocalCache = false}) async {
-    await database.disconnect();
     try {
+      await database.disconnect();
       if (clearLocalCache) {
         await database.disconnectAndClear();
       }
     } finally {
-      await database.close();
-      await leaseManager.clear();
+      try {
+        await database.close();
+      } finally {
+        await leaseManager.clear();
+      }
     }
   }
 }
