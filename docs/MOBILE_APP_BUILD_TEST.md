@@ -113,6 +113,9 @@ The CI workflow now generates the Windows runner scaffold, runs the OS secure-st
 ```powershell
 cd apps/clinic_app
 flutter create --platforms=windows --org=com.dentalclinics --project-name=mr --no-pub .
+cd ../..
+python3 scripts/configure_windows_metadata.py
+cd apps/clinic_app
 flutter pub get
 flutter doctor -v
 flutter test integration_test/device_smoke_test.dart -d windows --reporter expanded
