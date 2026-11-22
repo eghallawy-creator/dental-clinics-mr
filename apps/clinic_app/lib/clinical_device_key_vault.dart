@@ -202,6 +202,221 @@ class ClinicalDeviceKeyVault {
 
     var deviceId = await store.read(deviceIdName);
     var deviceSecret = await store.read(deviceSecretName);
+    if (deviceId != null &&
+        !RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}        deviceSecret == null || deviceSecret.isEmpty) {
+      // If either half of the device identity was lost, rotate both halves and
+      // invalidate the old offline lease rather than reusing a mismatched ID.
+      await store.delete(deviceSecretName);
+      await store.delete(offlineLeaseName);
+      final newDeviceId = _newUuid();
+      final secretBytes = _randomBytes(keyLengthBytes);
+      final newSecret = base64UrlEncode(secretBytes).replaceAll('=', '');
+      secretBytes.fillRange(0, secretBytes.length, 0);
+      try {
+        await store.write(deviceIdName, newDeviceId);
+        await store.write(deviceSecretName, newSecret);
+        if (await store.read(deviceIdName) != newDeviceId ||
+            await store.read(deviceSecretName) != newSecret) {
+          throw StateError('Clinical device identity persistence failed.');
+        }
+      } catch (_) {
+        await store.delete(deviceIdName);
+        await store.delete(deviceSecretName);
+        rethrow;
+      }
+      deviceId = newDeviceId;
+      deviceSecret = newSecret;
+    } else {
+      final validatedSecret = _decodeKey(deviceSecret);
+      validatedSecret.fillRange(0, validatedSecret.length, 0);
+    }
+
+    return ClinicalDeviceKeys(
+      deviceId: deviceId,
+      keyId: keyId,
+      databaseKey: databaseKey,
+    );
+  }
+
+  /// Loads the installation proof key after loadOrCreate has initialized it.
+  /// This key is distinct from every scoped SQLite key and is not recoverable
+  /// from a database backup.
+  Future<String> loadOrCreateDeviceSecret() async {
+    final databaseKey = await store.read(_databaseKeyName);
+    final keyId = await store.read(_keyIdName);
+    final deviceId = await store.read(deviceIdName);
+    final secret = await store.read(deviceSecretName);
+    if (databaseKey == null || keyId == null || keyId.isEmpty ||
+        deviceId == null || deviceId.isEmpty ||
+        secret == null || secret.isEmpty) {
+      throw StateError('Initialize the clinical database and device identity first.');
+    }
+
+    final validatedDatabaseKey = _decodeKey(databaseKey);
+    validatedDatabaseKey.fillRange(0, validatedDatabaseKey.length, 0);
+    final validatedSecret = _decodeKey(secret);
+    validatedSecret.fillRange(0, validatedSecret.length, 0);
+    return secret;
+  }
+
+  Future<void> storeOfflineLease(String token) async {
+    if (token.isEmpty || token.length > 8192) {
+      throw ArgumentError.value(token.length, 'token.length', 'Invalid offline lease size.');
+    }
+    await store.write(offlineLeaseName, token);
+    if (await store.read(offlineLeaseName) != token) {
+      throw StateError('Offline lease could not be persisted in secure storage.');
+    }
+  }
+
+  Future<String?> readOfflineLease() => store.read(offlineLeaseName);
+
+  Future<void> clearOfflineLease() => store.delete(offlineLeaseName);
+
+  Future<ClinicalKeyRecoveryMaterial> createRecoveryMaterial() async {
+    final encodedKey = await store.read(_databaseKeyName);
+    final keyId = await store.read(_keyIdName);
+    if (encodedKey == null || keyId == null || keyId.isEmpty) {
+      throw StateError('Initialize the clinical key before creating recovery.');
+    }
+
+    final recoveryBytes = _randomBytes(keyLengthBytes);
+    final recoveryCode = base64UrlEncode(recoveryBytes).replaceAll('=', '');
+    final databaseKeyBytes = _decodeKey(encodedKey);
+    final aad = utf8.encode('$recoveryFormat:$recoveryVersion:$keyId');
+    late final SecretBox box;
+    try {
+      box = await _recoveryCipher.encrypt(
+        databaseKeyBytes,
+        secretKey: SecretKey(recoveryBytes),
+        aad: aad,
+      );
+    } finally {
+      databaseKeyBytes.fillRange(0, databaseKeyBytes.length, 0);
+      recoveryBytes.fillRange(0, recoveryBytes.length, 0);
+    }
+
+    final bundle = <String, Object>{
+      'format': recoveryFormat,
+      'version': recoveryVersion,
+      'keyId': keyId,
+      'cipher': 'AES-256-GCM',
+      'nonce': base64UrlEncode(box.nonce).replaceAll('=', ''),
+      'ciphertext': base64UrlEncode(box.cipherText).replaceAll('=', ''),
+      'mac': base64UrlEncode(box.mac.bytes).replaceAll('=', ''),
+    };
+
+    return ClinicalKeyRecoveryMaterial(
+      recoveryCode: recoveryCode,
+      encryptedBundle: jsonEncode(bundle),
+    );
+  }
+
+  /// Restore on a new installation. The database file must be restored only
+  /// after this succeeds. A new device ID and proof secret are always created.
+  Future<void> restoreFromRecoveryMaterial({
+    required String encryptedBundle,
+    required String recoveryCode,
+    required bool databaseFileExists,
+  }) async {
+    if (databaseFileExists) {
+      throw StateError(
+        'Restore the key before placing the encrypted database file on this device.',
+      );
+    }
+    if (await store.read(_databaseKeyName) != null) {
+      throw StateError('A clinical database key already exists for this scope.');
+    }
+
+    final Map<String, dynamic> bundle;
+    try {
+      bundle = jsonDecode(encryptedBundle) as Map<String, dynamic>;
+    } on Object {
+      throw FormatException('The clinical recovery bundle is not valid JSON.');
+    }
+
+    if (bundle['format'] != recoveryFormat ||
+        bundle['version'] != recoveryVersion ||
+        bundle['cipher'] != 'AES-256-GCM') {
+      throw FormatException('Unsupported clinical recovery bundle.');
+    }
+
+    final keyId = bundle['keyId'];
+    if (keyId is! String || keyId.isEmpty) {
+      throw FormatException('The clinical recovery bundle has no key ID.');
+    }
+
+    final recoveryBytes = _decodeKey(recoveryCode);
+    final nonce = _decodeBytes(bundle['nonce'], 'nonce');
+    final ciphertext = _decodeBytes(bundle['ciphertext'], 'ciphertext');
+    final mac = _decodeBytes(bundle['mac'], 'mac');
+    if (nonce.length != _recoveryCipher.nonceLength ||
+        mac.length != _recoveryCipher.macAlgorithm.macLength ||
+        ciphertext.length != keyLengthBytes) {
+      recoveryBytes.fillRange(0, recoveryBytes.length, 0);
+      throw FormatException('The clinical recovery bundle is incomplete.');
+    }
+
+    final List<int> clearKey;
+    try {
+      clearKey = await _recoveryCipher.decrypt(
+        SecretBox(ciphertext, nonce: nonce, mac: Mac(mac)),
+        secretKey: SecretKey(recoveryBytes),
+        aad: utf8.encode('$recoveryFormat:$recoveryVersion:$keyId'),
+      );
+    } finally {
+      recoveryBytes.fillRange(0, recoveryBytes.length, 0);
+    }
+    if (clearKey.length != keyLengthBytes) {
+      clearKey.fillRange(0, clearKey.length, 0);
+      throw StateError('Recovered clinical database key has an invalid length.');
+    }
+
+    final encodedKey = base64UrlEncode(clearKey).replaceAll('=', '');
+    clearKey.fillRange(0, clearKey.length, 0);
+    final deviceId = _newUuid();
+    final secretBytes = _randomBytes(keyLengthBytes);
+    final deviceSecret = base64UrlEncode(secretBytes).replaceAll('=', '');
+    secretBytes.fillRange(0, secretBytes.length, 0);
+
+    await store.delete(offlineLeaseName);
+    try {
+      await store.write(_databaseKeyName, encodedKey);
+      await store.write(_keyIdName, keyId);
+      await store.write(deviceIdName, deviceId);
+      await store.write(deviceSecretName, deviceSecret);
+
+      if (await store.read(_databaseKeyName) != encodedKey ||
+          await store.read(_keyIdName) != keyId ||
+          await store.read(deviceIdName) != deviceId ||
+          await store.read(deviceSecretName) != deviceSecret) {
+        throw StateError('Recovered clinical key could not be persisted safely.');
+      }
+    } catch (_) {
+      await store.delete(_databaseKeyName);
+      await store.delete(_keyIdName);
+      await store.delete(deviceIdName);
+      await store.delete(deviceSecretName);
+      await store.delete(offlineLeaseName);
+      rethrow;
+    }
+  }
+
+  static List<int> _decodeBytes(Object? value, String field) {
+    if (value is! String) {
+      throw FormatException('Clinical recovery field $field is missing.');
+    }
+    try {
+      return base64Url.decode(base64Url.normalize(value));
+    } on FormatException {
+      throw FormatException('Clinical recovery field $field is invalid.');
+    }
+  }
+}
+)
+            .hasMatch(deviceId)) {
+      throw StateError('Clinical device identity is invalid or corrupted.');
+    }
     if (deviceId == null || deviceId.isEmpty ||
         deviceSecret == null || deviceSecret.isEmpty) {
       // If either half of the device identity was lost, rotate both halves and
