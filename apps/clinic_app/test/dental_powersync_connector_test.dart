@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:dental_clinic_mr/api.dart';
 import 'package:dental_clinic_mr/clinical_device_key_vault.dart';
 import 'package:dental_clinic_mr/clinical_offline_database.dart';
@@ -23,6 +24,28 @@ class MemoryClinicalSecretStore implements ClinicalDeviceSecretStore {
   Future<void> delete(String key) async {
     values.remove(key);
   }
+}
+
+Future<void> expectValidUploadProof(Map<String, dynamic> body) async {
+  expect(body['issuedAt'], isA<int>());
+  expect((body['nonce'] as String).length, 32);
+  expect((body['batchHash'] as String).length, 64);
+  expect((body['proof'] as String).length, 43);
+  final message = [
+    'dental-sync-upload-v1',
+    '10000000-0000-4000-8000-000000000001',
+    '20000000-0000-4000-8000-000000000002',
+    'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f2',
+    (body['clientId'] as String).toLowerCase(),
+    (body['issuedAt'] as int).toString(),
+    body['nonce'] as String,
+    body['batchHash'] as String,
+  ].join('\n');
+  final mac = await Hmac.sha256().calculateMac(
+    utf8.encode(message),
+    secretKey: SecretKey(List<int>.filled(32, 0)),
+  );
+  expect(body['proof'], base64UrlEncode(mac.bytes).replaceAll('=', ''));
 }
 
 Future<void> insertFakePatient(ClinicalOfflineDatabase database) async {
@@ -328,12 +351,14 @@ void main() {
     final store = MemoryClinicalSecretStore();
     final databasePath = ClinicalOfflineDatabase.testFilePath(folder);
     final operationIds = <String>[];
+    final uploadBodies = <Map<String, dynamic>>[];
     var requests = 0;
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final subscription = server.listen((request) async {
       final body = jsonDecode(await utf8.decoder.bind(request).join())
           as Map<String, dynamic>;
       final operation = (body['operations'] as List).single as Map;
+      uploadBodies.add(Map<String, dynamic>.from(body));
       operationIds.add(operation['operationId'].toString());
       requests++;
       request.response.headers.contentType = ContentType.json;
@@ -391,6 +416,9 @@ void main() {
       expect(requests, 2);
       expect(operationIds, hasLength(2));
       expect(operationIds[0], operationIds[1]);
+      expect(uploadBodies, hasLength(2));
+      await expectValidUploadProof(uploadBodies[0]);
+      await expectValidUploadProof(uploadBodies[1]);
       expect(await database.pendingUploadCount(), 0);
       final metadata = await database.database.getAll(
         'SELECT id FROM sync_operation_metadata',
