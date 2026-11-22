@@ -87,11 +87,48 @@ patient_label = "SYNTHETIC EXPORT PATIENT"
 patient = json_body(expect(201, call("POST", "/patients", a, {
     "operationId": str(uuid.uuid4()), "name": patient_label, "phone": "000",
 }), "patient registered in own clinic"))["id"]
-invoice = json_body(expect(201, call("POST", "/invoices", a, {
-    "operationId": str(uuid.uuid4()), "patientId": patient,
-    "description": "=HYPERLINK(\"https://invalid.example\",\"test\")",
-    "totalMru": 99.95,
-}), "actual MRU invoice committed"))["id"]
+# One connected patient journey: registration -> appointment -> examination ->
+# completed FDI treatment -> server-priced invoice -> payment -> refund -> Excel.
+from datetime import datetime, timedelta, timezone
+starts_at = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(days=3)
+appointment = json_body(expect(201, call("POST", "/appointments", a, {
+    "operationId": str(uuid.uuid4()),
+    "patientId": patient,
+    "startsAt": starts_at.isoformat(),
+    "endsAt": (starts_at + timedelta(minutes=30)).isoformat(),
+    "reason": "Synthetic visit, no medical data",
+}), "actual patient appointment booked"))["id"]
+expect(200, call("POST", "/appointments/" + appointment + "/check-in", a),
+       "patient arrives for appointment")
+expect(200, call("POST", "/appointments/" + appointment + "/check-out", a),
+       "clinician completes appointment")
+expect(201, call("POST", "/visits", a, {
+    "patientId": patient, "toothFdi": 36, "note": "SYNTHETIC DEMO NOTE",
+}), "clinician saved an actual visit")
+expect(200, call("GET", "/patients/" + patient + "/visits", a),
+       "clinic can retrieve the examination")
+expect(404, call("GET", "/patients/" + patient + "/visits", b),
+       "other clinic cannot retrieve examination")
+plan_path = "/patients/" + patient + "/treatment-plan"
+item = json_body(expect(201, call("POST", plan_path, a, {
+    "operationId": str(uuid.uuid4()), "toothFdi": 36,
+    "procedureName": "Synthetic procedure", "feeMru": 99.95,
+}), "clinician added a real priced treatment"))["id"]
+expect(200, call("PUT", "/treatment-plan/" + item + "/status", a,
+                 {"status": "completed", "version": 1}),
+       "clinician completed treatment before invoicing")
+invoice_path = "/billing/patients/" + patient + "/treatment-invoices"
+invoice_payload = {"operationId": str(uuid.uuid4()), "treatmentPlanItemIds": [item]}
+invoice = json_body(expect(201, call("POST", invoice_path, a, invoice_payload),
+                           "server computed real treatment invoice"))["id"]
+assert json_body(expect(200, call("POST", invoice_path, a, invoice_payload),
+                        "lost-response treatment invoice retry"))["id"] == invoice
+expect(409, call("POST", invoice_path, a, {
+    "operationId": str(uuid.uuid4()), "treatmentPlanItemIds": [item],
+}), "clinical treatment cannot be billed twice")
+expect(404, call("GET", "/invoices/" + invoice, b),
+       "other clinic cannot read patient invoice")
+
 payment = json_body(expect(201, call("POST", "/payments", a, {
     "operationId": str(uuid.uuid4()), "invoiceId": invoice,
     "amountMru": 30, "method": "cash",
