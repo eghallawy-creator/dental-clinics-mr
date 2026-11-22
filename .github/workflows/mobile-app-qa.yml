@@ -1,4 +1,4 @@
-name: Mobile app build and install QA
+name: Flutter multi-platform QA
 
 on:
   workflow_call:
@@ -9,6 +9,8 @@ on:
       - ".maestro/**"
       - "scripts/**"
       - ".github/workflows/mobile-app-qa.yml"
+      - "Gemfile"
+      - "docs/MOBILE*"
   workflow_dispatch:
 
 permissions:
@@ -46,7 +48,7 @@ jobs:
         run: flutter test --reporter expanded
 
   android-install-test:
-    name: Android APK build, install and UI smoke test
+    name: Android API 36 APK build, install and UI smoke test
     runs-on: ubuntu-latest
     needs: flutter-static-tests
     timeout-minutes: 50
@@ -65,7 +67,7 @@ jobs:
       - name: Generate Android native scaffold
         working-directory: apps/clinic_app
         run: flutter create --platforms=android --org=com.dentalclinics --project-name=mr --no-pub .
-      - name: Configure Android label and secure-storage backup policy
+      - name: Configure Android label, backup policy and Play target API
         run: python3 scripts/configure_android_manifest.py
       - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18
         with:
@@ -82,9 +84,9 @@ jobs:
           MAESTRO_SHA256="54dbb0716425626604973cbb374c585ca30272375d9ce15177a1152765ddd9d7"
           curl -fL --retry 3 --retry-delay 2 "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-${MAESTRO_VERSION}/maestro.zip" -o "$RUNNER_TEMP/maestro.zip"
           if command -v sha256sum >/dev/null 2>&1; then
-            printf '%s  %s\n' "$MAESTRO_SHA256" "$RUNNER_TEMP/maestro.zip" | sha256sum --check
+            printf '%s  %s\\n' "$MAESTRO_SHA256" "$RUNNER_TEMP/maestro.zip" | sha256sum --check
           else
-            printf '%s  %s\n' "$MAESTRO_SHA256" "$RUNNER_TEMP/maestro.zip" | shasum -a 256 --check
+            printf '%s  %s\\n' "$MAESTRO_SHA256" "$RUNNER_TEMP/maestro.zip" | shasum -a 256 --check
           fi
           mkdir -p "$HOME/.maestro"
           unzip -q "$RUNNER_TEMP/maestro.zip" -d "$HOME/.maestro"
@@ -96,10 +98,10 @@ jobs:
           df -h
           sudo rm -rf /usr/local/lib/android/sdk/system-images /opt/ghc /usr/share/dotnet
           df -h
-      - name: Install APK and run Maestro
+      - name: Install APK and run Maestro on API 36
         uses: ReactiveCircus/android-emulator-runner@ed009f5318f15b1cf93a191b856c4f1748a2d4c1
         with:
-          api-level: 34
+          api-level: 36
           target: google_apis
           arch: x86_64
           profile: pixel_6
@@ -135,12 +137,23 @@ jobs:
           retention-days: 7
 
   ios-simulator-install-test:
-    name: iOS Simulator build, install and UI smoke test
-    runs-on: macos-15
+    name: iOS 26 Simulator build, install and UI smoke test
+    runs-on: macos-26
     needs: flutter-static-tests
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Select supported Xcode 26.6 toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo xcode-select --switch /Applications/Xcode_26.6.app
+          xcodebuild -version
+          IOS_SDK="$(xcrun --sdk iphoneos --show-sdk-version)"
+          case "$IOS_SDK" in
+            26.*|27.*) echo "Supported iOS SDK: $IOS_SDK" ;;
+            *) echo "::error::App Store submissions require Xcode 26+ and iOS 26 SDK; found $IOS_SDK"; exit 1 ;;
+          esac
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
         with:
           distribution: temurin
@@ -171,9 +184,9 @@ jobs:
           MAESTRO_SHA256="54dbb0716425626604973cbb374c585ca30272375d9ce15177a1152765ddd9d7"
           curl -fL --retry 3 --retry-delay 2 "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-${MAESTRO_VERSION}/maestro.zip" -o "$RUNNER_TEMP/maestro.zip"
           if command -v sha256sum >/dev/null 2>&1; then
-            printf '%s  %s\n' "$MAESTRO_SHA256" "$RUNNER_TEMP/maestro.zip" | sha256sum --check
+            printf '%s  %s\\n' "$MAESTRO_SHA256" "$RUNNER_TEMP/maestro.zip" | sha256sum --check
           else
-            printf '%s  %s\n' "$MAESTRO_SHA256" "$RUNNER_TEMP/maestro.zip" | shasum -a 256 --check
+            printf '%s  %s\\n' "$MAESTRO_SHA256" "$RUNNER_TEMP/maestro.zip" | shasum -a 256 --check
           fi
           mkdir -p "$HOME/.maestro"
           unzip -q "$RUNNER_TEMP/maestro.zip" -d "$HOME/.maestro"
@@ -197,7 +210,6 @@ jobs:
         run: |
           maestro --version
           maestro test .maestro/flows/clinic-app-smoke.yaml
-
       - name: Run Flutter secure-storage integration test on iOS Simulator
         working-directory: apps/clinic_app
         run: flutter test integration_test/device_smoke_test.dart -d "$IOS_SIMULATOR_ID"
@@ -217,4 +229,48 @@ jobs:
           path: ~/.maestro/tests
           if-no-files-found: ignore
           include-hidden-files: true
+          retention-days: 7
+
+  windows-desktop-test:
+    name: Windows x64 desktop integration test and release build
+    runs-on: windows-2022
+    needs: flutter-static-tests
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: subosito/flutter-action@4cab68ce0f1c7c924f688bff4792e044f1aeb30c
+        with:
+          channel: stable
+          flutter-version: "3.50.1"
+          cache: true
+          pub-cache: true
+      - name: Generate Windows native scaffold
+        working-directory: apps/clinic_app
+        run: flutter create --platforms=windows --org=com.dentalclinics --project-name=mr --no-pub .
+      - name: Resolve dependencies
+        working-directory: apps/clinic_app
+        run: flutter pub get
+      - name: Run Windows desktop secure-storage integration test
+        working-directory: apps/clinic_app
+        run: flutter test integration_test/device_smoke_test.dart -d windows --reporter expanded
+      - name: Build Windows x64 release
+        working-directory: apps/clinic_app
+        run: flutter build windows --release
+      - name: Package portable Windows build
+        shell: pwsh
+        run: |
+          $releaseDir = "apps/clinic_app/build/windows/x64/runner/Release"
+          if (!(Test-Path $releaseDir)) {
+            throw "Windows release output was not found: $releaseDir"
+          }
+          $zipPath = Join-Path $env:RUNNER_TEMP "dental-clinics-mr-windows-x64-unsigned.zip"
+          Compress-Archive -Path (Join-Path $releaseDir "*") -DestinationPath $zipPath -Force
+          Write-Host "Created unsigned portable package: $zipPath"
+      - name: Upload Windows portable QA package
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dental-clinics-mr-windows-x64-unsigned-${{ github.run_number }}
+          path: ${{ runner.temp }}/dental-clinics-mr-windows-x64-unsigned.zip
+          if-no-files-found: warn
           retention-days: 7
