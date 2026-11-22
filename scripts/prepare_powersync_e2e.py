@@ -80,6 +80,9 @@ def start() -> None:
     clinic_a_dentist, staff_a_dentist, role_dentist = clinic_identity(
         "staff-0@example.invalid", password
     )
+    clinic_a_assistant, staff_a_assistant, role_assistant = clinic_identity(
+        "staff-1@example.invalid", password
+    )
     clinic_a_accountant, staff_a_accountant, role_accountant = clinic_identity(
         "staff-3@example.invalid", password
     )
@@ -89,9 +92,11 @@ def start() -> None:
         raise RuntimeError("Both synthetic clinic accounts must be owners")
     if clinic_a_dentist != clinic_a or role_dentist != "dentist":
         raise RuntimeError("The synthetic dentist must belong to clinic A")
+    if clinic_a_assistant != clinic_a or role_assistant != "assistant":
+        raise RuntimeError("The synthetic assistant must belong to clinic A")
     if clinic_a_accountant != clinic_a or role_accountant != "accountant":
         raise RuntimeError("The synthetic accountant must belong to clinic A")
-    if staff_a_dentist == staff_a or staff_a_accountant == staff_a_dentist:
+    if len({staff_a, staff_a_dentist, staff_a_assistant, staff_a_accountant, staff_b}) != 5:
         raise RuntimeError("Synthetic staff identities must be distinct")
 
     lab_password = secrets.token_urlsafe(32)
