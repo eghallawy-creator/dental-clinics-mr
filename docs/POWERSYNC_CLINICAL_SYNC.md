@@ -118,7 +118,7 @@ Trusted-device and offline-lease foundations are now present:
 - The API issues a device-specific HMAC-SHA256 offline lease using the scoped
   clinic/user/role proof secret, with a 12-hour maximum lifetime,
   clinic/user/device/role claims and a narrow offline write scope. Owner, dentist and reception roles
-  may create/update patients offline; assistant and accountant leases are read-only.
+  owner/dentist leases may create/update patients and append visits offline; reception may create/update patients only; assistant and accountant leases are read-only.
 - Separate PowerSync download credentials are short-lived (5 minutes), RS256-signed
   by the server's private key, device-bound, and verifiable through the public JWKS
   endpoint. The private key is permission-checked and never returned by the API.
@@ -147,7 +147,7 @@ this coordinator when POWER_SYNC_ENDPOINT is supplied at build time. On
 restart without a network, the non-secret saved user/clinic/role metadata and
 device-bound lease reopen only that identity's previously synchronized cache.
 The current UI falls back to cached patients, visits, appointments and
-invoices; patient creation and editing are the only offline writes exposed.
+invoices; patient creation/editing and owner/dentist append-only visit creation are the only offline writes exposed.
 Device rejection, staff revocation and clinic suspension clear authorization
 and trigger the app's session-lock/logout path.
 
@@ -161,10 +161,10 @@ required before actual patient data is stored locally.
 - [ ] Validate the example YAML with the pinned PowerSync Service runtime.
 - [x] Add the Flutter synced schema, encrypted SQLite opening, local conflict table and first-sync readiness marker (synthetic tests only).
 - [x] Add OS secure-storage key generation and AES-256-GCM recovery-bundle foundation (synthetic tests only).
-- [x] Add patient-only transactional uploads, replay receipts and stale-version conflict preservation.
+- [x] Add patient create/update and append-only visit uploads with stable UUID receipts, optimistic patient version checks and durable conflict preservation.
 - [x] Add ClinicalSyncSession coordinator for online/offline start, lease gating, connector setup, lease renewal/expiry monitor, first-sync readiness and logout cleanup.
 - [x] Wire ClinicalSyncSession into Flutter login/restore/logout and foreground/background lifecycle; offline use is blocked until the first PowerSync sync completes.
-- [ ] Extend API upload support to all other writable clinical domains.
+- [ ] Extend API upload support to appointments, billing, alerts, odontogram, treatment plans and laboratory cases with domain-specific conflict rules.
 - [x] Add trusted-device registration, encrypted device-secret storage, 12-hour HMAC offline leases, one-time proof timestamps and owner revocation API.
 - [x] Add local lease verification and require an authorization callback before opening the encrypted clinical database.
 - [x] Connect device registration, online lease renewal, local logout lease clearing and authorization-failure disconnect to the Flutter app lifecycle.
