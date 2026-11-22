@@ -14,7 +14,7 @@ public static class RlsStartupGuard
         "Clinics", "PlatformAdmins", "PlatformAuditEvents",
         "Staff", "Patients", "Visits", "DentalChairs", "Appointments",
         "Invoices", "Payments", "Audit", "MedicalAlerts", "ToothFindings",
-        "TreatmentPlanItems", "LabCases", "SyntheticPatientImages"
+        "TreatmentPlanItems", "LabCases", "SyntheticPatientImages", "MedicalFiles"
     ];
 
     private static readonly string[] ApprovedDefinerFunctions =
