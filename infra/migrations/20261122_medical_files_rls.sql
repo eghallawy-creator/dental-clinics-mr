@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS public."MedicalFiles" (
     CONSTRAINT "CK_MedicalFiles_ContentType" CHECK ("ContentType" IN ('image/png', 'image/jpeg', 'application/pdf', 'application/dicom'))
 );
 
-DO $
+DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public."MedicalFiles"'::regclass AND conname = 'CK_MedicalFiles_ByteLength') THEN
         ALTER TABLE public."MedicalFiles"
@@ -44,7 +44,7 @@ BEGIN
             CHECK ("ContentType" IN ('image/png', 'image/jpeg', 'application/pdf', 'application/dicom')) NOT VALID;
     END IF;
 END
-$;
+$$;
 
 ALTER TABLE public."MedicalFiles" VALIDATE CONSTRAINT "CK_MedicalFiles_ByteLength";
 ALTER TABLE public."MedicalFiles" VALIDATE CONSTRAINT "CK_MedicalFiles_ContentType";
