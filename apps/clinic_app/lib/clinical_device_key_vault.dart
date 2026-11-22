@@ -1,0 +1,272 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+/// OS-backed secret storage used only for small cryptographic keys and IDs.
+/// It is not a substitute for encrypting the SQLite database itself.
+abstract interface class ClinicalDeviceSecretStore {
+  Future<String?> read(String key);
+  Future<void> write(String key, String value);
+  Future<void> delete(String key);
+}
+
+class FlutterClinicalDeviceSecretStore implements ClinicalDeviceSecretStore {
+  const FlutterClinicalDeviceSecretStore({
+    FlutterSecureStorage storage = const FlutterSecureStorage(),
+  }) : _storage = storage;
+
+  final FlutterSecureStorage _storage;
+
+  @override
+  Future<String?> read(String key) => _storage.read(key: key);
+
+  @override
+  Future<void> write(String key, String value) =>
+      _storage.write(key: key, value: value);
+
+  @override
+  Future<void> delete(String key) => _storage.delete(key: key);
+}
+
+final class ClinicalDeviceKeys {
+  const ClinicalDeviceKeys({
+    required this.deviceId,
+    required this.keyId,
+    required this.databaseKey,
+  });
+
+  /// Random installation identifier. A restored installation receives a new ID.
+  final String deviceId;
+  final String keyId;
+
+  /// Base64URL-encoded 256-bit database encryption key.
+  /// Never log, transmit, or put this value in ordinary preferences.
+  final String databaseKey;
+}
+
+final class ClinicalKeyRecoveryMaterial {
+  const ClinicalKeyRecoveryMaterial({
+    required this.recoveryCode,
+    required this.encryptedBundle,
+  });
+
+  /// High-entropy 256-bit code. Show it once and ask the user to store it offline.
+  final String recoveryCode;
+
+  /// Contains only an AES-GCM-wrapped database key, never the clear key.
+  final String encryptedBundle;
+}
+
+/// Device-bound database key vault with an explicit encrypted recovery bundle.
+///
+/// The database key remains in OS secure storage. The recovery code is generated
+/// independently and is never persisted by this class. Losing both the device
+/// key store and the recovery code makes the encrypted database unrecoverable.
+class ClinicalDeviceKeyVault {
+  ClinicalDeviceKeyVault(this.store);
+
+  final ClinicalDeviceSecretStore store;
+
+  static const databaseKeyName = 'dental-mr.clinical.v1.database-key';
+  static const deviceIdName = 'dental-mr.clinical.v1.device-id';
+  static const keyIdName = 'dental-mr.clinical.v1.key-id';
+  static const keyLengthBytes = 32;
+  static const recoveryFormat = 'dental-mr-clinical-key-recovery';
+  static const recoveryVersion = 1;
+
+  static final AesGcm _recoveryCipher = AesGcm.with256bits();
+
+  static List<int> _randomBytes(int length) {
+    final random = Random.secure();
+    return List<int>.generate(length, (_) => random.nextInt(256),
+        growable: false);
+  }
+
+  static String _newUuid() {
+    final bytes = _randomBytes(16);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+        '${hex.substring(12, 16)}-${hex.substring(16, 20)}-'
+        '${hex.substring(20)}';
+  }
+
+  static List<int> _decodeKey(String encoded) {
+    try {
+      final bytes = base64Url.decode(base64Url.normalize(encoded));
+      if (bytes.length == keyLengthBytes) return bytes;
+    } on FormatException {
+      // A corrupt value is a hard failure. Never silently replace a key.
+    }
+    throw StateError('The clinical database key is invalid or corrupted.');
+  }
+
+  /// Loads an existing key or creates a new one for a genuinely new database.
+  /// If the database file exists but the OS key is missing, fail closed.
+  Future<ClinicalDeviceKeys> loadOrCreate({
+    required bool databaseFileExists,
+  }) async {
+    final storedKey = await store.read(databaseKeyName);
+    final storedKeyId = await store.read(keyIdName);
+
+    if (storedKey == null && databaseFileExists) {
+      throw StateError(
+        'The encrypted clinical database exists but its device key is missing. '
+        'Restore the key before opening this database.',
+      );
+    }
+
+    String databaseKey;
+    String keyId;
+    if (storedKey == null) {
+      final bytes = _randomBytes(keyLengthBytes);
+      databaseKey = base64UrlEncode(bytes).replaceAll('=', '');
+      keyId = _newUuid();
+      await store.write(databaseKeyName, databaseKey);
+      await store.write(keyIdName, keyId);
+      if (await store.read(databaseKeyName) != databaseKey ||
+          await store.read(keyIdName) != keyId) {
+        throw StateError('Clinical key persistence verification failed.');
+      }
+    } else {
+      _decodeKey(storedKey);
+      if (storedKeyId == null || storedKeyId.isEmpty) {
+        throw StateError('Clinical database key metadata is missing.');
+      }
+      databaseKey = storedKey;
+      keyId = storedKeyId;
+    }
+
+    var deviceId = await store.read(deviceIdName);
+    if (deviceId == null || deviceId.isEmpty) {
+      deviceId = _newUuid();
+      await store.write(deviceIdName, deviceId);
+      if (await store.read(deviceIdName) != deviceId) {
+        throw StateError('Clinical device identity persistence failed.');
+      }
+    }
+
+    return ClinicalDeviceKeys(
+      deviceId: deviceId,
+      keyId: keyId,
+      databaseKey: databaseKey,
+    );
+  }
+
+  /// Creates an encrypted key-recovery bundle. The returned recovery code is
+  /// never saved. It must be displayed once and stored separately from the bundle.
+  Future<ClinicalKeyRecoveryMaterial> createRecoveryMaterial() async {
+    final encodedKey = await store.read(databaseKeyName);
+    final keyId = await store.read(keyIdName);
+    if (encodedKey == null || keyId == null || keyId.isEmpty) {
+      throw StateError('Initialize the clinical key before creating recovery.');
+    }
+
+    final recoveryBytes = _randomBytes(keyLengthBytes);
+    final recoveryCode = base64UrlEncode(recoveryBytes).replaceAll('=', '');
+    final aad = utf8.encode('$recoveryFormat:$recoveryVersion:$keyId');
+    final box = await _recoveryCipher.encrypt(
+      _decodeKey(encodedKey),
+      secretKey: SecretKey(recoveryBytes),
+      aad: aad,
+    );
+
+    final bundle = <String, Object>{
+      'format': recoveryFormat,
+      'version': recoveryVersion,
+      'keyId': keyId,
+      'cipher': 'AES-256-GCM',
+      'nonce': base64UrlEncode(box.nonce).replaceAll('=', ''),
+      'ciphertext': base64UrlEncode(box.cipherText).replaceAll('=', ''),
+      'mac': base64UrlEncode(box.mac.bytes).replaceAll('=', ''),
+    };
+
+    return ClinicalKeyRecoveryMaterial(
+      recoveryCode: recoveryCode,
+      encryptedBundle: jsonEncode(bundle),
+    );
+  }
+
+  /// Restores a database key on a new device. Restore the encrypted database
+  /// file only after this succeeds. Existing keys are never overwritten silently.
+  Future<void> restoreFromRecoveryMaterial({
+    required String encryptedBundle,
+    required String recoveryCode,
+    required bool databaseFileExists,
+  }) async {
+    if (databaseFileExists) {
+      throw StateError(
+        'Restore the key before placing the encrypted database file on this device.',
+      );
+    }
+    if (await store.read(databaseKeyName) != null) {
+      throw StateError('A clinical database key already exists on this device.');
+    }
+
+    final Map<String, dynamic> bundle;
+    try {
+      bundle = jsonDecode(encryptedBundle) as Map<String, dynamic>;
+    } on Object {
+      throw FormatException('The clinical recovery bundle is not valid JSON.');
+    }
+
+    if (bundle['format'] != recoveryFormat ||
+        bundle['version'] != recoveryVersion ||
+        bundle['cipher'] != 'AES-256-GCM') {
+      throw FormatException('Unsupported clinical recovery bundle.');
+    }
+
+    final keyId = bundle['keyId'];
+    if (keyId is! String || keyId.isEmpty) {
+      throw FormatException('The clinical recovery bundle has no key ID.');
+    }
+
+    final recoveryBytes = _decodeKey(recoveryCode);
+    final nonce = _decodeBytes(bundle['nonce'], 'nonce');
+    final ciphertext = _decodeBytes(bundle['ciphertext'], 'ciphertext');
+    final mac = _decodeBytes(bundle['mac'], 'mac');
+    if (nonce.length != _recoveryCipher.nonceLength ||
+        mac.length != _recoveryCipher.macAlgorithm.macLength ||
+        ciphertext.length != keyLengthBytes) {
+      throw FormatException('The clinical recovery bundle is incomplete.');
+    }
+
+    final clearKey = await _recoveryCipher.decrypt(
+      SecretBox(ciphertext, nonce: nonce, mac: Mac(mac)),
+      secretKey: SecretKey(recoveryBytes),
+      aad: utf8.encode('$recoveryFormat:$recoveryVersion:$keyId'),
+    );
+    if (clearKey.length != keyLengthBytes) {
+      throw StateError('Recovered clinical database key has an invalid length.');
+    }
+
+    final encodedKey = base64UrlEncode(clearKey).replaceAll('=', '');
+    final deviceId = _newUuid();
+    await store.write(databaseKeyName, encodedKey);
+    await store.write(keyIdName, keyId);
+    await store.write(deviceIdName, deviceId);
+
+    if (await store.read(databaseKeyName) != encodedKey ||
+        await store.read(keyIdName) != keyId ||
+        await store.read(deviceIdName) != deviceId) {
+      await store.delete(databaseKeyName);
+      await store.delete(keyIdName);
+      await store.delete(deviceIdName);
+      throw StateError('Recovered clinical key could not be persisted safely.');
+    }
+  }
+
+  static List<int> _decodeBytes(Object? value, String field) {
+    if (value is! String) {
+      throw FormatException('Clinical recovery field $field is missing.');
+    }
+    try {
+      return base64Url.decode(base64Url.normalize(value));
+    } on FormatException {
+      throw FormatException('Clinical recovery field $field is invalid.');
+    }
+  }
+}
