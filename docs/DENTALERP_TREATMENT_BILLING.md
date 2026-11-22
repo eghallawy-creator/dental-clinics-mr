@@ -9,7 +9,7 @@ The workflow comparison is based on the user-supplied `dental-erp.zip` snapshot 
 3. An authorized billing user selects 1–25 completed items for one patient.
 4. The server calculates the total from persisted `FeeMru` values, creates one invoice and links all selected items inside one SERIALIZABLE transaction.
 5. Each treatment item is locked from later status edits once billed. A tenant-aware composite foreign key prevents an item in one clinic from referencing an invoice in another.
-6. Invoice detail shows its treatment lines and payment history. Each payment can be opened as a stable, read-only receipt using the full payment UUID as its reference.
+6. Invoice detail shows its treatment lines and payment history. Each payment can be opened as a stable, read-only receipt using the full payment UUID as its reference.\n7. Check-in/check-out persist arrival and departure timestamps. The booking-role waiting-room queue lists only currently checked-in patients, ordered by arrival, with a calculated wait duration where the timestamp exists.
 
 ## Security boundaries
 - Uses existing RLS-protected `TreatmentPlanItems`, `Invoices` and `Payments` relations; no new tenant-owned table is added.
@@ -26,12 +26,12 @@ The workflow comparison is based on the user-supplied `dental-erp.zip` snapshot 
 ## Not yet implemented
 - Multiple refunds and refund accounting ledger.
 - PDF/print receipt layout and cashier drawer reconciliation.
-- Appointment waitlist/queue persistence and notification automation.
+- Persistent appointment waitlist, cancellation matching, SMS reminders and notification automation. The current queue is a live view of checked-in appointments, not a waitlist.
 - Insurance policies, pre-authorization and claims.
 - Production schema baseline, migration runner, RLS merge, live backup/restore and real-device clinical acceptance.
 
 ## Validation required
-- Backend unit tests and synthetic PostgreSQL API smoke.
+- Backend unit tests and synthetic PostgreSQL API smoke, including queue entry on check-in, removal on check-out and clinic isolation.
 - Two-clinic read/write and FK isolation, including a direct database cross-tenant FK attempt.
 - Concurrent invoice creation with the same item set and operation UUID.
 - Migration rehearsal on a clean and an existing PostgreSQL 17 database.
