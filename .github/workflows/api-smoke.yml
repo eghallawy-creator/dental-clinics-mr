@@ -109,9 +109,13 @@ jobs:
           done
           docker logs dental-seaweedfs
           exit 1
+      - name: Set up Python for S3 smoke client
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Verify SeaweedFS SSE-S3 bucket before API tests
         run: |
-          python3 -m pip install --user boto3
+          python3 -m pip install boto3
           export S3_ENDPOINT=http://127.0.0.1:8333
           export S3_BUCKET=dental-synthetic-lab
           python3 infra/seaweedfs-lab/smoke_s3.py
