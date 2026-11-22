@@ -9,6 +9,8 @@ plus PostgreSQL row-level security as the database boundary. The ordered RLS bou
 - `20261121_postgres_rls_tenant_isolation.sql` for clinical tables and platform identity/audit.
 - `20261122_platform_subscription_management.sql` for the plan/subscription schema.
 - `20261122_platform_subscription_rls.sql` for platform-only plan/subscription access and restricted first-owner provisioning.
+- `20261122_powersync_device_security.sql` for tenant-scoped trusted devices and append-only sync receipts.
+- `20261122_audit_append_only.sql` for append-only clinical audit, platform audit and sync receipt permissions.
 
 - Each protected table uses `ENABLE ROW LEVEL SECURITY` and
   `FORCE ROW LEVEL SECURITY`.
@@ -36,24 +38,28 @@ staff and clinic provisioning, subscription assignment/cancellation, appointment
 
 - `dental_root`: database provisioning only.
 - `dental_migrator`: owns schema objects and applies migrations.
-- `dental_app`: runtime login only; no SUPERUSER, BYPASSRLS, ownership,
-  schema CREATE or membership in privileged roles.
+- `dental_app`: runtime login only; no SUPERUSER, BYPASSRLS, CREATEDB,
+  CREATEROLE, REPLICATION, database ownership, schema CREATE, migrator/definer
+  membership or membership in privileged built-in PostgreSQL roles.
 - `dental_auth_definer`: NOLOGIN BYPASSRLS; column-level reads and seven
   fixed-search-path SECURITY DEFINER functions for HMAC context validation,
   secret-presence checks, exact-email login lookup, platform-only grouped staff
   counts and a boolean-only platform duplicate-email check. Their search path pins `pg_temp` last.
 
-The API startup guard checks role flags, object ownership, the exact
-PERMISSIVE/RESTRICTIVE policy structure, unknown ClinicId-bearing tables, and
-the allowlist of executable SECURITY DEFINER functions. It refuses to serve
-traffic if these checks drift.
+The API startup guard checks role attributes and privileged memberships, object
+ownership, the exact PERMISSIVE/RESTRICTIVE policy structure, unknown
+ClinicId-bearing tables, the allowlist of executable SECURITY DEFINER functions,
+and effective privileges on append-only evidence tables. The API may SELECT and
+INSERT clinical/platform audit events and sync receipts, but cannot UPDATE,
+DELETE or TRUNCATE them. It refuses to serve traffic if these checks drift.
 
 CI additionally runs the pinned pgrls auditor against the disposable PostgreSQL
 17 database. It lints the live catalog and runs Z3 anonymous-read, cross-tenant
 SELECT/write and view-reachability proofs using
 `public.dental_current_clinic_id` as the project auth helper.
 The direct HMAC-aware PostgreSQL smoke tests remain authoritative for the
-application's custom transaction context.
+application's custom transaction context. They also attempt forbidden audit and
+sync-evidence mutations and require PostgreSQL to reject them.
 
 ## Still required before clinical use
 
