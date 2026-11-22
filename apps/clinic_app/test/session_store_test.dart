@@ -20,6 +20,12 @@ class MemorySecureStore implements SecureKeyValueStore {
 
 void main() {
   group('DentalSessionStore', () {
+    test('validates API URLs before authentication requests', () {
+      expect(DentalSessionStore.isAllowedApiBaseUrl('https://api.example.test'), isTrue);
+      expect(DentalSessionStore.isAllowedApiBaseUrl('http://127.0.0.1:5000'), isTrue);
+      expect(DentalSessionStore.isAllowedApiBaseUrl('http://api.example.test'), isFalse);
+      expect(DentalSessionStore.isAllowedApiBaseUrl('https://'), isFalse);
+    });
     test('normalizes and persists an HTTPS API origin with the access token',
         () async {
       final storage = MemorySecureStore();
