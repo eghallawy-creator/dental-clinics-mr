@@ -169,39 +169,91 @@ class _DentalAppState extends State<DentalApp> {
   Future<void> addPatient() async {
     final name = TextEditingController();
     final phone = TextEditingController();
-    final result = await showDialog<Map<String, String>>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('تسجيل مريض'),
-        content: SizedBox(width: 390, child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: name, decoration: const InputDecoration(labelText: 'اسم المريض')),
-            const SizedBox(height: 12),
-            TextField(controller: phone, decoration: const InputDecoration(labelText: 'رقم الهاتف')),
-          ],
-        )),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(context, {'name': name.text, 'phone': phone.text}), child: const Text('حفظ')),
-        ],
-      ),
-    );
-    if (result == null) return;
-    if (result['name']!.trim().isEmpty) {
-      message('اسم المريض مطلوب');
-      return;
-    }
+    final operationId = newOperationId();
+    String? saveError;
+    bool sending = false;
+    bool attempted = false;
+
     try {
-      await api!.call('POST', '/api/v1/patients', {
-        'operationId': newOperationId(),
-        'name': result['name'],
-        'phone': result['phone'],
-      });
-      message('تم تسجيل المريض التجريبي');
-      await refresh();
-    } catch (exception) {
-      message('لم يتم الحفظ: ' + exception.toString());
+      final saved = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, redraw) => AlertDialog(
+            title: const Text('تسجيل مريض'),
+            content: SizedBox(
+              width: 390,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: name,
+                    enabled: !attempted,
+                    decoration: const InputDecoration(labelText: 'اسم المريض'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: phone,
+                    enabled: !attempted,
+                    decoration: const InputDecoration(labelText: 'رقم الهاتف'),
+                  ),
+                  if (saveError != null) ...[
+                    const SizedBox(height: 8),
+                    Text(saveError!, style: const TextStyle(color: Colors.red)),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: sending
+                    ? null
+                    : () => Navigator.pop(dialogContext, false),
+                child: const Text('إلغاء'),
+              ),
+              FilledButton(
+                onPressed: sending
+                    ? null
+                    : () async {
+                        if (name.text.trim().isEmpty) {
+                          redraw(() => saveError = 'اسم المريض مطلوب');
+                          return;
+                        }
+                        redraw(() {
+                          sending = true;
+                          attempted = true;
+                          saveError = null;
+                        });
+                        try {
+                          await api!.call('POST', '/api/v1/patients', {
+                            'operationId': operationId,
+                            'name': name.text.trim(),
+                            'phone': phone.text.trim(),
+                          });
+                          if (dialogContext.mounted) {
+                            Navigator.pop(dialogContext, true);
+                          }
+                        } catch (exception) {
+                          if (dialogContext.mounted) {
+                            redraw(() => saveError =
+                                'لم يتم تأكيد الحفظ. أعد المحاولة دون تغيير البيانات: ' +
+                                exception.toString());
+                          }
+                        } finally {
+                          if (dialogContext.mounted) {
+                            redraw(() => sending = false);
+                          }
+                        }
+                      },
+                child: Text(sending ? 'جارٍ الحفظ' : 'حفظ'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (saved == true && mounted) {
+        message('تم تسجيل المريض التجريبي');
+        await refresh();
+      }
     } finally {
       name.dispose();
       phone.dispose();
@@ -309,11 +361,12 @@ class _DentalAppState extends State<DentalApp> {
   Future<void> addVisit(Map<String, dynamic> patient) async {
     final tooth = TextEditingController();
     final note = TextEditingController();
-    // One stable id per dialog: retries after an ambiguous network response
-    // reuse the same id instead of creating a duplicate clinical visit.
+    // One stable id per dialog: retry the exact same payload after an
+    // ambiguous network response; changing the payload requires a new dialog.
     final operationId = newOperationId();
     String? saveError;
     bool sending = false;
+    bool attempted = false;
 
     try {
       final saved = await showDialog<bool>(
@@ -328,6 +381,7 @@ class _DentalAppState extends State<DentalApp> {
                 children: [
                   TextField(
                     controller: tooth,
+                    enabled: !attempted,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
                       labelText: 'رقم السن FDI (مثل 36)',
@@ -336,6 +390,7 @@ class _DentalAppState extends State<DentalApp> {
                   const SizedBox(height: 12),
                   TextField(
                     controller: note,
+                    enabled: !attempted,
                     maxLines: 4,
                     decoration: const InputDecoration(
                       labelText: 'ملاحظة طبية تجريبية',
@@ -370,6 +425,7 @@ class _DentalAppState extends State<DentalApp> {
 
                         redraw(() {
                           sending = true;
+                          attempted = true;
                           saveError = null;
                         });
                         try {
@@ -385,7 +441,8 @@ class _DentalAppState extends State<DentalApp> {
                         } catch (exception) {
                           if (dialogContext.mounted) {
                             redraw(() => saveError =
-                                'تعذر حفظ الجلسة: ' + exception.toString());
+                                'لم يتم تأكيد حفظ الجلسة. أعد المحاولة دون تغيير البيانات: ' +
+                                exception.toString());
                           }
                         } finally {
                           if (dialogContext.mounted) {
