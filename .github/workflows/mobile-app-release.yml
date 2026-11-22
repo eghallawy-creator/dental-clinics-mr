@@ -62,13 +62,15 @@ jobs:
       - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18
         with:
           ruby-version: "3.3.14"
-          bundler-cache: true
+          bundler-cache: false
       - name: Verify release inputs are present
         shell: bash
         run: |
           set -euo pipefail
+          git ls-files --error-unmatch Gemfile.lock apps/clinic_app/pubspec.lock
           test -f apps/clinic_app/pubspec.lock
           test -f Gemfile.lock
+          bundle install --deployment --jobs 4 --retry 3
           test -n "$API_BASE_URL"
           test -n "$ANDROID_KEYSTORE_BASE64"
           test -n "$ANDROID_STORE_PASSWORD"
@@ -126,13 +128,15 @@ jobs:
       - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18
         with:
           ruby-version: "3.3.14"
-          bundler-cache: true
+          bundler-cache: false
       - name: Verify release inputs are present
         shell: bash
         run: |
           set -euo pipefail
+          git ls-files --error-unmatch Gemfile.lock apps/clinic_app/pubspec.lock
           test -f apps/clinic_app/pubspec.lock
           test -f Gemfile.lock
+          bundle install --deployment --jobs 4 --retry 3
           test -n "$API_BASE_URL"
           test -n "$APP_STORE_CONNECT_API_KEY_ID"
           test -n "$APP_STORE_CONNECT_ISSUER_ID"
