@@ -13,9 +13,11 @@ SDK ^3.10.0; this branch aligns the app's minimum Dart SDK with that requirement
 Its documented native encryption setup requires SQLite3MultipleCiphers
 (sqlite3mc) or SQLCipher. The app now has an encrypted clinical PowerSync schema
 for the twelve example streams, plus a local-only conflict table. The schema is
-opened with a random 256-bit key held in OS secure storage. Automated tests use
-synthetic records only; the app's main login/workflow UI is not yet connected to
-this clinical database.
+opened with a random 256-bit key held in OS secure storage. The Flutter login,
+restore, logout and foreground/background lifecycle are connected to the
+clinical session coordinator when POWER_SYNC_ENDPOINT is configured. Automated
+tests use synthetic records only; no device-level clinical acceptance run has
+been completed.
 
 The Service supports Sync Streams (edition 3), PostgreSQL replication and
 PostgreSQL bucket storage. It is kept as a pinned runtime component; the
@@ -139,8 +141,9 @@ Trusted-device and offline-lease foundations are now present:
   Its timestamp is monotonic and consumed once to prevent request replay.
 - The API issues a device-specific HMAC-SHA256 offline lease using the scoped
   clinic/user/role proof secret, with a 12-hour maximum lifetime,
-  clinic/user/device/role claims and a narrow offline write scope. Owner, dentist and reception roles
-  owner/dentist leases may create/update patients and append visits offline; reception may create/update patients only; assistant and accountant leases are read-only.
+  clinic/user/device/role claims and a narrow offline write scope. Owners and
+  dentists may create/update patients and append visits offline; reception may
+  create/update patients only; assistants and accountants are read-only.
 - Separate PowerSync download credentials are short-lived (5 minutes), RS256-signed
   by the server's private key, device-bound, and verifiable through the public JWKS
   endpoint. The private key is permission-checked and never returned by the API.
