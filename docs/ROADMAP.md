@@ -12,8 +12,21 @@
 - [ ] MFA, refresh-token rotation, secure onboarding, full device/session revocation and audit coverage.
 - [x] Executable Drift and PowerSync local-only synthetic SQLite labs (UNENCRYPTED).
 - [x] Experimental OS-backed device key store for a non-clinical test key only.
-- [x] Local-only restic backup/check/restore drill using an auto-generated fake fixture.
-- [ ] Encrypted offline-first clinical store and durable outbox. Secure token storage does NOT encrypt the SQLite clinical database.
+- [x] Separate five-minute, clinic/role-scoped PowerSync JWT issuer and audit trail (review branch; Service is not deployed).
+- [x] Opt-in PowerSync 1.29.1 PostgreSQL storage and role-filtered Sync Streams configuration examples.
+- [x] Encrypted clinical PowerSync schema foundation (11 synced local tables across 12 role-filtered streams + local-only conflict and sync-readiness tables; synthetic tests only).
+- [x] OS secure-storage clinical DB key vault and AES-256-GCM recovery bundle; encrypted database-file restore test (synthetic data only).
+- [x] Patient-only API-backed PowerSync upload lane with tenant-scoped replay receipts, optimistic version checks and durable local conflict preservation.
+- [x] Added real PostgreSQL CI stream-query test for two clinics/five roles (awaiting successful GitHub Actions execution).
+- [x] Trusted-device registry with encrypted clinic/user/role-scoped HMAC proof keys, owner listing/revocation and replay-resistant offline lease issuance (12-hour maximum).
+- [x] Flutter offline lease signature/identity/role/expiry verifier and mandatory database-open authorization callback.
+- [x] Wire ClinicalSyncSession into Flutter login/restore/logout with offline restart, scoped encrypted database, local patient/visit/appointment/invoice reads and patient-only offline create/edit (POWER_SYNC_ENDPOINT build flag required).
+- [x] Chunked AES-256-GCM clinical backup/restore helper with clinic-bound AAD and synthetic multi-chunk/tamper tests.
+- [x] Add first-sync readiness gate and five-minute lease monitor; renew online leases before expiry and lock offline access when the 12-hour lease expires.
+- [ ] Validate PowerSync Service YAML and streams using the pinned Service runtime.
+- [ ] Extend transactional uploads to appointments, visits, billing, alerts, odontogram, treatment plans and lab cases.
+- [ ] Run Android/iOS/Windows acceptance tests for offline restart, lease expiry, revocation, conflict handling and recovery.
+- [ ] Production key rotation/migration, encrypted backup/restore orchestration and recovery-code UX.
 - [x] Prototype UUID retry guards for patients, appointments, invoices, payments, tooth findings.
 - [x] Finbuckle signed-claim tenant resolution and EF global filters on clinic-owned entities (draft; CI/security review pending).
 - [ ] Audit all filter bypasses, raw SQL and cross-tenant foreign-key paths before production.
