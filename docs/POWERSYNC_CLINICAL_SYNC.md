@@ -44,8 +44,10 @@ Base64URL-encoded from the exact UTF-8 bytes of the separate signing secret.
 
 infra/powersync-clinical/sync-config.yaml.example contains role-filtered
 streams for the current clinic-owned entities. Every stream is filtered by
-the signed clinic parameter. The Staff stream projects only non-secret fields.
-Platform administration, audit metadata and synthetic image bytes are excluded.
+the signed clinic parameter. The dentist-resource stream projects only active dentist IDs and names, the
+chair stream only active chair IDs and names, and the billing patient stream
+only patient IDs and names. Platform administration, audit metadata and
+synthetic image bytes are excluded.
 
 The queries use the current EF Core table and column names (quoted PascalCase).
 They remain examples until verified against a PostgreSQL database built from
