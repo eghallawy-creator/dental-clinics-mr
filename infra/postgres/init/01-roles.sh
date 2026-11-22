@@ -70,6 +70,26 @@ BEGIN
         EXECUTE format('REVOKE %I FROM dental_migrator', item.rolname);
     END LOOP;
 
+    -- No non-superuser role may assume either privileged login. Remove incoming
+    -- memberships as well as the outbound memberships checked above.
+    FOR item IN
+        SELECT DISTINCT member_role.rolname
+        FROM pg_auth_members membership
+        JOIN pg_roles member_role ON member_role.oid = membership.member
+        WHERE membership.roleid = 'dental_app'::regrole
+    LOOP
+        EXECUTE format('REVOKE dental_app FROM %I', item.rolname);
+    END LOOP;
+
+    FOR item IN
+        SELECT DISTINCT member_role.rolname
+        FROM pg_auth_members membership
+        JOIN pg_roles member_role ON member_role.oid = membership.member
+        WHERE membership.roleid = 'dental_migrator'::regrole
+    LOOP
+        EXECUTE format('REVOKE dental_migrator FROM %I', item.rolname);
+    END LOOP;
+
     FOR item IN
         SELECT DISTINCT member_role.rolname
         FROM pg_auth_members membership
