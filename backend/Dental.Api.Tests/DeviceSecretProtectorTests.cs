@@ -68,8 +68,7 @@ public sealed class DeviceSecretProtectorTests
         Assert.Throws<InvalidOperationException>(
             () => DeviceSecretProtector.Unprotect(tampered, Configuration()));
 
-        var otherKey = Base64UrlEncoder.Encode(
-            Encoding.UTF8.GetBytes("Different_32_byte_device_master_key"));
+        var otherKey = Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(32));
         Assert.Throws<InvalidOperationException>(
             () => DeviceSecretProtector.Unprotect(
                 new TrustedDevice
