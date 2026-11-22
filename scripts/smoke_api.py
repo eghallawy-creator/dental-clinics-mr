@@ -263,6 +263,48 @@ created_offline = call("GET", "/api/v1/patients/" + offline_patient_id, a)[1]
 assert created_offline["name"] == "FAKE OFFLINE PATIENT"
 assert created_offline["version"] == 1
 
+# The upload contract is an explicit field allowlist; client-supplied security
+# fields, nested values and malformed scalar types must fail closed.
+forged_patient_id = str(uuid.uuid4())
+forged_put = dict(offline_put)
+forged_put["opId"] = 10
+forged_put["id"] = forged_patient_id
+forged_put["data"] = dict(
+    offline_put["data"],
+    operation_id=str(uuid.uuid4()),
+    password_hash="must-never-be-accepted",
+)
+code, forged_result = call("POST", "/api/v1/sync/upload", a, {
+    "clientId": offline_client_id, "deviceId": device_id, "operations": [forged_put]
+})
+expect(422, code, "PowerSync rejects fields outside the patient upload allowlist")
+assert forged_result["error"] == "invalid_offline_patient_payload"
+expect(404, call("GET", "/api/v1/patients/" + forged_patient_id, a)[0],
+       "rejected PowerSync payload creates no patient")
+
+malformed_phone_put = dict(offline_put)
+malformed_phone_put["opId"] = 11
+malformed_phone_put["id"] = str(uuid.uuid4())
+malformed_phone_put["data"] = dict(
+    offline_put["data"], operation_id=str(uuid.uuid4()), phone=["not", "a", "string"]
+)
+code, malformed_phone_result = call("POST", "/api/v1/sync/upload", a, {
+    "clientId": offline_client_id, "deviceId": device_id, "operations": [malformed_phone_put]
+})
+expect(422, code, "PowerSync rejects malformed phone JSON types")
+
+duplicate_op_a = dict(offline_put)
+duplicate_op_b = dict(offline_put)
+duplicate_op_a["opId"] = duplicate_op_b["opId"] = 12
+duplicate_op_a["id"] = str(uuid.uuid4())
+duplicate_op_b["id"] = str(uuid.uuid4())
+duplicate_op_a["data"] = dict(offline_put["data"], operation_id=str(uuid.uuid4()))
+duplicate_op_b["data"] = dict(offline_put["data"], operation_id=str(uuid.uuid4()))
+expect(400, call("POST", "/api/v1/sync/upload", a, {
+    "clientId": offline_client_id, "deviceId": device_id,
+    "operations": [duplicate_op_a, duplicate_op_b]
+})[0], "PowerSync rejects duplicate operation sequence IDs in one batch")
+
 offline_patch = {
     "opId": 2,
     "op": "PATCH",
@@ -272,6 +314,14 @@ offline_patch = {
     "previousValues": {"version": 1},
 }
 patch_batch = {"clientId": offline_client_id, "deviceId": device_id, "operations": [offline_patch]}
+
+malformed_patch = dict(offline_patch)
+malformed_patch["opId"] = 20
+malformed_patch["data"] = {"name": "FAKE INVALID PATCH", "password_hash": "not-allowed"}
+expect(422, call("POST", "/api/v1/sync/upload", a, {
+    "clientId": offline_client_id, "deviceId": device_id,
+    "operations": [malformed_patch]
+})[0], "PowerSync rejects unknown fields in patient PATCH")
 expect(200, call("POST", "/api/v1/sync/upload", a, patch_batch)[0],
        "PowerSync patient update applies with matching base version")
 expect(200, call("POST", "/api/v1/sync/upload", a, patch_batch)[0],
