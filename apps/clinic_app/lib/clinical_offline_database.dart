@@ -173,6 +173,13 @@ class ClinicalOfflineDatabase {
   ps.PowerSyncDatabase get database =>
       _database ?? (throw StateError('Clinical database is not open.'));
 
+  static Future<bool> hasDatabaseArtifacts(String databasePath) async {
+    return await File(databasePath).exists() ||
+        await File('$databasePath-wal').exists() ||
+        await File('$databasePath-shm').exists() ||
+        await File('$databasePath-journal').exists();
+  }
+
   Future<void> open() async {
     if (_database != null) {
       throw StateError('Clinical database is already open.');
@@ -181,10 +188,7 @@ class ClinicalOfflineDatabase {
     await authorizeOpen();
     final file = File(path);
     await file.parent.create(recursive: true);
-    final databaseArtifactsExist = await file.exists() ||
-        await File('$path-wal').exists() ||
-        await File('$path-shm').exists() ||
-        await File('$path-journal').exists();
+    final databaseArtifactsExist = await hasDatabaseArtifacts(path);
     final keys = await keyVault.loadOrCreate(
       databaseFileExists: databaseArtifactsExist,
     );
