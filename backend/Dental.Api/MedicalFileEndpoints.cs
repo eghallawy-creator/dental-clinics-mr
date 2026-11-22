@@ -68,6 +68,19 @@ public static class MedicalFileEndpoints
         return false;
     }
 
+    public static bool IsCompatibleFileName(string fileName, string contentType)
+    {
+        var extension = Path.GetExtension(fileName).ToLowerInvariant();
+        return contentType switch
+        {
+            "image/png" => extension == ".png",
+            "image/jpeg" => extension is ".jpg" or ".jpeg",
+            "application/pdf" => extension == ".pdf",
+            "application/dicom" => extension is ".dcm" or ".dicom",
+            _ => false
+        };
+    }
+
     public static string? NormalizeFileName(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw) || raw.Length > 512)
@@ -194,6 +207,8 @@ public static class MedicalFileEndpoints
 
             if (!TryDetectContentType(bytes, out var detectedType))
                 return Results.BadRequest(new { error = "unsupported_or_invalid_file_signature" });
+            if (!IsCompatibleFileName(fileName, detectedType))
+                return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
 
             var suppliedType = context.Request.ContentType?.Split(';', 2)[0].Trim().ToLowerInvariant();
             var dicomOctetStream = detectedType == "application/dicom" &&
