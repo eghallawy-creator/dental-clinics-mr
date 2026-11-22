@@ -170,7 +170,8 @@ platform :ios do
       api_key: api_key
     )
 
-    profile_name = lane_context[SharedValues::SIGH_PROFILE_NAME]
+    profile_mapping = lane_context[SharedValues::MATCH_PROVISIONING_PROFILE_MAPPING] || {}
+    profile_name = profile_mapping[bundle_id]
     UI.user_error!("Fastlane match did not install an App Store provisioning profile.") if profile_name.to_s.empty?
 
     update_code_signing_settings(
