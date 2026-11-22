@@ -25,6 +25,31 @@ for index, match in enumerate(matches):
 if len(streams) != 12:
     raise SystemExit(f"FAIL: expected 12 streams, found {len(streams)}")
 
+SCHEMA = Path(__file__).resolve().parents[1] / "apps/clinic_app/lib/clinical_offline_database.dart"
+schema_text = SCHEMA.read_text(encoding="utf-8")
+table_matches = list(re.finditer(
+    r"ps\\.Table(?:\\.localOnly)?\\(\\s*'([a-z][a-z0-9_]*)'",
+    schema_text,
+))
+local_tables = {}
+local_only_tables = set()
+for index, match in enumerate(table_matches):
+    table_name = match.group(1)
+    end = table_matches[index + 1].start() if index + 1 < len(table_matches) else len(schema_text)
+    table_block = schema_text[match.start():end]
+    columns = {"id"} | set(re.findall(
+        r"ps\\.Column\\.(?:text|integer)\\('([a-z][a-z0-9_]*)'\\)",
+        table_block,
+    ))
+    local_tables[table_name] = columns
+    if ".localOnly" in match.group(0):
+        local_only_tables.add(table_name)
+
+if "sync_conflicts" not in local_only_tables:
+    raise SystemExit("FAIL: sync_conflicts must remain a local-only table")
+
+stream_table_names = set()
+
 for name, block in streams.items():
     if "auto_subscribe: true" not in block or "query: |" not in block:
         raise SystemExit(f"FAIL: {name} must be an auto-subscribed SQL stream")
@@ -62,10 +87,34 @@ for name, block in streams.items():
     }
     if expected_aliases.get(source_alias.group(1)) != source_alias.group(2):
         raise SystemExit(f"FAIL: {name} has an unexpected PowerSync table alias")
+    table_name = source_alias.group(2)
+    stream_table_names.add(table_name)
     query = block.split("query: |", 1)[1]
     select_part = query.split("FROM", 1)[0]
+    selected_columns = {"id"} | set(re.findall(
+        r"\\bAS\\s+([a-z][a-z0-9_]*)",
+        select_part,
+        re.IGNORECASE,
+    ))
+    if table_name not in local_tables:
+        raise SystemExit(f"FAIL: {name} targets a table missing from the Flutter schema")
+    missing_columns = selected_columns - local_tables[table_name]
+    if missing_columns:
+        raise SystemExit(
+            f"FAIL: {name} selects columns missing from {table_name}: "
+            + ", ".join(sorted(missing_columns))
+        )
     if re.search(r"\bSELECT\s+\*", select_part, re.IGNORECASE):
         raise SystemExit(f"FAIL: {name} must use an explicit column projection")
+
+sync_local_tables = set(local_tables) - local_only_tables
+if stream_table_names != sync_local_tables:
+    missing = sorted(sync_local_tables - stream_table_names)
+    unexpected = sorted(stream_table_names - sync_local_tables)
+    raise SystemExit(
+        "FAIL: PowerSync stream tables do not match the Flutter schema; "
+        f"missing={missing}, unexpected={unexpected}"
+    )
 
 for forbidden in (
     "PasswordHash",
