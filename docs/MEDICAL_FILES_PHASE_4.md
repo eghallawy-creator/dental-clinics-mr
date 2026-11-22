@@ -44,6 +44,7 @@ The selected tus implementation is tusdotnet 2.12.0 using its built-in disk stor
 - In production, set MedicalStorage__TusStagingVolumeEncrypted=true only after the operator verifies the underlying disk encryption. This setting is an attestation, not a cryptographic measurement.
 - In the current deployment shape, run one API replica against the staging directory. Horizontal scale-out requires a shared persistent RWX filesystem with verified atomic file-lock semantics or a distributed tus lock provider; never point multiple replicas at unrelated local disks.
 - Incomplete uploads expire after 24 hours. A hosted cleanup service removes expired incomplete uploads. Finalized or rejected staging files are deleted after their streams are closed.
+- API upload throttles are partitioned by signed clinic and actor: 180 TUS requests/minute (enough for 1 MiB chunks) and 10 direct uploads/minute. These request limits are not storage quotas; configure filesystem capacity limits and alerts, and implement per-clinic staging/object quotas before production.
 
 ## HTTPS and trusted reverse proxies
 
@@ -158,6 +159,7 @@ The full API workflow additionally applies the PostgreSQL migrations, starts Cla
 
 - GitHub Actions must pass for both api-smoke.yml and seaweedfs-lab-ci.yml. The API smoke suite covers TUS checksum mismatch (460), stale offset (409), invalid PATCH media type (415), oversize uploads (413), incomplete finalization (409), direct/TUS filename-signature mismatch (415), cross-clinic access and ClamAV EICAR rejection. Flutter unit tests cover missing, malformed and unexpected Upload-Offset responses. A code change or a configured workflow is not proof of a passing runtime test.
 - Before production, replace OpenBao dev mode with HA Raft + TLS and validate key snapshot recovery.
+- Before production, implement and test per-clinic staging/object quotas, concurrent-upload limits and low-disk alerts; request throttling alone does not prevent an authenticated clinic from exhausting shared storage.
 - Before horizontal API scale-out, implement and test shared durable tus staging and distributed file locking.
 - Before production, configure SeaweedFS multi-node metadata/data backup and execute a coordinated PostgreSQL + SeaweedFS + OpenBao disaster-recovery exercise.
 - Confirm the deployed SeaweedFS image digest, not only its tag, and keep it pinned in production.
