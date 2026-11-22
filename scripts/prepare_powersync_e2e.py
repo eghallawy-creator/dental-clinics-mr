@@ -77,8 +77,11 @@ def start() -> None:
 
     clinic_a, staff_a = clinic_identity("clinic-a@example.invalid", password)
     clinic_b, staff_b = clinic_identity("clinic-b@example.invalid", password)
+    clinic_a_dentist, staff_a_dentist = clinic_identity("staff-0@example.invalid", password)
     if clinic_a == clinic_b or staff_a == staff_b:
         raise RuntimeError("Synthetic clinics and staff must have distinct IDs")
+    if clinic_a_dentist != clinic_a or staff_a_dentist == staff_a:
+        raise RuntimeError("The synthetic dentist must be a different staff member in clinic A")
 
     lab_password = secrets.token_urlsafe(32)
     pg_uri = (
@@ -110,7 +113,8 @@ def start() -> None:
         rows = [
             (str(uuid.uuid4()), clinic_a, staff_a, "FAKE-CLINIC-A-ONLY"),
             (str(uuid.uuid4()), clinic_b, staff_b, "FAKE-CLINIC-B-ONLY"),
-            (str(uuid.uuid4()), clinic_a, staff_b, "FAKE-CROSS-STAFF-DECOY"),
+            (str(uuid.uuid4()), clinic_a, staff_a_dentist, "FAKE-CLINIC-A-OTHER-STAFF-DECOY"),
+            (str(uuid.uuid4()), clinic_a, staff_b, "FAKE-CROSS-CLINIC-STAFF-DECOY"),
             (str(uuid.uuid4()), clinic_b, staff_a, "FAKE-CROSS-CLINIC-DECOY"),
         ]
         values = ",\n".join(
