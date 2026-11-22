@@ -20,8 +20,11 @@ database after the clinic RLS migration and synthetic tenant bootstrap.
   `dental_app`.
 
 The verifier receives `public.dental_current_clinic_id` as the custom auth
-function. Its identity is treated as the authenticated clinic identity in the
-cross-tenant/write proof. The verifier's output is retained as a CI artifact.
+function. Its output is abstracted as the authenticated clinic identity in the
+cross-tenant/write proof. This proves the policy predicate relative to that
+trusted helper; Z3 does not prove the .NET HMAC implementation or secrecy of
+the signing key. Those are covered separately by the HMAC-aware direct
+PostgreSQL tests. The verifier's output is retained as a CI artifact.
 
 ## Why the upstream pytest fixture is not used directly
 
@@ -58,7 +61,11 @@ and `RlsStartupGuard`. CI does not use `--strict` until those separate
 control-plane predicates have an explicit verifier model.
 
 The linter is configured to fail on error-severity findings. Lower-severity
-findings remain visible in the Markdown/SARIF artifacts for review. Neither
+findings remain visible in the Markdown/SARIF artifacts for review. In
+particular, SEC016 for the NOLOGIN `dental_auth_definer` BYPASSRLS function
+owner and SEC029 for the trusted `dental_migrator` SET ROLE path are intentional
+privileged-role findings; the runtime `dental_app` role must never receive that
+membership. Neither
 static analysis nor synthetic tests replace independent penetration testing,
 a production migration rehearsal, restore drills, privacy/legal review, or
 explicit release approval.
