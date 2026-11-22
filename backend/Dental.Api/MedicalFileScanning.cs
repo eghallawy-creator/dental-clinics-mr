@@ -41,7 +41,7 @@ public sealed class ClamAvMedicalFileScanner(
         await client.ConnectAsync(_options.Host, _options.Port, connectTimeout.Token);
         await using var stream = client.GetStream();
 
-        await stream.WriteAsync("zINSTREAM\\0"u8.ToArray(), scanTimeout.Token);
+        await stream.WriteAsync("zINSTREAM\0"u8.ToArray(), scanTimeout.Token);
 
         const int chunkSize = 64 * 1024;
         var offset = 0;
