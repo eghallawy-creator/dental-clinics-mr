@@ -86,6 +86,12 @@ sync_b_payload = json.loads(base64.urlsafe_b64decode(
 assert sync_b_payload["parameters"]["clinic_id"] == me_b["clinicId"]
 assert sync_b_payload["parameters"]["clinic_id"] != sync_claims["parameters"]["clinic_id"]
 print("PASS: PowerSync tokens are signed, short-lived and clinic-scoped")
+code, sync_audit = call("GET", "/api/v1/audit/events?limit=100", a)
+expect(200, code, "owner can review PowerSync token issuance audit")
+assert any(event["action"] == "sync.token.issued" and
+           event["subject"] == "sync_session" for event in sync_audit)
+assert all("accessToken" not in event and "token" not in event
+           for event in sync_audit), "Sync audit must never contain bearer tokens"
 
 op_id = str(uuid.uuid4())
 data = {"operationId": op_id, "name": "Synthetic Patient A", "phone": "0000"}
