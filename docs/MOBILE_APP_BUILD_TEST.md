@@ -50,7 +50,7 @@ maestro test .maestro/flows/clinic-app-smoke.yaml
 
 ## What the smoke test proves
 
-The flow verifies that the app launches, renders the Arabic login screen and privacy warning, opens the FAKE-only offline lab, and displays its local-storage, PowerSync and device-key test sections. It does not log in to a real backend, use real patient information, prove production encryption, or validate remote synchronization.
+The flow verifies that the app launches, renders the Arabic login screen and privacy warning, opens the FAKE-only offline lab, and checks its local-storage and PowerSync sections. It also creates, verifies and deletes the synthetic device key through the OS-backed secure-storage plugin on each test platform. It does not log in to a real backend, use real patient information, prove production encryption, or validate remote synchronization.
 
 ## Physical-device and store release gates
 
