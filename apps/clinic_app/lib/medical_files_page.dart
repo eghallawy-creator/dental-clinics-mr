@@ -57,7 +57,7 @@ class _MedicalFilesPageState extends State<MedicalFilesPage> {
 
   Future<void> pickAndUpload() async {
     if (!widget.canWrite || uploading) return;
-    final result = await FilePicker.platform.pickFiles(
+    final result = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: const ['png', 'jpg', 'jpeg', 'pdf', 'dcm', 'dicom'],
       allowMultiple: false,
@@ -145,7 +145,7 @@ class _MedicalFilesPageState extends State<MedicalFilesPage> {
       final bytes = await widget.api.downloadBytes(
         '/api/v1/patients/${widget.patientId}/medical-files/${item['id']}',
       );
-      final savedPath = await FilePicker.platform.saveFile(
+      final savedPath = await FilePicker.saveFile(
         dialogTitle: 'حفظ الملف الطبي',
         fileName: item['originalFileName']?.toString() ?? 'medical-file',
         bytes: bytes,
