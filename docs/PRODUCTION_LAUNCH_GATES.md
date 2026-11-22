@@ -343,3 +343,8 @@ The following are explicit NO-GO items until evidence is attached to the release
 - Production DNS, certificates, secret injection, monitoring, alert routing, incident response, privacy/legal review and a signed clinic pilot acceptance are not supplied by repository code and cannot be inferred.
 
 No real patient data may be loaded until every gate above has an owner, test evidence, restore evidence and explicit release approval.
+
+
+### Reverse-proxy trust boundary
+
+The API processes X-Forwarded-For and X-Forwarded-Proto only from IP literals explicitly configured in ForwardedHeaders:KnownProxies. Assign Caddy a stable private IP on the production network and inject that exact address as ForwardedHeaders__KnownProxies__0. Do not trust an entire public network, use wildcard proxies, or accept forwarded headers from arbitrary clients. If the list is empty, forwarded headers are ignored; HTTPS-only medical upload endpoints therefore fail closed until the proxy address is configured. Keep the API bound to the private application network and do not publish its port directly to the Internet.
