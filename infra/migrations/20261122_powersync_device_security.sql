@@ -56,7 +56,10 @@ BEGIN
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public."TrustedDevices"'::regclass AND conname = 'CK_TrustedDevices_SecretKeyVersion') THEN
         ALTER TABLE public."TrustedDevices" ADD CONSTRAINT "CK_TrustedDevices_SecretKeyVersion"
-            CHECK ("SecretKeyVersion" ~ '^v[1-9][0-9]{0,14}$') NOT VALID;
+            CHECK (char_length("SecretKeyVersion") BETWEEN 2 AND 16
+                   AND left("SecretKeyVersion", 1) = 'v'
+                   AND substring("SecretKeyVersion" from 2) ~ '^[1-9][0-9]{0,14}'
+                   AND regexp_replace(substring("SecretKeyVersion" from 2), '[0-9]', '', 'g') = '') NOT VALID;
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public."TrustedDevices"'::regclass AND conname = 'CK_TrustedDevices_SecretEnvelope') THEN
         ALTER TABLE public."TrustedDevices" ADD CONSTRAINT "CK_TrustedDevices_SecretEnvelope"
@@ -78,7 +81,8 @@ BEGIN
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public."SyncOperationReceipts"'::regclass AND conname = 'CK_SyncOperationReceipts_PayloadSha256') THEN
         ALTER TABLE public."SyncOperationReceipts" ADD CONSTRAINT "CK_SyncOperationReceipts_PayloadSha256"
-            CHECK ("PayloadSha256" ~ '^[0-9A-F]{64}$') NOT VALID;
+            CHECK (char_length("PayloadSha256") = 64
+                   AND regexp_replace("PayloadSha256", '[0-9A-F]', '', 'g') = '') NOT VALID;
     END IF;
 END
 $$;
