@@ -4,7 +4,7 @@
 
 This phase adds a private medical-file pipeline on top of the existing MedicalFiles metadata/RLS layer:
 
-1. SeaweedFS S3 remains the durable object store. The API uses random object keys and streams data rather than buffering a second copy in memory.
+1. SeaweedFS S3 remains the durable object store. The API uses random object keys. TUS finalization streams from private staging into SeaweedFS; the direct multipart endpoint keeps one bounded 64 MiB payload in memory.
 2. tus 1.0 resumable uploads are staged in a persistent, private directory outside wwwroot; they are not visible in MedicalFiles until finalization succeeds.
 3. ClamAV scans the staged stream before any object is promoted to SeaweedFS. Scanner errors fail closed; the staged upload is retained for retry when the scanner is unavailable.
 4. SeaweedFS S3 uses SSE-KMS backed by OpenBao Transit. The SeaweedFS process authenticates with a narrowly scoped AppRole, not the OpenBao root token.
@@ -24,7 +24,7 @@ Endpoint base:
 - DELETE terminates an abandoned partial upload.
 - POST /{uploadId}/finalize with {"operationId":"..."} performs signature validation, ClamAV scanning, SHA-256 calculation, SSE-KMS object promotion and an RLS-protected metadata insert.
 
-Metadata keys are clinicId, patientId, actorId, operationId, filename and contentType. The API checks these values against the authenticated user and route on every tus request. A clinic cannot inspect or resume another clinic's upload.
+Metadata keys are clinicId, patientId, actorId, operationId, filename and contentType. The API checks these values against the authenticated user and route on every tus request. A clinic cannot inspect or resume another clinic's upload. The server checks file magic bytes and requires the filename extension to match the detected media type (PNG, JPEG, PDF or DICOM); client-supplied MIME types are not trusted.
 
 The current maximum file size remains **64 MiB**, matching the existing medical-file API contract. The tus server advertises creation, checksum, expiration and termination; it does not enable concatenation or deferred upload length. Chunk checksums use the protocol-required SHA-1 extension; the final stored file is independently hashed with SHA-256 and that digest is persisted in PostgreSQL.
 
@@ -154,7 +154,7 @@ The full API workflow additionally applies the PostgreSQL migrations, starts Cla
 
 ## Acceptance gates and remaining operational work
 
-- GitHub Actions must pass for both api-smoke.yml and seaweedfs-lab-ci.yml. The API smoke suite covers TUS checksum mismatch (460), stale offset (409), invalid PATCH media type (415), oversize uploads (413), incomplete finalization (409), cross-clinic access and ClamAV EICAR rejection. A code change or a configured workflow is not proof of a passing runtime test.
+- GitHub Actions must pass for both api-smoke.yml and seaweedfs-lab-ci.yml. The API smoke suite covers TUS checksum mismatch (460), stale offset (409), invalid PATCH media type (415), oversize uploads (413), incomplete finalization (409), direct/TUS filename-signature mismatch (415), cross-clinic access and ClamAV EICAR rejection. Flutter unit tests cover missing, malformed and unexpected Upload-Offset responses. A code change or a configured workflow is not proof of a passing runtime test.
 - Before production, replace OpenBao dev mode with HA Raft + TLS and validate key snapshot recovery.
 - Before horizontal API scale-out, implement and test shared durable tus staging and distributed file locking.
 - Before production, configure SeaweedFS multi-node metadata/data backup and execute a coordinated PostgreSQL + SeaweedFS + OpenBao disaster-recovery exercise.
