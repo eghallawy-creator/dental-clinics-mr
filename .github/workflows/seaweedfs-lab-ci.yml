@@ -1,4 +1,4 @@
-name: SeaweedFS synthetic lab checks
+name: SeaweedFS SSE-KMS and restore acceptance
 on:
   push:
     paths:
@@ -30,7 +30,7 @@ jobs:
 
   seaweedfs-runtime:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -42,7 +42,7 @@ jobs:
         run: python3 infra/seaweedfs-lab/init.py --image chrislusf/seaweedfs:4.54
       - name: Start isolated SeaweedFS node
         run: docker compose --env-file infra/seaweedfs-lab/.env -f infra/seaweedfs-lab/compose.yaml up -d seaweedfs
-      - name: Verify authenticated S3 bucket and encrypted object round-trip
+      - name: Verify authenticated S3 bucket, SSE-KMS and OpenBao key rotation
         run: |
           set -euo pipefail
           cd infra/seaweedfs-lab
@@ -52,9 +52,13 @@ jobs:
           export S3_ENDPOINT=http://127.0.0.1:8333
           export S3_BUCKET=dental-synthetic-lab
           python3 smoke_s3.py
-      - name: SeaweedFS logs on failure
+      - name: Backup and restore SeaweedFS data volume with Restic
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          bash infra/seaweedfs-lab/restore_smoke.sh
+      - name: Storage lab logs on failure
         if: failure()
-        run: docker compose --env-file infra/seaweedfs-lab/.env -f infra/seaweedfs-lab/compose.yaml logs seaweedfs
+        run: docker compose --env-file infra/seaweedfs-lab/.env -f infra/seaweedfs-lab/compose.yaml logs
       - name: Stop and remove synthetic storage volume
         if: always()
         run: docker compose --env-file infra/seaweedfs-lab/.env -f infra/seaweedfs-lab/compose.yaml down -v
