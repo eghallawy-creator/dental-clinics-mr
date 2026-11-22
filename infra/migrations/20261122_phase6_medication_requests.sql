@@ -23,16 +23,37 @@ CREATE TABLE IF NOT EXISTS public."MedicationRequests" (
     CONSTRAINT "CK_MedicationRequests_ValidUntil" CHECK ("ValidUntil" IS NULL OR "ValidUntil" > "AuthoredAt"),
     CONSTRAINT "CK_MedicationRequests_SignatureState" CHECK (("Status" <> 'draft' OR "SignedAt" IS NULL) AND ("Status" NOT IN ('active','completed') OR "SignedAt" IS NOT NULL)),
     CONSTRAINT "CK_MedicationRequests_Version" CHECK ("Version" >= 1),
+    CONSTRAINT "FK_MedicationRequests_Clinics_ClinicId"
+        FOREIGN KEY ("ClinicId") REFERENCES public."Clinics" ("Id") ON DELETE RESTRICT,
     CONSTRAINT "FK_MedicationRequests_Patients_ClinicId_PatientId"
         FOREIGN KEY ("ClinicId","PatientId") REFERENCES public."Patients" ("ClinicId","Id") ON DELETE RESTRICT,
     CONSTRAINT "FK_MedicationRequests_Staff_ClinicId_PrescriberId"
         FOREIGN KEY ("ClinicId","PrescriberId") REFERENCES public."Staff" ("ClinicId","Id") ON DELETE RESTRICT,
-    CONSTRAINT "UQ_MedicationRequests_ClinicId_Id" UNIQUE ("ClinicId","Id")
 );
+CREATE UNIQUE INDEX IF NOT EXISTS "UX_MedicationRequests_ClinicId_Id"
+    ON public."MedicationRequests" ("ClinicId","Id");
 CREATE UNIQUE INDEX IF NOT EXISTS "UX_MedicationRequests_ClinicId_OperationId" ON public."MedicationRequests" ("ClinicId","OperationId");
 CREATE INDEX IF NOT EXISTS "IX_MedicationRequests_ClinicId_PatientId_AuthoredAt" ON public."MedicationRequests" ("ClinicId","PatientId","AuthoredAt" DESC);
 CREATE INDEX IF NOT EXISTS "IX_MedicationRequests_ClinicId_Status_AuthoredAt" ON public."MedicationRequests" ("ClinicId","Status","AuthoredAt" DESC);
 CREATE INDEX IF NOT EXISTS "IX_MedicationRequests_ClinicId_PrescriberId" ON public."MedicationRequests" ("ClinicId","PrescriberId");
+DO $
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='FK_MedicationRequests_Clinics_ClinicId') THEN
+        ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "FK_MedicationRequests_Clinics_ClinicId"
+            FOREIGN KEY ("ClinicId") REFERENCES public."Clinics" ("Id") ON DELETE RESTRICT;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='FK_MedicationRequests_Patients_ClinicId_PatientId') THEN
+        ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "FK_MedicationRequests_Patients_ClinicId_PatientId"
+            FOREIGN KEY ("ClinicId","PatientId") REFERENCES public."Patients" ("ClinicId","Id") ON DELETE RESTRICT;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public."MedicationRequests"'::regclass AND conname='FK_MedicationRequests_Staff_ClinicId_PrescriberId') THEN
+        ALTER TABLE public."MedicationRequests" ADD CONSTRAINT "FK_MedicationRequests_Staff_ClinicId_PrescriberId"
+            FOREIGN KEY ("ClinicId","PrescriberId") REFERENCES public."Staff" ("ClinicId","Id") ON DELETE RESTRICT;
+    END IF;
+END
+$;
+
+
 ALTER TABLE public."MedicationRequests" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."MedicationRequests" FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS clinic_isolation ON public."MedicationRequests";

@@ -36,7 +36,9 @@ with the root or migration login. Use distinct roles:
    `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_platform_subscription_rls.sql`.
 9. Apply tenant-isolated trusted-device and append-only sync-receipt tables:
    `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_powersync_device_security.sql`.
-10. Apply the tenant-scoped prescription table and its RLS policies after the core RLS helper functions exist:\n   `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_phase6_medication_requests.sql`.\n11. Bootstrap synthetic clinic owners and the platform operator:
+10. Apply the tenant-scoped prescription table and its RLS policies after the core RLS helper functions exist:
+   `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261122_phase6_medication_requests.sql`.
+11. Bootstrap synthetic clinic owners and the platform operator:
    `dotnet run --project backend/Dental.Api -- --bootstrap-demo`, then
    `dotnet run --project backend/Dental.Api -- --bootstrap-platform-admin`.
 12. Start the API using only `ConnectionStrings__Default` (dental_app).
@@ -62,7 +64,8 @@ Before applying this migration to any database with data:
 5. Apply the additive plan/subscription schema migration, if not already deployed.
 6. Apply the core tenant RLS migration as `dental_migrator`.
 7. Apply the platform subscription RLS migration as `dental_migrator`; it creates the two-policy platform-only floor and the restricted Staff INSERT exception for clinic provisioning.
-8. Apply the PowerSync trusted-device and sync-receipt migration as `dental_migrator`; it requires the signed tenant-context helpers from the core RLS migration.\n9. Apply `20261122_phase6_medication_requests.sql` as `dental_migrator`; it creates the prescription table, clinic-aware patient/prescriber foreign keys and the two required RLS policies.
+8. Apply the PowerSync trusted-device and sync-receipt migration as `dental_migrator`; it requires the signed tenant-context helpers from the core RLS migration.
+9. Apply `20261122_phase6_medication_requests.sql` as `dental_migrator`; it creates the prescription table, clinic-aware patient/prescriber foreign keys and the two required RLS policies.
 10. Configure the API with `dental_app` only. Do not inject migrator or root
    credentials into the API deployment.
 11. Confirm startup RLS guard success, direct SQL isolation tests, API tests,

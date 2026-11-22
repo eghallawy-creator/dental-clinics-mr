@@ -245,6 +245,31 @@ public static class RlsStartupGuard
                     "ClinicSubscriptions must have validated restrictive foreign keys to Clinics and SubscriptionPlans.");
         }
 
+        await using (var medicationForeignKeys = new NpgsqlCommand("""
+            SELECT count(*)
+            FROM pg_constraint
+            WHERE conrelid = 'public."MedicationRequests"'::regclass
+              AND contype = 'f'
+              AND convalidated
+              AND (
+                  (conname = 'FK_MedicationRequests_Clinics_ClinicId'
+                   AND confrelid = 'public."Clinics"'::regclass)
+                  OR
+                  (conname = 'FK_MedicationRequests_Patients_ClinicId_PatientId'
+                   AND confrelid = 'public."Patients"'::regclass)
+                  OR
+                  (conname = 'FK_MedicationRequests_Staff_ClinicId_PrescriberId'
+                   AND confrelid = 'public."Staff"'::regclass)
+              )
+            """, connection))
+        {
+            var count = Convert.ToInt32(
+                await medicationForeignKeys.ExecuteScalarAsync(cancellationToken));
+            if (count != 3)
+                throw new InvalidOperationException(
+                    "MedicationRequests must have validated restrictive foreign keys to Clinics, Patients and Staff in the same clinic.");
+        }
+
         await using (var unknownTenantTableCommand = new NpgsqlCommand("""
             SELECT string_agg(c.relname, ', ' ORDER BY c.relname)
             FROM pg_class c

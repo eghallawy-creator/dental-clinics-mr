@@ -126,6 +126,26 @@ WHERE conrelid = 'public."ClinicSubscriptions"'::regclass
 assert subscription_foreign_keys == "2", subscription_foreign_keys
 print("PASS: subscription history has validated FKs to clinics and plans")
 
+medication_foreign_keys = run_psql(admin_url, """
+SELECT count(*)
+FROM pg_constraint
+WHERE conrelid = 'public."MedicationRequests"'::regclass
+  AND contype = 'f'
+  AND convalidated
+  AND (
+      (conname = 'FK_MedicationRequests_Clinics_ClinicId'
+       AND confrelid = 'public."Clinics"'::regclass)
+      OR
+      (conname = 'FK_MedicationRequests_Patients_ClinicId_PatientId'
+       AND confrelid = 'public."Patients"'::regclass)
+      OR
+      (conname = 'FK_MedicationRequests_Staff_ClinicId_PrescriberId'
+       AND confrelid = 'public."Staff"'::regclass)
+  )
+""")
+assert medication_foreign_keys == "3", medication_foreign_keys
+print("PASS: prescriptions have validated same-clinic foreign keys to clinic, patient and prescriber")
+
 assert run_psql(app_url, 'SELECT count(*) FROM public."Patients"') == "0"
 assert run_psql(app_url, 'SELECT count(*) FROM public."MedicationRequests"') == "0"
 assert run_psql(app_url, 'SELECT count(*) FROM public."Clinics"') == "0"
