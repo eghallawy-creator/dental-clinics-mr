@@ -83,11 +83,86 @@ Replace the single static health assertion with:
 
 A health endpoint returning HTTP 200 is not proof that the database schema, RLS, storage, backups or clinical workflows are correct.
 
+Reference implementation using the existing Npgsql dependency (register the check in DI and add the `Npgsql` and health-check namespaces):
+
+```csharp
+builder.Services.AddSingleton(new DatabaseHealthCheck(connection));
+builder.Services.AddHealthChecks()
+    .AddCheck<DatabaseHealthCheck>("postgres", tags: new[] { "ready" });
+
+app.MapHealthChecks("/health/live", new HealthCheckOptions
+{
+    Predicate = _ => false
+}).AllowAnonymous();
+
+app.MapHealthChecks("/health/ready", new HealthCheckOptions
+{
+    Predicate = check => check.Tags.Contains("ready")
+}).AllowAnonymous();
+
+public sealed class DatabaseHealthCheck(string connectionString) : IHealthCheck
+{
+    public async Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await using var db = new NpgsqlConnection(connectionString);
+            await db.OpenAsync(cancellationToken);
+            await using var command = new NpgsqlCommand("SELECT 1", db);
+            await command.ExecuteScalarAsync(cancellationToken);
+            return HealthCheckResult.Healthy();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return HealthCheckResult.Unhealthy("Database unavailable");
+        }
+    }
+}
+```
+
+Keep the health endpoints internal or allowlisted at the edge. The readiness check should later include an explicit schema-version/migration check; do not expose exception text or connection details.
+
 ### 3.3 Production secrets
 
 Production must not read credentials from committed files or the development `.env.example`. A secret-file provider may load only named files from a mounted secret directory (for example, `/run/secrets/dental_connection_string` and `/run/secrets/dental_jwt_signing_key`) into configuration before the connection string and JWT key are read. Fail startup if a required file is missing, empty or still contains a placeholder. Never log secret values.
 
 Docker Compose file-backed secrets restrict which services receive a mounted file; they are not a substitute for encrypted secret storage, key lifecycle management or a dedicated secret manager. Protect the host and secret source accordingly.
+
+Reference configuration-loading pattern (execute before reading `ConnectionStrings:Default` and `DENTAL_JWT_SECRET`):
+
+```csharp
+if (!builder.Environment.IsDevelopment())
+{
+    var secretDir = builder.Configuration["DENTAL_SECRET_FILES_DIR"] ?? "/run/secrets";
+
+    string ReadRequiredSecret(string fileName)
+    {
+        var path = Path.Combine(secretDir, fileName);
+        if (!File.Exists(path))
+            throw new InvalidOperationException($"Required secret file is missing: {fileName}");
+
+        var value = File.ReadAllText(path).Trim();
+        if (string.IsNullOrWhiteSpace(value) || value.Contains("REPLACE_", StringComparison.Ordinal))
+            throw new InvalidOperationException($"Required secret file is empty or a placeholder: {fileName}");
+
+        return value;
+    }
+
+    builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+    {
+        ["ConnectionStrings:Default"] = ReadRequiredSecret("dental_connection_string"),
+        ["DENTAL_JWT_SECRET"] = ReadRequiredSecret("dental_jwt_signing_key")
+    });
+}
+```
+
+Mount only the required secret files into the API container. Keep the database administrator and migration credentials out of the API container entirely. Add tests for missing files, empty files, placeholder values, file permissions and secret rotation before adopting this pattern.
 
 ## 4. Edge and HTTPS template
 
@@ -225,6 +300,8 @@ The release remains **NO-GO** until all are evidenced and signed:
 - [ASP.NET Core 10 hosting and deployment](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/?view=aspnetcore-10.0)
 - [ASP.NET Core 10 trusted proxy / forwarded headers](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0)
 - [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https)
+- [Docker Compose production deployments](https://docs.docker.com/compose/how-tos/production/)
+- [Docker Compose secrets](https://docs.docker.com/compose/how-tos/use-secrets/)
 - [Docker Compose production deployments](https://docs.docker.com/compose/how-tos/production/)
 - [Docker Compose secrets](https://docs.docker.com/compose/how-tos/use-secrets/)
 - [PostgreSQL 17 continuous archiving and PITR](https://www.postgresql.org/docs/17/continuous-archiving.html)
