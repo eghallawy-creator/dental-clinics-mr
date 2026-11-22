@@ -422,6 +422,8 @@ app.MapSyntheticImages();
 app.MapClinicalModules();
 app.MapAuditEvents();
 app.MapMedicalAlerts();
+if(config.GetValue<bool>("ObjectStorage:SeaweedS3:Enabled"))
+    app.MapClinicalFileEndpoints();
 app.MapPlatformAdminRoutes();
 app.MapFhirPreview();
 app.Run();
