@@ -61,6 +61,9 @@ class DentalPowerSyncConnector extends ps.PowerSyncBackendConnector {
     if (response['deviceId'] != deviceId) {
       throw StateError('The API returned a sync token for a different device.');
     }
+    if (response['endpoint'] != powerSyncEndpoint) {
+      throw StateError('The API and app PowerSync endpoint configuration do not match.');
+    }
     final token = response['accessToken'];
     final lifetime = response['expiresInSeconds'];
     if (token is! String || token.isEmpty || lifetime is! int ||
