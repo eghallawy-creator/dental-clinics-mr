@@ -17,7 +17,7 @@ streams:
         "Version" AS version,
         "UpdatedAt" AS updated_at
       FROM "Patients" AS patients
-      WHERE "ClinicId" = auth.parameter('clinic_id')
+      WHERE "ClinicId" = auth.parameter('clinic_id')::uuid
         AND auth.parameter('scope') = 'clinic_sync:read'
         AND auth.parameter('device_id') IS NOT NULL
         AND auth.parameter('role') IN ('owner', 'dentist', 'assistant', 'reception')
@@ -32,7 +32,7 @@ streams:
         "ClinicalNote" AS clinical_note,
         "OccurredAt" AS occurred_at
       FROM "Visits" AS visits
-      WHERE "ClinicId" = auth.parameter('clinic_id')
+      WHERE "ClinicId" = auth.parameter('clinic_id')::uuid
         AND auth.parameter('scope') = 'clinic_sync:read'
         AND auth.parameter('device_id') IS NOT NULL
         AND auth.parameter('role') IN ('owner', 'dentist', 'assistant')
@@ -52,7 +52,7 @@ streams:
         "Status" AS status,
         "Version" AS version
       FROM "Appointments" AS appointments
-      WHERE "ClinicId" = auth.parameter('clinic_id')
+      WHERE "ClinicId" = auth.parameter('clinic_id')::uuid
         AND auth.parameter('scope') = 'clinic_sync:read'
         AND auth.parameter('device_id') IS NOT NULL
         AND auth.parameter('role') IN ('owner', 'dentist', 'reception')
@@ -65,7 +65,7 @@ streams:
         "Name" AS name,
         "Active" AS active
       FROM "DentalChairs" AS dental_chairs
-      WHERE "ClinicId" = auth.parameter('clinic_id')
+      WHERE "ClinicId" = auth.parameter('clinic_id')::uuid
         AND auth.parameter('scope') = 'clinic_sync:read'
         AND auth.parameter('device_id') IS NOT NULL
         AND auth.parameter('role') IN ('owner', 'dentist', 'reception')
@@ -78,7 +78,7 @@ streams:
         "Name" AS name,
         "Active" AS active
       FROM "Staff" AS staff
-      WHERE "ClinicId" = auth.parameter('clinic_id')
+      WHERE "ClinicId" = auth.parameter('clinic_id')::uuid
         AND "Role" = 'dentist'
         AND auth.parameter('scope') = 'clinic_sync:read'
         AND auth.parameter('device_id') IS NOT NULL
@@ -91,7 +91,7 @@ streams:
         "Id" AS id,
         "Name" AS name
       FROM "Patients" AS patients
-      WHERE "ClinicId" = auth.parameter('clinic_id')
+      WHERE "ClinicId" = auth.parameter('clinic_id')::uuid
         AND auth.parameter('scope') = 'clinic_sync:read'
         AND auth.parameter('device_id') IS NOT NULL
         AND auth.parameter('role') = 'accountant'
@@ -106,7 +106,7 @@ streams:
         "TotalMru"::text AS total_mru,
         "Description" AS description
       FROM "Invoices" AS invoices
-      WHERE "ClinicId" = auth.parameter('clinic_id')
+      WHERE "ClinicId" = auth.parameter('clinic_id')::uuid
         AND auth.parameter('scope') = 'clinic_sync:read'
         AND auth.parameter('device_id') IS NOT NULL
         AND auth.parameter('role') IN ('owner', 'accountant', 'reception')
@@ -121,7 +121,7 @@ streams:
         "AmountMru"::text AS amount_mru,
         "Method" AS method
       FROM "Payments" AS payments
-      WHERE "ClinicId" = auth.parameter('clinic_id')
+      WHERE "ClinicId" = auth.parameter('clinic_id')::uuid
         AND auth.parameter('scope') = 'clinic_sync:read'
         AND auth.parameter('device_id') IS NOT NULL
         AND auth.parameter('role') IN ('owner', 'accountant', 'reception')
@@ -142,7 +142,7 @@ streams:
         "RecordedAt" AS recorded_at,
         "ResolvedAt" AS resolved_at
       FROM "MedicalAlerts" AS medical_alerts
-      WHERE "ClinicId" = auth.parameter('clinic_id')
+      WHERE "ClinicId" = auth.parameter('clinic_id')::uuid
         AND auth.parameter('scope') = 'clinic_sync:read'
         AND auth.parameter('device_id') IS NOT NULL
         AND auth.parameter('role') IN ('owner', 'dentist', 'assistant')
@@ -160,7 +160,7 @@ streams:
         "Note" AS note,
         "RecordedAt" AS recorded_at
       FROM "ToothFindings" AS tooth_findings
-      WHERE "ClinicId" = auth.parameter('clinic_id')
+      WHERE "ClinicId" = auth.parameter('clinic_id')::uuid
         AND auth.parameter('scope') = 'clinic_sync:read'
         AND auth.parameter('device_id') IS NOT NULL
         AND auth.parameter('role') IN ('owner', 'dentist', 'assistant')
@@ -179,7 +179,7 @@ streams:
         "Version" AS version,
         "CreatedAt" AS created_at
       FROM "TreatmentPlanItems" AS treatment_plan_items
-      WHERE "ClinicId" = auth.parameter('clinic_id')
+      WHERE "ClinicId" = auth.parameter('clinic_id')::uuid
         AND auth.parameter('scope') = 'clinic_sync:read'
         AND auth.parameter('device_id') IS NOT NULL
         AND auth.parameter('role') IN ('owner', 'dentist', 'assistant')
@@ -205,7 +205,7 @@ streams:
         "SeatedAt" AS seated_at,
         "CreatedAt" AS created_at
       FROM "LabCases" AS lab_cases
-      WHERE "ClinicId" = auth.parameter('clinic_id')
+      WHERE "ClinicId" = auth.parameter('clinic_id')::uuid
         AND auth.parameter('scope') = 'clinic_sync:read'
         AND auth.parameter('device_id') IS NOT NULL
         AND auth.parameter('role') IN ('owner', 'dentist', 'assistant')
