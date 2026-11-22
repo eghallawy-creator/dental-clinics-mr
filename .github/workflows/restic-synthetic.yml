@@ -22,6 +22,8 @@ on:
       - 'scripts/restic_*.sh'
       - 'scripts/test_restic_*.sh'
       - 'scripts/backup_alert.sh'
+      - 'scripts/backup_openbao_snapshot.sh'
+      - 'scripts/validate_offsite_s3_host.py'
   workflow_dispatch:
 
 concurrency:
