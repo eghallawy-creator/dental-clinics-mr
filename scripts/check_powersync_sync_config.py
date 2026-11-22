@@ -36,8 +36,28 @@ for name, block in streams.items():
         raise SystemExit(f"FAIL: {name} is missing its signed clinic filter")
     if "auth.parameter('role')" not in block:
         raise SystemExit(f"FAIL: {name} is missing its signed role filter")
-    if not re.search(r'FROM\s+"[A-Za-z][A-Za-z0-9_]*"', block):
-        raise SystemExit(f"FAIL: {name} has no explicit quoted source table")
+    source_alias = re.search(
+        r'FROM\s+"([A-Za-z][A-Za-z0-9_]*)"\s+AS\s+([a-z][a-z0-9_]*)',
+        block,
+        re.IGNORECASE,
+    )
+    if source_alias is None:
+        raise SystemExit(f"FAIL: {name} must explicitly alias its source table")
+    expected_aliases = {
+        "Patients": "patients",
+        "Visits": "visits",
+        "Appointments": "appointments",
+        "DentalChairs": "dental_chairs",
+        "Staff": "staff",
+        "Invoices": "invoices",
+        "Payments": "payments",
+        "MedicalAlerts": "medical_alerts",
+        "ToothFindings": "tooth_findings",
+        "TreatmentPlanItems": "treatment_plan_items",
+        "LabCases": "lab_cases",
+    }
+    if expected_aliases.get(source_alias.group(1)) != source_alias.group(2):
+        raise SystemExit(f"FAIL: {name} has an unexpected PowerSync table alias")
     query = block.split("query: |", 1)[1]
     select_part = query.split("FROM", 1)[0]
     if re.search(r"\bSELECT\s+\*", select_part, re.IGNORECASE):
