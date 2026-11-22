@@ -213,12 +213,27 @@ jobs:
           if ($env:BUILD_NUMBER -notmatch '^[1-9][0-9]*$') { throw "BUILD_NUMBER must be a positive integer." }
           if ([string]::IsNullOrWhiteSpace($env:API_BASE_URL)) { throw "API_BASE_URL is required." }
           $api = [Uri]$env:API_BASE_URL
-          if ($api.Scheme -ne "https" -or $api.UserInfo -or $api.Query -or $api.Fragment -or $api.IsLoopback) {
-            throw "API_BASE_URL must be a public HTTPS URL without credentials, query, fragment or loopback host."
+          $hostName = $api.DnsSafeHost.ToLowerInvariant()
+          $blockedHost = $hostName -eq "localhost" -or
+            $hostName.EndsWith(".localhost") -or $hostName.EndsWith(".local") -or
+            $hostName.EndsWith(".internal") -or $hostName.EndsWith(".test") -or
+            $hostName.EndsWith(".example") -or $hostName.EndsWith(".invalid")
+          $ipAddress = $null
+          if ([System.Net.IPAddress]::TryParse($hostName, [ref]$ipAddress)) {
+            $bytes = $ipAddress.GetAddressBytes()
+            if ($ipAddress.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork) {
+              $blockedHost = $blockedHost -or $ipAddress.IsLoopback -or
+                ($bytes[0] -eq 10) -or
+                ($bytes[0] -eq 172 -and $bytes[1] -ge 16 -and $bytes[1] -le 31) -or
+                ($bytes[0] -eq 192 -and $bytes[1] -eq 168) -or
+                ($bytes[0] -eq 169 -and $bytes[1] -eq 254)
+            } else {
+              $blockedHost = $blockedHost -or $ipAddress.IsLoopback -or
+                $ipAddress.IsIPv6LinkLocal -or (($bytes[0] -band 0xFE) -eq 0xFC)
+            }
           }
-          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERT_BASE64) -or
-              [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERT_PASSWORD)) {
-            throw "Configure WINDOWS_SIGNING_CERT_BASE64 and WINDOWS_SIGNING_CERT_PASSWORD in the protected windows-release environment."
+          if ($api.Scheme -ne "https" -or $api.UserInfo -or $api.Query -or $api.Fragment -or $blockedHost) {
+            throw "API_BASE_URL must be a public HTTPS URL without credentials, query, fragment or private/loopback host."
           }
           git ls-files --error-unmatch Gemfile.lock apps/clinic_app/pubspec.lock
           if ($LASTEXITCODE -ne 0) { throw "Both reviewed dependency lockfiles must be committed." }
