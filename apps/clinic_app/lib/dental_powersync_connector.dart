@@ -171,6 +171,7 @@ class DentalPowerSyncConnector extends ps.PowerSyncBackendConnector {
 
   String _payloadHash(Map<String, dynamic> operation) {
     final canonical = '{'
+        '"OpId":${_canonicalJson(operation['opId'])},'
         '"OperationId":${jsonEncode(operation['operationId'])},'
         '"Op":${_canonicalJson(operation['op'])},'
         '"Table":${_canonicalJson(operation['table'])},'
