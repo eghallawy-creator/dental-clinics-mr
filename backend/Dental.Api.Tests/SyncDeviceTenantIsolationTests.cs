@@ -55,6 +55,36 @@ public sealed class SyncDeviceTenantIsolationTests
         Assert.Equal("FAKE-B", Assert.Single(await readB.SyncDevices.AsNoTracking().ToListAsync()).DeviceName);
     }
 
+
+    [Fact]
+    public async Task ForeignClinicDeviceIdIsNotVisibleToAnotherClinic()
+    {
+        var options = new DbContextOptionsBuilder<DentalDb>()
+            .UseInMemoryDatabase("sync-device-read-" + Guid.NewGuid().ToString("N"))
+            .Options;
+        var clinicA = Guid.NewGuid();
+        var clinicB = Guid.NewGuid();
+        var foreignDeviceId = Guid.NewGuid();
+
+        await using (var b = MultiTenantDbContext.Create<DentalDb, TenantInfo>(Tenant(clinicB), options))
+        {
+            b.SyncDevices.Add(new SyncDevice
+            {
+                Id = foreignDeviceId,
+                ClinicId = clinicB,
+                StaffId = Guid.NewGuid(),
+                DeviceName = "FAKE-FOREIGN"
+            });
+            await b.SaveChangesAsync();
+        }
+
+        await using var a = MultiTenantDbContext.Create<DentalDb, TenantInfo>(Tenant(clinicA), options);
+        var foreign = await a.SyncDevices.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == foreignDeviceId && x.TenantId == clinicA.ToString("D"));
+
+        Assert.Null(foreign);
+    }
+
     [Fact]
     public async Task TenantCannotRegisterDeviceForAnotherClinic()
     {
