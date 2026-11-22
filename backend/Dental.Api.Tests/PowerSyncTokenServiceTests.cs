@@ -59,6 +59,9 @@ public sealed class PowerSyncTokenServiceTests
             Assert.Equal("sync", principal.FindFirst("scope")?.Value);
             Assert.Equal(PowerSyncTokenService.TokenLifetimeSeconds,
                 (int)(validated.ValidTo - validated.ValidFrom).TotalSeconds);
+            var decoded = handler.ReadJwtToken(token);
+            Assert.Equal(PowerSyncTokenService.TokenLifetimeSeconds,
+                Convert.ToInt64(decoded.Payload["exp"]) - Convert.ToInt64(decoded.Payload["iat"]));
             Assert.Equal("http://127.0.0.1:8088", service.Endpoint);
         }
         finally
