@@ -187,13 +187,6 @@ jobs:
             echo "Unreviewed EF query-filter/raw-SQL bypass detected"
             exit 1
           fi
-      - name: Upload security test evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: security-test-evidence
-          path: artifacts/security/
-          if-no-files-found: warn
       - name: API log on failure
         if: failure()
         run: |
@@ -201,3 +194,10 @@ jobs:
             cp /tmp/dental-api.log artifacts/security/api.log
             cat /tmp/dental-api.log
           fi
+      - name: Upload security test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-test-evidence
+          path: artifacts/security/
+          if-no-files-found: warn
