@@ -85,6 +85,23 @@ WHERE total_policies <> 2
 assert protected_policy_shape == "0", protected_policy_shape
 print("PASS: protected tables grant permissive RLS only to dental_app/dental_migrator and retain the PUBLIC restrictive floor")
 
+subscription_foreign_keys = run_psql(admin_url, """
+SELECT count(*)
+FROM pg_constraint
+WHERE conrelid = 'public."ClinicSubscriptions"'::regclass
+  AND contype = 'f'
+  AND convalidated
+  AND (
+      (conname = 'FK_ClinicSubscriptions_Clinics_ClinicId'
+       AND confrelid = 'public."Clinics"'::regclass)
+      OR
+      (conname = 'FK_ClinicSubscriptions_SubscriptionPlans_PlanId'
+       AND confrelid = 'public."SubscriptionPlans"'::regclass)
+  )
+""")
+assert subscription_foreign_keys == "2", subscription_foreign_keys
+print("PASS: subscription history has validated FKs to clinics and plans")
+
 assert run_psql(app_url, 'SELECT count(*) FROM public."Patients"') == "0"
 assert run_psql(app_url, 'SELECT count(*) FROM public."Clinics"') == "0"
 print("PASS: no tenant context fails closed on clinic-owned and directory rows")

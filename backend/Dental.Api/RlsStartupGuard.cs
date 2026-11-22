@@ -170,6 +170,28 @@ public static class RlsStartupGuard
                 "]; unsafe RLS/policy/ownership tables: [" + string.Join(", ", badTables) + "].");
         }
 
+        await using (var subscriptionForeignKeys = new NpgsqlCommand("""
+            SELECT count(*)
+            FROM pg_constraint
+            WHERE conrelid = 'public."ClinicSubscriptions"'::regclass
+              AND contype = 'f'
+              AND convalidated
+              AND (
+                  (conname = 'FK_ClinicSubscriptions_Clinics_ClinicId'
+                   AND confrelid = 'public."Clinics"'::regclass)
+                  OR
+                  (conname = 'FK_ClinicSubscriptions_SubscriptionPlans_PlanId'
+                   AND confrelid = 'public."SubscriptionPlans"'::regclass)
+              )
+            """, connection))
+        {
+            var count = Convert.ToInt32(
+                await subscriptionForeignKeys.ExecuteScalarAsync(cancellationToken));
+            if (count != 2)
+                throw new InvalidOperationException(
+                    "ClinicSubscriptions must have validated restrictive foreign keys to Clinics and SubscriptionPlans.");
+        }
+
         await using (var unknownTenantTableCommand = new NpgsqlCommand("""
             SELECT string_agg(c.relname, ', ' ORDER BY c.relname)
             FROM pg_class c

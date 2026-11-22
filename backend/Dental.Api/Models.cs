@@ -502,8 +502,8 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<ClinicSubscription>().Property(x=>x.MonthlyPriceMru).HasPrecision(18,2);
         b.Entity<ClinicSubscription>().HasIndex(x=>x.ClinicId).HasDatabaseName("IX_ClinicSubscriptions_ClinicId_Current").HasFilter("\"IsCurrent\" = TRUE").IsUnique();
         b.Entity<ClinicSubscription>().HasIndex(x=>new{x.Status,x.IsCurrent,x.UpdatedAt});
-        b.Entity<ClinicSubscription>().HasOne<Clinic>().WithMany().HasForeignKey(x=>x.ClinicId).OnDelete(DeleteBehavior.Restrict);
-        b.Entity<ClinicSubscription>().HasOne<SubscriptionPlan>().WithMany().HasForeignKey(x=>x.PlanId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<ClinicSubscription>().HasOne<Clinic>().WithMany().HasForeignKey(x=>x.ClinicId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_ClinicSubscriptions_Clinics_ClinicId");
+        b.Entity<ClinicSubscription>().HasOne<SubscriptionPlan>().WithMany().HasForeignKey(x=>x.PlanId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_ClinicSubscriptions_SubscriptionPlans_PlanId");
 
         // Keep the established PostgreSQL column name (ClinicId) while Finbuckle
         // enforces its TenantId property and request-scoped global query filter.

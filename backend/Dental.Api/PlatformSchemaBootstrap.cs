@@ -77,5 +77,31 @@ public static class PlatformSchemaBootstrap
                 ON "ClinicSubscriptions" ("ClinicId") WHERE "IsCurrent" = TRUE;
             CREATE INDEX IF NOT EXISTS "IX_ClinicSubscriptions_Status_IsCurrent_UpdatedAt"
                 ON "ClinicSubscriptions" ("Status", "IsCurrent", "UpdatedAt");
+
+            -- Repair missing FKs when EnsureCreated encounters a table from an older model.
+            DO $$
+            BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conrelid = 'public."ClinicSubscriptions"'::regclass
+                      AND conname = 'FK_ClinicSubscriptions_Clinics_ClinicId'
+                ) THEN
+                    ALTER TABLE public."ClinicSubscriptions"
+                        ADD CONSTRAINT "FK_ClinicSubscriptions_Clinics_ClinicId"
+                        FOREIGN KEY ("ClinicId") REFERENCES public."Clinics" ("Id")
+                        ON DELETE RESTRICT;
+                END IF;
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conrelid = 'public."ClinicSubscriptions"'::regclass
+                      AND conname = 'FK_ClinicSubscriptions_SubscriptionPlans_PlanId'
+                ) THEN
+                    ALTER TABLE public."ClinicSubscriptions"
+                        ADD CONSTRAINT "FK_ClinicSubscriptions_SubscriptionPlans_PlanId"
+                        FOREIGN KEY ("PlanId") REFERENCES public."SubscriptionPlans" ("Id")
+                        ON DELETE RESTRICT;
+                END IF;
+            END
+            $$;
             """);
 }

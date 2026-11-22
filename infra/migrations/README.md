@@ -81,3 +81,5 @@ legacy data under an approved maintenance plan, then retry.
 
 This remains an engineering prototype. No real patient data, clinical rollout,
 or public deployment is approved by this migration.
+
+The subscription schema migration repairs both validated `ClinicSubscriptions` foreign keys when the table already exists; `CREATE TABLE IF NOT EXISTS` alone does not add missing constraints. The Development bootstrap, EF model, startup guard and direct PostgreSQL smoke test verify the same ClinicId/PlanId references.

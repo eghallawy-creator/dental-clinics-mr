@@ -1,6 +1,8 @@
 -- Dental Clinics MR: additive platform subscription catalogue and history.
 -- Apply only after taking a verified PostgreSQL backup. No payment provider is configured.
 BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '60s';
 
 CREATE TABLE IF NOT EXISTS "SubscriptionPlans" (
     "Id" uuid NOT NULL CONSTRAINT "PK_SubscriptionPlans" PRIMARY KEY,
@@ -41,8 +43,30 @@ CREATE INDEX IF NOT EXISTS "IX_ClinicSubscriptions_Status_IsCurrent_UpdatedAt"
 
 -- Ensure these invariants also exist when the tables predate this migration
 -- (for example, they were first created by the Development EnsureCreated bootstrap).
-DO $
+DO $$
 BEGIN
+    -- CREATE TABLE IF NOT EXISTS does not repair constraints on an older table.
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public."ClinicSubscriptions"'::regclass
+          AND conname = 'FK_ClinicSubscriptions_Clinics_ClinicId'
+    ) THEN
+        ALTER TABLE public."ClinicSubscriptions"
+            ADD CONSTRAINT "FK_ClinicSubscriptions_Clinics_ClinicId"
+            FOREIGN KEY ("ClinicId") REFERENCES public."Clinics" ("Id")
+            ON DELETE RESTRICT;
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public."ClinicSubscriptions"'::regclass
+          AND conname = 'FK_ClinicSubscriptions_SubscriptionPlans_PlanId'
+    ) THEN
+        ALTER TABLE public."ClinicSubscriptions"
+            ADD CONSTRAINT "FK_ClinicSubscriptions_SubscriptionPlans_PlanId"
+            FOREIGN KEY ("PlanId") REFERENCES public."SubscriptionPlans" ("Id")
+            ON DELETE RESTRICT;
+    END IF;
+
     IF NOT EXISTS (
         SELECT 1 FROM pg_constraint
         WHERE conrelid = 'public."SubscriptionPlans"'::regclass
@@ -50,9 +74,10 @@ BEGIN
     ) THEN
         ALTER TABLE public."SubscriptionPlans"
             ADD CONSTRAINT "CK_SubscriptionPlans_Code_Format"
-            CHECK ("Code" ~ '^[a-z][a-z0-9]*(-[a-z0-9]+)*
-
-                   AND char_length("Code") BETWEEN 2 AND 32);
+            CHECK (
+                "Code" ~ '^[a-z][a-z0-9]*(-[a-z0-9]+)*$'
+                AND char_length("Code") BETWEEN 2 AND 32
+            );
     END IF;
     IF NOT EXISTS (
         SELECT 1 FROM pg_constraint
@@ -155,6 +180,6 @@ BEGIN
             CHECK (NOT "IsCurrent" OR "Status" NOT IN ('cancelled','expired','replaced'));
     END IF;
 END
-$;
+$$;
 
 COMMIT;

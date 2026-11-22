@@ -60,14 +60,14 @@ LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
-AS $
+AS $$
     SELECT public.dental_is_platform_admin()
        AND pg_catalog.current_setting('app.provisioning_clinic_id', true) = p_clinic_id::text
        AND NOT EXISTS (
            SELECT 1 FROM public."Staff" AS s
            WHERE s."ClinicId" = p_clinic_id
        )
-$;
+$$;
 
 REVOKE ALL ON FUNCTION public.dental_is_first_owner_provisioning(uuid) FROM PUBLIC;
 ALTER FUNCTION public.dental_is_first_owner_provisioning(uuid) OWNER TO dental_auth_definer;
