@@ -85,6 +85,23 @@ The API smoke workflow also uploads a synthetic medical file and records its met
 
 For a multi-node SeaweedFS deployment, do not treat a single Docker volume copy as a complete cluster backup. Back up both file content and filer metadata at a coordinated recovery point. SeaweedFS provides metadata snapshots (fs.meta.save / fs.meta.load) and continuous data mirroring (weed filer.backup); use the supported cluster backup design for the deployed topology.
 
+When using SeaweedFS filer.backup or filer.replicate to external sinks, configure the same KMS provider in SeaweedFS security.toml as well as the S3 API config. The S3 server reads KMS from its S3 config file, while filer backup/replication does not automatically load that file; without the separate [kms] configuration, SSE-KMS objects may not be decryptable by the backup process. Use the same AppRole identity and Transit key, delivered from the production secret manager, and never place a root token in security.toml.
+
+Example production security.toml KMS section (values are secret-manager templates, not literal credentials):
+
+~~~toml
+[kms]
+default_provider = "openbao"
+
+[kms.providers.openbao]
+type = "openbao"
+address = "https://openbao.internal:8200"
+role_id = "<secret-manager-injected-role-id>"
+secret_id = "<secret-manager-injected-secret-id>"
+transit_path = "transit"
+request_timeout = 15
+~~~
+
 Recommended coordinated recovery order:
 
 1. Stop or freeze new medical-file writes and record the recovery point.
