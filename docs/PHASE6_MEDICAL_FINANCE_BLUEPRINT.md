@@ -252,3 +252,68 @@ FHIR is a workflow/data interoperability reference, not a substitute for Maurita
 ---
 
 **Completion definition:** Phase 6 is complete only when the backend, database/RLS, Flutter workflows, financial posting, inventory reconciliation, print output, integration tests and restore evidence all pass. This document alone does not mark any module complete.
+
+## 11. Mauritanian legal and accounting baseline (mandatory localization)
+
+This project targets Mauritanian clinics. Generic FHIR/ERP patterns must be adapted to local law and the national accounting reference; do not substitute another country's regulatory rules.
+
+### 11.1 Prescription content and prescriber eligibility
+
+The Mauritanian Pharmacy Law **Loi n° 2010-022 du 10 février 2010**, Article 63, requires an individual prescription intended for one patient to include:
+- prescriber's name, professional qualification and professional address;
+- prescription date;
+- patient's surname/name, age, weight and sex;
+- medication under its INN (DCI) or brand name, strength and pharmaceutical form;
+- dose/quantity per administration, frequency and treatment duration;
+- prescriber's signature and stamp.
+
+Article 64 reserves prescribing to legally qualified professionals (including physicians and dental surgeons) and refers to ministerial rules on the applicable prescribing lists. For this dental-clinic product, an application role such as `owner` is **not** proof of prescriber qualification. Prescriber authorization must be tied to a verified professional profile/credential; the initial dental workflow should only permit a verified dental prescriber. The clinic administrator must not gain prescribing rights merely by owning the tenant.
+
+Article 66 refers hazardous/controlled substances to separate regulations and ministerial classification. Until the applicable controlled-substance lists and procedures have been verified, do not treat a free-text medication field as sufficient for controlled-drug prescribing or dispensing.
+
+**Implementation consequence:** the signed/printable prescription must snapshot the legally required patient and prescriber fields at the time of issue. A mutable profile lookup at print time is insufficient for a historical document. Missing required fields must block final issue/print, not be silently omitted. The paper prescription needs the legally required signature/stamp; an application audit timestamp is not, by itself, a qualified electronic signature.
+
+### 11.2 Telemedicine and electronic prescriptions
+
+Mauritania's **Décret n° 2023-118 du 02 octobre 2023** specifically regulates telemedicine:
+- Article 6 describes an electronic medical prescription created in the context of telemedicine and identifies the medical professional, electronic signature, examination date and patient identity.
+- Article 16 requires data used for telemedicine to be hosted/stored in Mauritania and incorporated into the patient's electronic medical record under the specified framework.
+- Article 17 requires digital reports and prescriptions resulting from a telemedicine act to be reinforced by an electronic signature.
+- Article 18 excludes internationally controlled medicines from the telemedicine pharmacy-dispensing permission; Article 18 also refers to a Minister of Health order defining the conditions and modalities for electronic medical prescriptions.
+- Article 19 includes traceability, consent and a minimum ten-year retention requirement for telemedicine records in the stated context.
+
+Do not label the current in-app `SignedAt` state as a legally qualified electronic signature. Before enabling telemedicine/e-prescription, obtain and implement the applicable ministerial order, required authorization, data-hosting constraints, electronic-signature trust chain and controlled-medicine exclusions. The telemedicine-specific provisions must not be generalized to every in-person clinic encounter without legal review.
+
+### 11.3 National accounting framework: PCM, not assumed SYSCOHADA
+
+Use the **Plan Comptable Mauritanien (PCM 96)** as the initial local reference for the clinic chart of accounts, subject to confirmation of the latest version and any sector-specific updates by a Mauritanian chartered accountant. Do not silently import SYSCOHADA account codes or another country's chart of accounts.
+
+PCM 96 organizes the general ledger around:
+- Classes 1–5: balance-sheet accounts (capital/long-term financing, fixed assets, stocks, third parties, financial accounts);
+- Classes 6–7: expenses and income;
+- Class 8: result/closing accounts;
+- Class 9: analytical/management accounting;
+- Class 0: opening/closing and special accounts.
+
+Examples in the PCM structure relevant to the clinic include class 3 for stocks, class 4 for suppliers/clients and other third parties, class 5 account 55 for banks and account 56 for cash, class 6 account 60 for purchases/stock variation, and class 7 account 70 for sales. The precise subaccounts must be configured from the current approved PCM and the clinic's accountant-approved mapping.
+
+The DGTF states that the National Accounting Council/DGTF is working to modernize and update the PCM. Therefore:
+- version the chart of accounts and preserve the version used by each posted journal;
+- keep account codes, names, normal balance, reporting groups and tax mappings configurable;
+- do not hard-code a single static PCM list into business logic;
+- keep operational subledgers (AR/AP, cash, bank, stock) reconciled to the GL.
+
+### 11.4 MRU, taxes and reporting
+
+MRU is the accounting base currency for this product. Legacy MRO values must be converted explicitly and never mixed in a single ledger. Store currency and conversion evidence for any foreign-currency transaction.
+
+Tax rules must be configurable by effective date, transaction category, exemption/zero-rate status and account mapping. Secondary 2026 tax summaries report a general Mauritanian VAT rate of 16% alongside special rates/exemptions and a separate financial-activities tax; these values must be confirmed against current DGI legislation and the clinic's tax status before production. Never hard-code one VAT percentage for every dental service, purchase or payment.
+
+### 11.5 Official/local references
+
+- Mauritanian Pharmacy Law 2010-022 (official journal copy hosted by WHO CPCD): https://extranet.who.int/cpcd/sites/default/files/public_file_repository/MRT_Mauritania_Loi_No-2010-022-du-10-fevrier-2010-relative-a-la-pharmacie_2010.pdf
+- Mauritanian Official Journal, 15 November 2023, Décret 2023-118 on telemedicine: https://www.msgg.gov.mr/sites/default/files/2023-11/J.O.-1545F-DU-15.11.2023-1.pdf
+- DGTF, Mauritanian Plan Comptable and technical manuals: https://www.dgtf.gov.mr/fr/documentation/guides-techniques
+- ONEC-RIM, Plan Comptable Mauritanien PCM 96 and reference texts: https://www.onec-rim.mr/ressources
+- DGTF, National Accounting Council / PCM modernization context: https://www.dgtf.gov.mr/fr/gouvernance-tutelle-financiere/normalisation-comptable-cnc
+
