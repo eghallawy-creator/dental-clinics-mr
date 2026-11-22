@@ -58,7 +58,10 @@ INSERT INTO public."DentalRlsSecrets" ("Id", "Secret")
 VALUES (1, decode(:'rls_hmac_key', 'hex'))
 ON CONFLICT ("Id") DO NOTHING;
 
-SELECT ("Secret" = decode(:'rls_hmac_key', 'hex')) AS rls_key_matches
+SELECT CASE
+    WHEN "Secret" = decode(:'rls_hmac_key', 'hex') THEN 'true'
+    ELSE 'false'
+END AS rls_key_matches
 FROM public."DentalRlsSecrets"
 WHERE "Id" = 1
 \gset

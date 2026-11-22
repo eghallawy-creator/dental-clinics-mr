@@ -15,13 +15,6 @@ public sealed class FinbuckleTenantIsolationTests
     private static DentalDb OpenTenant(DbContextOptions<DentalDb> options, Guid id) =>
         MultiTenantDbContext.Create<DentalDb, TenantInfo>(Tenant(id), options);
 
-    private static TenantInfo DirectoryTenant() => new()
-    {
-        Id = "dental-test-directory",
-        Identifier = "dental-test-directory",
-        Name = "Synthetic test directory"
-    };
-
     private static DbContextOptions<DentalDb> NewOptions() =>
         new DbContextOptionsBuilder<DentalDb>()
             .UseInMemoryDatabase("finbuckle-" + Guid.NewGuid().ToString("N"))
@@ -130,5 +123,4 @@ public sealed class FinbuckleTenantIsolationTests
         Assert.Equal(Security.PlatformTenantId, platform.Id);
         Assert.Equal(Security.PlatformTenantId, platform.Identifier);
     }
-}
 }
