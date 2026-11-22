@@ -1,56 +1,90 @@
-# PowerSync Service — isolated synthetic proof-of-concept
+# PowerSync Service — synthetic end-to-end isolation lab
 
-Source reviewed: user-supplied powersync-service.zip (upstream source commit b12e7776fd842c58cc774f3af97eb05ffbdb47c5), Apache-2.0. Its service package version is 1.29.1; the lab image is pinned to that version rather than the mutable latest tag.
-Our main Flutter app already depends on `powersync: ^2.6.2` but its lab table is
-`Table.localOnly`, deliberately not replicated. This service sandbox is **not**
-connected to that app and **not** connected to any dental or clinical table.
-It verifies deployment/configuration concepts without exposing personal data.
+**FAKE DATA ONLY. Never connect this lab to the clinical database or use patient data.**
 
-## Safety boundary
+Reviewed the supplied `powersync-service(3).zip`: PowerSync Service v1.29.1,
+Apache-2.0. The lab uses the upstream image pinned to that release; it does not
+vendor the service monorepo.
 
-- Source: **separate** `powersync_fake` PostgreSQL; only `fake_events`.
-- Storage: separate MongoDB; **never** point either URI at `dental_demo`.
-- Network: private Docker network, service loopback-only host port `8088`, forwarded to the image's documented container port `80`.
-- Auth: lab-only HMAC key, never reuse the main `DENTAL_JWT_SECRET`.
-- Sync streams: only `SELECT ... FROM fake_events`; no patient, appointment,
-  lab-case, billing or real medical tables.
-- No automatic startup in the main compose. This lab must be started explicitly.
-- Do not deploy this configuration publicly, use clinical records, or assume
-  it provides encrypted offline medical data. It does not.
+## What the lab is designed to verify
 
-## Local trial (requires Docker)
+- A dedicated PostgreSQL database `powersync_fake` contains only
+  `fake_patients` with a `clinic_id` UUID and synthetic demographic fields.
+- The only Sync Stream query requires the signed `scope=sync` and clinic claims,
+  plus an explicit role allowlist (`owner`, `dentist`, `assistant`, `reception`). Accountants
+  are intentionally excluded from this clinical-demographics stream.
+- The PowerSync service validates short-lived RS256 tokens using the API's
+  public JWKS. A small nginx sidecar serves a temporary copy of the public key;
+  no private signing key enters the PowerSync container.
+- MongoDB runs as a single-node replica set for PowerSync storage.
+- The network is internal, the PowerSync host port is loopback-only
+  `127.0.0.1:8088`, the service has a liveness healthcheck, and the stack is
+  opt-in under the `powersync-lab` Compose profile.
+- Flutter E2E tests use `ConnectRequest.downloadOnly` and an encrypted
+  `sqlite3mc` database. The test asserts that owners, a dentist and an assistant in clinic A
+  receive clinic A's synthetic patient summary, clinic B receives only its own,
+  and an accountant in clinic A receives no rows. Each client can still read
+  its permitted cache after disconnect.
 
-1. Copy `.env.example` to `.env` in this directory.
-2. Generate unique secrets for `PS_LAB_DB_PASSWORD` and `PS_LAB_JWT_SECRET`
-   and replace the matching password inside `PS_LAB_PG_URI`.
-   If a password contains URI-reserved characters, percent-encode it in the URI.
-3. From repository root, encode the supplied PowerSync config:
+The API database and PowerSync source database are separate. The E2E helper
+copies only the API's public JWKS and inserts synthetic rows using the clinic
+GUIDs and role identities returned by the authenticated API. It does not copy any
+clinical records.
+
+## Local E2E run
+
+Prerequisites: Docker Compose, Flutter/Dart compatible with the app's
+`>=3.10.0` constraint, and a running local Development API.
+
+1. Start the Dental API on `http://127.0.0.1:5000`, bootstrap the two
+   synthetic clinics `clinic-a@example.invalid` and
+   `clinic-b@example.invalid`, and configure:
+   - `DENTAL_SYNC_RSA_PRIVATE_KEY_PATH`: mounted/generated RSA PKCS#8 key
+     (2048 bits or larger)
+   - `DENTAL_SYNC_KEY_ID`: key identifier
+   - `DENTAL_SYNC_ISSUER=dental-mr-sync`
+   - `DENTAL_SYNC_AUDIENCE=dental-powersync`
+   - `DENTAL_POWERSYNC_ENDPOINT=http://127.0.0.1:8088`
+   - `ASPNETCORE_ENVIRONMENT=Development`
+2. Set `DENTAL_TEST_BASE=http://127.0.0.1:5000` and
+   `DENTAL_BOOTSTRAP_PASSWORD` to the synthetic clinic bootstrap password.
+3. From the repository root, run:
 
    ```sh
-   export POWERSYNC_CONFIG_B64="$(base64 < infra/powersync-lab/powersync.yaml | tr -d '\n')"
-   docker compose --env-file infra/powersync-lab/.env \
-     -f infra/powersync-lab/compose.yaml \
-     --profile powersync-lab up -d
+   python3 scripts/prepare_powersync_e2e.py start
+   cd apps/clinic_app
+   flutter pub get
+   flutter test --dart-define=POWERSYNC_E2E=true test/powersync_synthetic_e2e_test.dart
+   cd ../..
+   python3 scripts/prepare_powersync_e2e.py stop
    ```
 
-4. Inspect container logs, service startup and the replication diagnostics.
-   A running service is **not proof of a functioning Flutter sync client**.
-5. Stop explicitly with `docker compose --env-file infra/powersync-lab/.env
-   -f infra/powersync-lab/compose.yaml --profile powersync-lab down`.
-   Docker volumes persist; `down --volumes` destroys only fake lab volumes.
+The helper creates a random disposable lab password, fetches the public JWKS,
+starts the fake-only Compose stack, inserts two synthetic patient summaries,
+and waits for the PowerSync liveness probe.
+The stop command removes only this lab's containers and volumes and deletes
+its generated `.env` and `jwks.json`.
 
-The Docker image is pinned to the uploaded source release `1.29.1` rather than the mutable `latest` tag. Before a controlled engineering test or distribution, resolve and pin the immutable image digest as well. The uploaded monorepo's 1,325 source entries were NOT
-copied into the dental codebase: use the upstream runtime image as a
-replaceable service component. Its own license and upstream dependency notices
-remain applicable.
+## Security boundaries and remaining work
 
-## Engineering gates before real device sync
+- This is a **synthetic read-only** PowerSync E2E test target, not full clinical
+  synchronization. CI is configured to start the API and isolated service, then
+  run the encrypted Flutter E2E test. GitHub currently marks jobs failed before
+  any step starts, so this test has not yet completed on a hosted runner. The
+  real clinic UI is not yet connected to PowerSync.
+- No production patient table, attachment, medical image or PHI is replicated.
+- No upload/mutation handler, offline write queue, conflict resolution or
+  clinical Sync Stream exists yet.
+- The five-minute API token does not remotely erase an offline cache or prove
+  that an already-open WebSocket is closed on expiry.
+- Device UUIDs are enrolled per staff account but are not yet hardware-backed
+  proof-of-possession keys.
+- Production needs a reviewed clinic/role-specific read model, PostgreSQL RLS,
+  key rotation, encrypted backup/recovery, attachment encryption, offline
+  authorization policy and independent penetration/privacy/legal review.
+- Offline synchronization between devices requires a reachable LAN or service
+  endpoint. A device with no Internet and no LAN cannot transfer changes to
+  another device.
 
-Implement JWKS-based *per-clinic/per-device* auth, verified clinic RLS and query
-filters, read-only replication streams, an authenticated upload queue into the
-ASP.NET API with operation IDs, revocation/expiry, SQLCipher-encrypted local
-storage with keys in OS keystores, synchronization conflict policy, and verified
-offline logout plus deletion. Obtain independent data-protection and medical
-security review before permitting real patient data. No endpoint in this PR
-issues clinical sync credentials, and no Flutter code enables remote clinical
-PowerSync.
+Do not deploy this lab publicly or merge the stacked PRs without the owner's
+explicit review and approval.
