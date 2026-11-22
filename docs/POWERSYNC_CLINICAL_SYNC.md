@@ -7,11 +7,12 @@ archive contains PowerSync Service 1.29.1 (Apache-2.0). The repeated Service
 archive powersync-service(6).zip has the same SHA-256 as the earlier uploads
 and introduces no new source revision.
 
-The Flutter SDK provides client-side SQLite replication and encryption
-configuration. Its documented native encryption setup requires
-SQLite3MultipleCiphers (sqlite3mc) or SQLCipher. The current app has
-sqlite3mc enabled and a passing fake-data encryption test lab, but no
-clinical cache is connected to it.
+The Flutter SDK package is Apache-2.0 and provides client-side SQLite replication
+and encryption configuration. The reviewed package version 2.6.2 declares Dart
+SDK ^3.10.0; this branch aligns the app's minimum Dart SDK with that requirement.
+Its documented native encryption setup requires SQLite3MultipleCiphers
+(sqlite3mc) or SQLCipher. The current app has sqlite3mc enabled and a passing
+fake-data encryption test lab, but no clinical cache is connected to it.
 
 The Service supports Sync Streams (edition 3), PostgreSQL replication and
 PostgreSQL bucket storage. It is kept as a pinned runtime component; the
@@ -72,8 +73,10 @@ Before storing patient records locally, the app needs a production device-bound
 key provider, key recovery/rotation, safe migration, secure deletion and
 encrypted backups. Offline access also needs a signed, device-bound lease with
 a bounded expiry. A five-minute sync JWT alone is not an offline authorization
-lease; remote revocation takes effect only after the device reconnects, so the
-offline lease must bound exposure while disconnected.
+lease. The API stops issuing new tokens after staff deactivation or clinic
+suspension, but an already-open replication connection may need an explicit
+disconnect/re-authentication path; offline access must remain bounded by the
+separate lease while the device is disconnected.
 
 ## Release gates
 
