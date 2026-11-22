@@ -2,8 +2,11 @@
 """Black-box API smoke test with synthetic data only (no external packages)."""
 import json
 import base64
+import hashlib
 import os
+from pathlib import Path
 import uuid
+import urllib.parse
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -41,6 +44,17 @@ def call_bytes(method, path, token=None, raw=None, content_type=None, extra_head
             return response.status, response.read(), dict(response.headers)
     except urllib.error.HTTPError as error:
         return error.code, error.read(), dict(error.headers)
+
+def tus_metadata(values):
+    return ",".join(
+        key + " " + base64.b64encode(str(value).encode("utf-8")).decode("ascii")
+        for key, value in values.items()
+    )
+
+def jwt_claims(token):
+    payload = token.split(".")[1]
+    payload += "=" * (-len(payload) % 4)
+    return json.loads(base64.urlsafe_b64decode(payload.encode("ascii")))
 
 def expect(code, actual, label):
     assert code == actual, f"{label}: expected {code}, got {actual}"
@@ -214,6 +228,21 @@ assert medical_bytes == synthetic_png_bytes
 assert medical_response_headers.get("X-Content-Type-Options") == "nosniff"
 assert "no-store" in medical_response_headers.get("Cache-Control", "")
 assert medical_response_headers.get("Pragma") == "no-cache"
+
+# Preserve a synthetic API-level restore fixture. The workflow restores SeaweedFS
+# while PostgreSQL/API stay online, then verifies this same medical-file record.
+restore_manifest_path = os.environ.get("DENTAL_RESTORE_MANIFEST")
+if restore_manifest_path:
+    restore_manifest = Path(restore_manifest_path)
+    restore_manifest.parent.mkdir(parents=True, exist_ok=True)
+    restore_manifest.write_text(json.dumps({
+        "patientId": patient_a,
+        "fileId": medical_file_id,
+        "payload": base64.b64encode(synthetic_png_bytes).decode("ascii"),
+        "sha256": hashlib.sha256(synthetic_png_bytes).hexdigest(),
+    }), encoding="utf-8")
+    if os.name == "posix":
+        restore_manifest.chmod(0o600)
 expect(401, call_bytes("GET", medical_path_a + "/" + medical_file_id)[0],
        "anonymous medical file download denied")
 expect(404, call("GET", medical_path_a, b)[0],
@@ -223,6 +252,116 @@ expect(404, call_bytes("GET", medical_path_a + "/" + medical_file_id, b)[0],
 expect(404, call_bytes("POST", medical_path_a, b, synthetic_png_bytes, "image/png", {
     "X-Operation-Id": str(uuid.uuid4()), "X-File-Name": "foreign.png"
 })[0], "clinic B cannot upload to clinic A patient")
+# Resumable tus upload: split the payload, resume from the server offset,
+# finalize only after ClamAV, then verify tenant isolation and idempotency.
+clinic_a_id = call("GET", "/api/v1/me", a)[1]["clinicId"]
+actor_a_id = jwt_claims(a)["sub"]
+tus_base = "/api/v1/patients/" + patient_a + "/medical-file-uploads"
+tus_operation = str(uuid.uuid4())
+tus_values = {
+    "clinicId": clinic_a_id,
+    "patientId": patient_a,
+    "actorId": actor_a_id,
+    "operationId": tus_operation,
+    "filename": "resumable-synthetic-xray.png",
+    "contentType": "image/png",
+}
+tus_headers = {
+    "Tus-Resumable": "1.0.0",
+    "Upload-Length": str(len(synthetic_png_bytes)),
+    "Upload-Metadata": tus_metadata(tus_values),
+}
+code, _, tus_response_headers = call_bytes("POST", tus_base, a, extra_headers=tus_headers)
+expect(201, code, "tus creates an authenticated resumable medical upload")
+location = next((value for key, value in tus_response_headers.items() if key.lower() == "location"), None)
+assert location, tus_response_headers
+tus_upload_path = urllib.parse.urlparse(location).path if "://" in location else location
+tus_upload_id = tus_upload_path.rstrip("/").split("/")[-1]
+split_at = max(1, len(synthetic_png_bytes) // 2)
+tus_first = synthetic_png_bytes[:split_at]
+tus_second = synthetic_png_bytes[split_at:]
+
+def tus_patch(offset, chunk):
+    checksum = base64.b64encode(hashlib.sha1(chunk).digest()).decode("ascii")
+    return call_bytes("PATCH", tus_upload_path, a, chunk, "application/offset+octet-stream", {
+        "Tus-Resumable": "1.0.0",
+        "Upload-Offset": str(offset),
+        "Upload-Checksum": "sha1 " + checksum,
+    })
+
+code, _, _ = tus_patch(0, tus_first)
+expect(204, code, "tus accepts first checksummed chunk")
+code, _, tus_head = call_bytes("HEAD", tus_upload_path, a, extra_headers={"Tus-Resumable": "1.0.0"})
+expect(200, code, "tus HEAD recovers upload state after client interruption")
+assert int(tus_head["Upload-Offset"]) == len(tus_first)
+expect(404, call_bytes("HEAD", tus_upload_path, b, extra_headers={"Tus-Resumable": "1.0.0"})[0],
+       "another clinic cannot inspect a resumable upload")
+code, _, _ = tus_patch(len(tus_first), tus_second)
+expect(204, code, "tus resumes from the exact persisted offset")
+code, _, tus_head = call_bytes("HEAD", tus_upload_path, a, extra_headers={"Tus-Resumable": "1.0.0"})
+expect(200, code, "tus reports completed byte offset")
+assert int(tus_head["Upload-Offset"]) == len(synthetic_png_bytes)
+
+finalize_path = "/api/v1/patients/" + patient_a + "/medical-file-uploads/" + tus_upload_id + "/finalize"
+code, tus_record = call("POST", finalize_path, a, {"operationId": tus_operation})
+expect(201, code, "completed tus upload is scanned and promoted to SeaweedFS")
+assert tus_record["sha256Hex"] == hashlib.sha256(synthetic_png_bytes).hexdigest()
+code, tus_retry = call("POST", finalize_path, a, {"operationId": tus_operation})
+expect(200, code, "tus finalization is idempotent after staging cleanup")
+assert tus_retry["id"] == tus_record["id"] and tus_retry["repeated"] is True
+code, tus_bytes, _ = call_bytes("GET", medical_path_a + "/" + tus_record["id"], a)
+expect(200, code, "clinic A downloads the finalized resumable medical file")
+assert tus_bytes == synthetic_png_bytes
+
+# Incomplete uploads are not promoted to the MedicalFiles table and can be terminated.
+incomplete_operation = str(uuid.uuid4())
+incomplete_values = dict(tus_values)
+incomplete_values.update({
+    "operationId": incomplete_operation,
+    "filename": "incomplete-synthetic.png",
+})
+code, _, incomplete_headers = call_bytes("POST", tus_base, a, extra_headers={
+    "Tus-Resumable": "1.0.0",
+    "Upload-Length": str(len(synthetic_png_bytes)),
+    "Upload-Metadata": tus_metadata(incomplete_values),
+})
+expect(201, code, "tus creates a second incomplete upload")
+incomplete_location = next((value for key, value in incomplete_headers.items() if key.lower() == "location"), None)
+incomplete_path = urllib.parse.urlparse(incomplete_location).path if "://" in incomplete_location else incomplete_location
+code, _, _ = call_bytes("PATCH", incomplete_path, a, tus_first, "application/offset+octet-stream", {
+    "Tus-Resumable": "1.0.0", "Upload-Offset": "0",
+})
+expect(204, code, "tus persists an incomplete upload chunk")
+code, medical_after_partial = call("GET", medical_path_a, a)
+expect(200, code, "medical-file listing remains available during a partial upload")
+assert all(item["originalFileName"] != "incomplete-synthetic.png" for item in medical_after_partial)
+code, _, _ = call_bytes("DELETE", incomplete_path, a, extra_headers={"Tus-Resumable": "1.0.0"})
+expect(204, code, "tus termination removes an abandoned partial upload")
+
+# The antivirus gate also runs for tus finalization, not only direct POST uploads.
+tus_eicar_operation = str(uuid.uuid4())
+tus_eicar_values = dict(tus_values)
+tus_eicar_values.update({
+    "operationId": tus_eicar_operation,
+    "filename": "synthetic-eicar-tus.png",
+})
+code, _, eicar_headers = call_bytes("POST", tus_base, a, extra_headers={
+    "Tus-Resumable": "1.0.0",
+    "Upload-Length": str(len(eicar_test_bytes)),
+    "Upload-Metadata": tus_metadata(tus_eicar_values),
+})
+expect(201, code, "tus creates the harmless EICAR antivirus fixture")
+eicar_location = next((value for key, value in eicar_headers.items() if key.lower() == "location"), None)
+eicar_path = urllib.parse.urlparse(eicar_location).path if "://" in eicar_location else eicar_location
+code, _, _ = call_bytes("PATCH", eicar_path, a, eicar_test_bytes, "application/offset+octet-stream", {
+    "Tus-Resumable": "1.0.0", "Upload-Offset": "0",
+})
+expect(204, code, "tus accepts EICAR bytes into private staging only")
+eicar_upload_id = eicar_path.rstrip("/").split("/")[-1]
+eicar_finalize = "/api/v1/patients/" + patient_a + "/medical-file-uploads/" + eicar_upload_id + "/finalize"
+code, _, _ = call("POST", eicar_finalize, a, {"operationId": tus_eicar_operation})
+expect(422, code, "ClamAV rejects EICAR before a tus file reaches SeaweedFS")
+
 medical_path_b = "/api/v1/patients/" + patient_b + "/medical-files"
 code, own_b_body, _ = call_bytes("POST", medical_path_b, b, synthetic_png_bytes, "image/png", {
     "X-Operation-Id": str(uuid.uuid4()), "X-File-Name": "clinic-b-synthetic.png"
