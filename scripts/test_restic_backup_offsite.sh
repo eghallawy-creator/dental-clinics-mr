@@ -31,6 +31,7 @@ manifest = {
     "export_completed_at_utc": "2026-11-22T10:02:00Z",
     "database_verification": {
         "snapshot_id": "synthetic-pg-snapshot-1",
+        "snapshot_time_utc": "2026-11-22T09:59:59Z",
         "rows_checked": 1,
         "rows_matched": 1,
         "verified_at_utc": "2026-11-22T10:01:00Z",
