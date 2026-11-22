@@ -276,7 +276,7 @@ public static class RlsStartupGuard
             WHERE conrelid = 'public."MedicationRequests"'::regclass
               AND contype = 'c'
               AND convalidated
-              AND conname = ANY (ARRAY[
+              AND conname::text = ANY (ARRAY[
                   'CK_MedicationRequests_ClinicId',
                   'CK_MedicationRequests_Intent',
                   'CK_MedicationRequests_RequiredText',
