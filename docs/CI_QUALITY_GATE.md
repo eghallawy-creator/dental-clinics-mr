@@ -104,7 +104,7 @@ After the CI Quality Gate has completed at least once and its check is available
 8. Keep force pushes and branch deletion disabled.
 9. Require one approving review only if a separate reviewer is available; do not create a self-approval deadlock for a single-maintainer repository.
 
-This repository is private. Confirm that the GitHub plan supports branch protection for private repositories before applying the rule. Do not merge this CI branch or any other draft PR into main without the repository owner's explicit approval.
+This repository is private. A direct GitHub rulesets API check returned HTTP 403 with the message: Upgrade to GitHub Pro or make this repository public to enable this feature. GitHub's protected-branch documentation also limits protection for private repositories to Pro, Team and Enterprise plans. Keep this medical-clinic repository private; upgrade the account plan rather than making the source public. After the plan supports protection, apply the rule in the GitHub UI. The connected integration cannot write branch-protection settings. Do not merge this CI branch or any other draft PR into main without the repository owner's explicit approval.
 
 ## Acceptance criteria for this stage
 
