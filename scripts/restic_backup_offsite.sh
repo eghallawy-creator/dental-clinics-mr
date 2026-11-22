@@ -32,9 +32,8 @@ PY
 [[ -f "$RESTIC_PASSWORD_FILE" && ! -L "$RESTIC_PASSWORD_FILE" && -r "$RESTIC_PASSWORD_FILE" ]] ||
   fail "RESTIC_PASSWORD_FILE must be a readable regular file, not a symlink."
 password_mode="$(stat -c '%a' "$RESTIC_PASSWORD_FILE")"
-if (( (8#$password_mode & 077) != 0 )); then
-  fail "RESTIC_PASSWORD_FILE must not be accessible by group or other users (use mode 0600 or 0400)."
-fi
+[[ "$password_mode" == "600" || "$password_mode" == "400" ]] ||
+  fail "RESTIC_PASSWORD_FILE must have mode 0600 or 0400."
 
 restic version | grep -F "restic 0.20.0" >/dev/null ||
   fail "This production wrapper requires the reviewed Restic 0.20.0 binary."
@@ -51,9 +50,17 @@ find "$source_dir" -mindepth 1 -type f -print -quit | grep -q . ||
   fail "Backup source contains no regular files."
 
 export RESTIC_REPOSITORY RESTIC_PASSWORD_FILE
+# Use only the explicit S3 credentials/region; ignore ambient profiles/endpoints.
+unset AWS_PROFILE AWS_DEFAULT_PROFILE AWS_SHARED_CREDENTIALS_FILE AWS_CONFIG_FILE \
+  AWS_ENDPOINT_URL AWS_ENDPOINT_URL_S3 AWS_WEB_IDENTITY_TOKEN_FILE AWS_ROLE_ARN \
+  AWS_CONTAINER_CREDENTIALS_RELATIVE_URI AWS_CONTAINER_CREDENTIALS_FULL_URI || true
 RESTIC_CACHE_DIR="${RESTIC_CACHE_DIR:-/var/cache/restic}"
+[[ "$RESTIC_CACHE_DIR" == /* && ! -L "$RESTIC_CACHE_DIR" ]] ||
+  fail "RESTIC_CACHE_DIR must be an absolute non-symlink path."
 export RESTIC_CACHE_DIR
 mkdir -p "$RESTIC_CACHE_DIR"
+[[ -d "$RESTIC_CACHE_DIR" && ! -L "$RESTIC_CACHE_DIR" ]] ||
+  fail "RESTIC_CACHE_DIR must resolve to a real directory."
 chmod 700 "$RESTIC_CACHE_DIR"
 
 # Refuse to initialize a new repository implicitly. A one-time init must be
@@ -66,7 +73,8 @@ chmod 700 "$work"
 trap 'rm -rf "$work"' EXIT
 log="$work/backup.jsonl"
 
-if ! restic backup "$source_dir" --tag dental-medical-files --json --no-progress >"$log" 2>/dev/null; then
+if ! restic backup "$source_dir" --one-file-system --host "$(hostname -f 2>/dev/null || hostname)" \
+  --tag dental-medical-files --json --no-progress >"$log" 2>/dev/null; then
   fail "Restic backup failed. Inspect restricted runner logs; file paths are intentionally not printed."
 fi
 
