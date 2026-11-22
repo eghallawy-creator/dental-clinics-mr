@@ -46,7 +46,7 @@ jobs:
       - name: Generate synthetic RSA signing key for API smoke tests
         run: |
           install -d -m 700 /tmp/dental-secrets
-          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 \\
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 \
             -out /tmp/dental-secrets/powersync-private.pem
           chmod 600 /tmp/dental-secrets/powersync-private.pem
       - uses: actions/setup-dotnet@v4
