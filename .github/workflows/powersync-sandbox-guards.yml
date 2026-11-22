@@ -4,25 +4,46 @@ on:
     paths:
       - 'infra/powersync-lab/**'
       - 'scripts/check_powersync_lab.py'
+      - 'scripts/test_powersync_lab_auth.py'
+      - 'scripts/prepare_powersync_e2e.py'
       - 'apps/clinic_app/lib/powersync_lab.dart'
+      - 'apps/clinic_app/test/powersync_clinical_runtime_e2e_test.dart'
+      - 'backend/Dental.Api/PowerSyncTokenService.cs'
+      - 'backend/Dental.Api/PowerSyncTokenEndpoints.cs'
+      - 'backend/Dental.Api/DeviceEndpoints.cs'
+      - 'infra/powersync-clinical/sync-config.yaml.example'
+      - 'scripts/check_powersync_sync_config.py'
       - '.github/workflows/powersync-sandbox-guards.yml'
   pull_request:
     paths:
       - 'infra/powersync-lab/**'
       - 'scripts/check_powersync_lab.py'
+      - 'scripts/test_powersync_lab_auth.py'
+      - 'scripts/prepare_powersync_e2e.py'
       - 'apps/clinic_app/lib/powersync_lab.dart'
+      - 'apps/clinic_app/test/powersync_clinical_runtime_e2e_test.dart'
+      - 'backend/Dental.Api/PowerSyncTokenService.cs'
+      - 'backend/Dental.Api/PowerSyncTokenEndpoints.cs'
+      - 'backend/Dental.Api/DeviceEndpoints.cs'
+      - 'infra/powersync-clinical/sync-config.yaml.example'
+      - 'scripts/check_powersync_sync_config.py'
       - '.github/workflows/powersync-sandbox-guards.yml'
 jobs:
   verify-synthetic-boundary:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Validate isolated lab configuration
-        run: python3 scripts/check_powersync_lab.py
+      - name: Validate device-bound RS256/JWKS lab contract
+        run: |
+          python3 scripts/check_powersync_lab.py
+          python3 scripts/test_powersync_lab_auth.py
+          python3 -m py_compile scripts/prepare_powersync_e2e.py
       - name: Check example container compose syntax
         run: |
           cp infra/powersync-lab/.env.example infra/powersync-lab/.env
+          cp infra/powersync-lab/jwks.json.example infra/powersync-lab/jwks.json
           POWERSYNC_CONFIG_B64="$(base64 < infra/powersync-lab/powersync.yaml | tr -d '\n')" \
             docker compose --env-file infra/powersync-lab/.env \
             -f infra/powersync-lab/compose.yaml \
             --profile powersync-lab config --quiet
+          rm -f infra/powersync-lab/.env infra/powersync-lab/jwks.json
