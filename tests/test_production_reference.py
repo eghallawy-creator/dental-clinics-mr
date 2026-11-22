@@ -55,7 +55,7 @@ class ProductionReferenceSafetyTests(unittest.TestCase):
         self.assertIn("Do not use real patient data", self.readme)
         self.assertIn("NO-GO", self.gates)
         self.assertIn("production EF Core migration baseline", self.gates)
-        self.assertIn("tenant-isolation", self.gates.lower())
+        self.assertIn("tenant isolation", self.gates.lower())
 
     def test_production_compose_is_not_accidentally_published(self):
         # Keep this guard until migration, RLS, trusted-proxy and coordinated
