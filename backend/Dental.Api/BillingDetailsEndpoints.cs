@@ -33,12 +33,13 @@ public static class BillingDetailsEndpoints
             var payments = await db.Payments.AsNoTracking()
                 .Where(p => p.TenantId == tenant && p.InvoiceId == id)
                 .OrderBy(p => p.CreatedAt).ThenBy(p => p.Id)
-                .Select(p => new
-                {
-                    p.Id, p.AmountMru, p.Method, p.CreatedAt,
-                    ReceiptNumber = "RCPT-" + p.Id.ToString("N").ToUpper()
-                })
+                .Select(p => new { p.Id, p.AmountMru, p.Method, p.CreatedAt })
                 .ToListAsync();
+            var paymentRows = payments.Select(p => new
+            {
+                p.Id, p.AmountMru, p.Method, p.CreatedAt,
+                ReceiptNumber = "RCPT-" + p.Id.ToString("N").ToUpperInvariant()
+            }).ToList();
             var paid = payments.Sum(p => p.AmountMru);
 
             return Results.Ok(new
@@ -50,7 +51,7 @@ public static class BillingDetailsEndpoints
                 LineItems = lineItems,
                 PaidMru = paid,
                 BalanceMru = invoice.TotalMru - paid,
-                Payments = payments
+                Payments = paymentRows
             });
         }).RequireAuthorization("billing");
 
