@@ -109,23 +109,26 @@ public sealed class FinbuckleTenantIsolationTests
     }
 
     [Fact]
-    public async Task ClinicTenantStoreResolvesOnlyExistingDirectoryRows()
+    public async Task ClinicTenantStoreRejectsMalformedAndReservedIdentifiers()
     {
-        var options = NewOptions();
-        var existingId = Guid.NewGuid();
-        using (var seed = MultiTenantDbContext.Create<DentalDb,TenantInfo>(DirectoryTenant(), options))
-        {
-            seed.Clinics.Add(new Clinic { Id = existingId, Name = "Synthetic Store Tenant" });
-            await seed.SaveChangesAsync();
-        }
+        // The InMemory provider cannot execute PostgreSQL SET LOCAL or transactions.
+        // Existing-clinic resolution is exercised by the PostgreSQL-backed API smoke
+        // workflow, which logs into two real synthetic clinic tenants.
+        var store = new ClinicTenantStore(
+            NewOptions(),
+            new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["DENTAL_RLS_HMAC_KEY"] = new string('a', 64)
+                }).Build());
 
-        var store = new ClinicTenantStore(options, new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["DENTAL_RLS_HMAC_KEY"] = new string('a', 64) }).Build());
-        var found = await store.GetByIdentifierAsync(existingId.ToString("D"));
-        Assert.NotNull(found);
-        Assert.Equal(existingId.ToString("D"), found.Id);
-
-        var missing = await store.GetByIdentifierAsync(Guid.NewGuid().ToString("D"));
-        Assert.Null(missing);
         Assert.Null(await store.GetByIdentifierAsync("not-a-guid"));
+        Assert.Null(await store.GetByIdentifierAsync(Guid.Empty.ToString("D")));
+
+        var platform = await store.GetByIdentifierAsync(Security.PlatformTenantId);
+        Assert.NotNull(platform);
+        Assert.Equal(Security.PlatformTenantId, platform.Id);
+        Assert.Equal(Security.PlatformTenantId, platform.Identifier);
     }
+}
 }

@@ -13,19 +13,27 @@ with the root or migration login. Use distinct roles:
 
 ## Local synthetic environment
 
-1. Copy `.env.example` to `.env` and replace all passwords and JWT secrets.
+1. Copy `.env.example` to `.env`; replace all passwords and JWT secrets, and
+   generate a separate 256-bit hexadecimal RLS key with
+   `openssl rand -hex 32` for `DENTAL_RLS_HMAC_KEY`.
 2. Start PostgreSQL: `docker compose --env-file .env -f infra/compose.yaml up -d`.
-   The init script creates roles on a new data volume. On an existing volume,
-   run `sh infra/postgres/init/01-roles.sh` as the PostgreSQL root user.
-3. Export the `.env` variables into the shell used for `dotnet`.
-4. Create the demo schema as the migrator:
+   The init script creates roles and installs pgcrypto on a new data volume. On
+   an existing volume, run `sh infra/postgres/init/01-roles.sh` as the PostgreSQL root user.
+3. Export the `.env` variables into the shell used for `dotnet` and the
+   provisioning script.
+4. Create the synthetic demo schema as the migrator:
    `dotnet run --project backend/Dental.Api -- --ensure-demo-schema`.
-5. Apply the RLS migration as `dental_migrator`:
+5. Only after the application tables exist, provision the database-held RLS
+   signing secret as the PostgreSQL root user:
+   `sh infra/postgres/provision-rls-secret.sh`.
+   This ordering is mandatory: the role bootstrap must not create a table before
+   EF Core `EnsureCreated`, or EF Core will skip creating the application schema.
+6. Apply the RLS migration as `dental_migrator`:
    `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/migrations/20261121_postgres_rls_tenant_isolation.sql`.
-6. Bootstrap synthetic clinic owners and the platform operator:
+7. Bootstrap synthetic clinic owners and the platform operator:
    `dotnet run --project backend/Dental.Api -- --bootstrap-demo`, then
    `dotnet run --project backend/Dental.Api -- --bootstrap-platform-admin`.
-7. Start the API using only `ConnectionStrings__Default` (dental_app).
+8. Start the API using only `ConnectionStrings__Default` (dental_app).
 
 The Development bootstrap command is not a production migration runner. It is
 available only with `ASPNETCORE_ENVIRONMENT=Development` and
@@ -40,13 +48,16 @@ Before applying this migration to any database with data:
    after reviewing existing ownership; it transfers public-schema tables and
    sequences to `dental_migrator`.
 3. Review the current schema and data for null ClinicId values, orphaned rows,
-   and cross-clinic references. The migration adds composite foreign keys and
-   validates all existing rows; any violation aborts the transaction.
-4. Apply the SQL file as `dental_migrator` during a controlled maintenance
+   and cross-clinic references. Back up and rehearse restore before changes.
+4. Provision the 256-bit database-held RLS secret with
+   `infra/postgres/provision-rls-secret.sh` after the application schema exists.
+   The API key and database-held key must match; never overwrite an existing
+   key implicitly. Use a separately approved key-rotation procedure.
+5. Apply the SQL file as `dental_migrator` during a controlled maintenance
    window. It is additive and preserves existing UUID `ClinicId` columns.
-5. Configure the API with `dental_app` only. Do not inject migrator or root
+6. Configure the API with `dental_app` only. Do not inject migrator or root
    credentials into the API deployment.
-6. Confirm startup RLS guard success, direct SQL isolation tests, API tests,
+7. Confirm startup RLS guard success, direct SQL isolation tests, API tests,
    backup/restore, and independent security review before clinical use.
 
 The migration uses `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY`
