@@ -39,7 +39,10 @@ has passed.
 
    python3 -c 'import os,base64; print(base64.urlsafe_b64encode(os.environ["DENTAL_POWERSYNC_JWT_SECRET"].encode()).decode().rstrip("="))'
 
-8. Keep the Service on a private network behind TLS. Do not expose its admin
+8. Set DENTAL_DEVICE_SECRET_ENCRYPTION_KEY to Base64URL(32 random bytes).
+   It protects per-device HMAC proof keys at rest and must differ from the API,
+   PowerSync and database keys.
+9. Keep the Service on a private network behind TLS. Do not expose its admin
    endpoints or database ports publicly.
 
 ## Authentication contract
@@ -56,7 +59,9 @@ The token has:
 - iat and exp: explicit issue and expiry times (five-minute lifetime).
 - kid: dental-powersync-v1.
 - scope: clinic_sync:read.
-- parameters: a JSON object containing clinic_id and role.
+- parameters: a JSON object containing clinic_id and role; device-bound
+  tokens also contain device_id and are issued only for an active registered
+  device.
 
 The JSON parameters object is important: PowerSync Sync Streams'
 auth.parameter('clinic_id') and auth.parameter('role') read this signed
@@ -70,7 +75,10 @@ registered devices. Staff deactivation, clinic suspension and device revocation
 prevent new tokens/leases from being issued. An already-issued offline lease
 remains valid until expiry (maximum 12 hours) while the device is disconnected;
 the Flutter lifecycle must enforce that bound and disconnect/re-authenticate
-when online access is denied.
+when online access is denied. The device proof secret is separate from the
+SQLite key and is stored in OS secure storage. The server stores only its
+AES-256-GCM encrypted form; the client proves possession with a one-time
+timestamped HMAC request.
 
 ## Data boundaries in the example
 
@@ -117,9 +125,12 @@ Still required before clinical use:
    lease verifier and owner revocation APIs to the Flutter login/logout and
    reconnect lifecycle. Existing offline leases expire within 12 hours; remote
    revocation cannot instantly invalidate a disconnected device.
-5. Add recovery-code presentation/rotation UX and production key-rotation drills.
-6. Run encrypted backup/restore drills on Android, iOS and Windows, including
-   interrupted backup, wrong recovery code, lost device and key recovery.
+5. Connect the chunked AES-GCM encrypted backup/restore helper to the
+   backup UI and run production key-rotation drills. The helper is implemented
+   and covered with synthetic tests, but is not yet scheduled or surfaced in UI.
+6. Add recovery-code presentation/rotation UX and run backup/restore drills on
+   Android, iOS and Windows, including interrupted backup, wrong recovery code,
+   lost device and key recovery.
 7. Complete two-device outage/reconnect tests and independent clinical/security
    review before any real patient data is used.
 
