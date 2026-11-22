@@ -420,6 +420,11 @@ public static class PlatformAdminEndpoints
         db.Clinics.Add(clinic);
         await db.SaveChangesAsync(ct);
 
+        // The database permits the platform context to insert only the first
+        // owner for this target clinic; the provisioning target is transaction-local.
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT set_config('app.provisioning_clinic_id', {clinicId.ToString("D")}, true)", ct);
+
         db.Staff.Add(owner);
         db.PlatformAuditEvents.Add(new PlatformAuditEvent
         {
