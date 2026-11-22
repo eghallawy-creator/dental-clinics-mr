@@ -560,6 +560,8 @@ expect(204, call("POST", "/api/v1/staff/" + reception_id + "/deactivate", a)[0],
        "owner deactivates reception")
 expect(401, call("GET", "/api/v1/patients", reception)[0],
        "deactivated JWT immediately rejected")
+expect(401, call("POST", "/api/v1/sync/token", reception)[0],
+       "deactivated staff cannot refresh a PowerSync token")
 expect(409, call("POST", "/api/v1/staff/" + call("GET","/api/v1/me",a)[1]["id"] + "/deactivate", a)[0],
        "owner cannot deactivate self")
 
@@ -630,6 +632,8 @@ expect(200, code, "platform suspends clinic A")
 assert suspended["status"] == "suspended"
 expect(403, call("GET", "/api/v1/patients", a)[0],
        "suspension blocks an existing clinic JWT")
+expect(403, call("POST", "/api/v1/sync/token", a)[0],
+       "suspended clinic cannot obtain a new PowerSync token")
 expect(403, call("POST", "/api/v1/auth/login", data={
     "email": "clinic-a@example.invalid",
     "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"],
