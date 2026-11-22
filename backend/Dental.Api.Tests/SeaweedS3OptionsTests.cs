@@ -39,6 +39,7 @@ public sealed class SeaweedS3OptionsTests
     {
         var options = Valid();
         options.ServiceUrl = "http://127.0.0.1:8333";
+        options.AllowInsecureHttp = true;
 
         Assert.True(options.IsValid(out var error), error);
     }
