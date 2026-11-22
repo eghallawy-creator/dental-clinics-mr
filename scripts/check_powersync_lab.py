@@ -56,6 +56,14 @@ def check() -> None:
     assert "staff.Active" in endpoints
     assert "clinic.Status == ClinicStatuses.Active" in endpoints
     assert "activeStaff.Role" in endpoints
+    for tenant_scoped_lookup in (
+        'x.Id == deviceId && x.TenantId == clinicId.ToString("D")',
+        'x.Id == input.DeviceId && x.TenantId == clinicId.ToString("D")',
+    ):
+        assert tenant_scoped_lookup in endpoints, (
+            "Device lookup must include the authenticated clinic: " + tenant_scoped_lookup
+        )
+    assert "FirstOrDefaultAsync(x => x.Id == deviceId);" not in endpoints
 
     assert "powersync_fake" in compose and "dental_demo" not in compose
     assert "127.0.0.1:8088:80" in compose
