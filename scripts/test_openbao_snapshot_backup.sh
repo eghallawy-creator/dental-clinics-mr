@@ -22,7 +22,8 @@ case "$1" in
   status) exit 0 ;;
   version) printf '%s\n' 'OpenBao v2.7.3' ;;
   write)
-    [[ "$2" == "-format=json" && "$3" == "auth/approle/login" ]] || exit 9
+    [[ "$2" == "-format=json" && "$3" == "auth/approle/login" && "$4" == "-" ]] || exit 9
+    cat >/dev/null
     printf '%s\n' '{"auth":{"client_token":"synthetic-read-only-snapshot-token"}}'
     ;;
   operator)
