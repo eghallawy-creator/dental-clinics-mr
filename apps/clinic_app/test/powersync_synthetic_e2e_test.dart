@@ -52,6 +52,13 @@ void main() {
         expectedLabels: const ['FAKE-CLINIC-A-PATIENT'],
         forbiddenLabels: const ['FAKE-CLINIC-B-PATIENT'],
       );
+      await _verifyStaff(
+        baseUrl: base,
+        email: 'staff-1@example.invalid',
+        password: password,
+        expectedLabels: const ['FAKE-CLINIC-A-PATIENT'],
+        forbiddenLabels: const ['FAKE-CLINIC-B-PATIENT'],
+      );
 
       // Accountants can obtain a sync token but must not receive this clinical stream.
       await _verifyStaff(
