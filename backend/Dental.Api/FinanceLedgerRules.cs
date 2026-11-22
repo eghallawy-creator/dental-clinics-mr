@@ -39,7 +39,10 @@ public static class FinanceLedgerRules
         input.OperationId != Guid.Empty && input.FiscalPeriodId != Guid.Empty &&
         !string.IsNullOrWhiteSpace(input.Description) && input.Description.Trim().Length <= 300 &&
         (input.SourceType?.Length ?? 0) <= 40 &&
-        (input.SourceId is null || input.SourceId != Guid.Empty) &&
+        (string.IsNullOrWhiteSpace(input.SourceType) ||
+            string.Equals(input.SourceType.Trim(), "manual", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(input.SourceType.Trim(), "adjustment", StringComparison.OrdinalIgnoreCase)) &&
+        input.SourceId is null &&
         ValidLines(input.Lines);
 
     public static bool ValidLines(IReadOnlyCollection<JournalLineInput>? lines)
