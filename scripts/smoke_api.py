@@ -271,6 +271,17 @@ tus_headers = {
     "Upload-Length": str(len(synthetic_png_bytes)),
     "Upload-Metadata": tus_metadata(tus_values),
 }
+oversize_values = dict(tus_values)
+oversize_values.update({
+    "operationId": str(uuid.uuid4()),
+    "filename": "oversize-synthetic.png",
+})
+oversize_headers = dict(tus_headers)
+oversize_headers["Upload-Length"] = str(64 * 1024 * 1024 + 1)
+oversize_headers["Upload-Metadata"] = tus_metadata(oversize_values)
+expect(413, call_bytes("POST", tus_base, a, extra_headers=oversize_headers)[0],
+       "tus rejects files larger than the 64 MiB contract")
+
 code, _, tus_response_headers = call_bytes("POST", tus_base, a, extra_headers=tus_headers)
 expect(201, code, "tus creates an authenticated resumable medical upload")
 location = next((value for key, value in tus_response_headers.items() if key.lower() == "location"), None)
@@ -283,19 +294,38 @@ split_at = max(1, len(synthetic_png_bytes) // 2)
 tus_first = synthetic_png_bytes[:split_at]
 tus_second = synthetic_png_bytes[split_at:]
 
-def tus_patch(offset, chunk):
-    checksum = base64.b64encode(hashlib.sha1(chunk).digest()).decode("ascii")
+def tus_patch(offset, chunk, checksum_override=None):
+    checksum = checksum_override or base64.b64encode(hashlib.sha1(chunk).digest()).decode("ascii")
     return call_bytes("PATCH", tus_upload_path, a, chunk, "application/offset+octet-stream", {
         "Tus-Resumable": "1.0.0",
         "Upload-Offset": str(offset),
         "Upload-Checksum": "sha1 " + checksum,
     })
 
+wrong_checksum = base64.b64encode(hashlib.sha1(tus_second).digest()).decode("ascii")
+code, _, _ = tus_patch(0, tus_first, wrong_checksum)
+expect(460, code, "tus rejects a chunk with an incorrect SHA-1 checksum")
+code, _, tus_head = call_bytes("HEAD", tus_upload_path, a, extra_headers={"Tus-Resumable": "1.0.0"})
+expect(200, code, "tus HEAD confirms a rejected checksum did not advance the offset")
+assert int(tus_head["Upload-Offset"]) == 0
+
 code, _, _ = tus_patch(0, tus_first)
 expect(204, code, "tus accepts first checksummed chunk")
 code, _, tus_head = call_bytes("HEAD", tus_upload_path, a, extra_headers={"Tus-Resumable": "1.0.0"})
 expect(200, code, "tus HEAD recovers upload state after client interruption")
 assert int(tus_head["Upload-Offset"]) == len(tus_first)
+assert "no-store" in tus_head.get("Cache-Control", "").lower()
+
+code, _, _ = tus_patch(0, tus_first)
+expect(409, code, "tus rejects a stale Upload-Offset without changing stored bytes")
+code, _, tus_head = call_bytes("HEAD", tus_upload_path, a, extra_headers={"Tus-Resumable": "1.0.0"})
+expect(200, code, "tus HEAD confirms stale offset rejection preserved the current offset")
+assert int(tus_head["Upload-Offset"]) == len(tus_first)
+
+code, _, _ = call_bytes(
+    "PATCH", tus_upload_path, a, tus_second, "application/octet-stream",
+    {"Tus-Resumable": "1.0.0", "Upload-Offset": str(len(tus_first))})
+expect(415, code, "tus requires application/offset+octet-stream for PATCH")
 expect(404, call_bytes("HEAD", tus_upload_path, b, extra_headers={"Tus-Resumable": "1.0.0"})[0],
        "another clinic cannot inspect a resumable upload")
 code, _, _ = tus_patch(len(tus_first), tus_second)
@@ -314,6 +344,8 @@ assert tus_retry["id"] == tus_record["id"] and tus_retry["repeated"] is True
 code, tus_bytes, _ = call_bytes("GET", medical_path_a + "/" + tus_record["id"], a)
 expect(200, code, "clinic A downloads the finalized resumable medical file")
 assert tus_bytes == synthetic_png_bytes
+expect(404, call_bytes("GET", medical_path_a + "/" + tus_record["id"], b)[0],
+       "clinic B cannot download a finalized clinic A tus file")
 
 # Incomplete uploads are not promoted to the MedicalFiles table and can be terminated.
 incomplete_operation = str(uuid.uuid4())
@@ -336,6 +368,10 @@ code, _, _ = call_bytes("PATCH", incomplete_path, a, tus_first, "application/off
     "Tus-Resumable": "1.0.0", "Upload-Offset": "0",
 })
 expect(204, code, "tus persists an incomplete upload chunk")
+incomplete_upload_id = incomplete_path.rstrip("/").split("/")[-1]
+incomplete_finalize = "/api/v1/patients/" + patient_a + "/medical-file-uploads/" + incomplete_upload_id + "/finalize"
+expect(409, call("POST", incomplete_finalize, a, {"operationId": incomplete_operation})[0],
+       "tus refuses to finalize an upload before all bytes arrive")
 code, medical_after_partial = call("GET", medical_path_a, a)
 expect(200, code, "medical-file listing remains available during a partial upload")
 assert all(item["originalFileName"] != "incomplete-synthetic.png" for item in medical_after_partial)
@@ -373,6 +409,17 @@ code, own_b_body, _ = call_bytes("POST", medical_path_b, b, synthetic_png_bytes,
     "X-Operation-Id": str(uuid.uuid4()), "X-File-Name": "clinic-b-synthetic.png"
 })
 expect(201, code, "clinic B can upload only to its own patient")
+clinic_b_record = json.loads(own_b_body)
+if restore_manifest_path:
+    restore_manifest = Path(restore_manifest_path)
+    manifest_data = json.loads(restore_manifest.read_text(encoding="utf-8"))
+    manifest_data.update({
+        "clinicBPatientId": patient_b,
+        "clinicBFileId": clinic_b_record["id"],
+    })
+    restore_manifest.write_text(json.dumps(manifest_data), encoding="utf-8")
+    if os.name == "posix":
+        restore_manifest.chmod(0o600)
 code, medical_list_b = call("GET", medical_path_b, b)
 expect(200, code, "clinic B lists its own medical file")
 assert len(medical_list_b) == 1
