@@ -55,7 +55,9 @@ structure, unknown ClinicId-bearing tables, exact SECURITY DEFINER search paths,
 and append-only privileges. The runtime role must have only SELECT/INSERT on
 `Audit`, `PlatformAuditEvents` and `SyncOperationReceipts`; UPDATE, DELETE,
 TRUNCATE, REFERENCES, TRIGGER and MAINTAIN are denied. It refuses to serve
-traffic if these checks drift.
+traffic if these checks drift. The runtime role is also denied TRUNCATE,
+REFERENCES, TRIGGER and MAINTAIN on every protected relation; in particular,
+TRUNCATE bypasses row-level security and is never granted to the API.
 
 CI additionally runs the pinned pgrls auditor against the disposable PostgreSQL
 17 database. It lints the live catalog and runs Z3 anonymous-read, cross-tenant
