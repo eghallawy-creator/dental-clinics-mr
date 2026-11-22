@@ -404,6 +404,26 @@ class _DentalAppState extends State<DentalApp> {
     }
   }
 
+  Future<void> newTreatmentInvoice() async {
+    if (api == null) return;
+    try {
+      // The billing endpoint exposes completed procedures only, never clinical notes.
+      final options = await api!.list('/api/v1/billing/patient-options');
+      if (!mounted) return;
+      if (options.isEmpty) {
+        message('لا يوجد مرضى مسجلون في العيادة.');
+        return;
+      }
+      final ok = await ClinicWorkflowDialogs.treatmentInvoice(context, api!, options);
+      if (ok) {
+        message('تم إصدار فاتورة من العلاجات المكتملة');
+        await refresh();
+      }
+    } catch (exception) {
+      message('تعذر تحميل العلاجات القابلة للفوترة: ' + exception.toString());
+    }
+  }
+
   Future<void> recordPayment(Map<String, dynamic> invoice) async {
     if (api == null) return;
     final ok = await ClinicWorkflowDialogs.payment(context, api!, invoice);
@@ -572,18 +592,61 @@ class _DentalAppState extends State<DentalApp> {
     }
   }
 
+  Future<void> showPaymentReceipt(String paymentId) async {
+    if (api == null) return;
+    try {
+      final receipt = await api!.call(
+        'GET', '/api/v1/payments/' + paymentId + '/receipt',
+      );
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('إيصال دفع'),
+          content: SizedBox(
+            width: 390,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(receipt['receiptNumber'].toString(),
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                const Divider(),
+                Text('المريض: ' + receipt['patientName'].toString()),
+                Text('المبلغ: ' + receipt['amountMru'].toString() + ' MRU'),
+                Text('طريقة الدفع: ' + receipt['method'].toString()),
+                Text('التاريخ: ' + receipt['createdAt'].toString()),
+                Text('رقم الفاتورة: ' + receipt['invoiceId'].toString()),
+                Text('إجمالي الفاتورة: ' + receipt['totalMru'].toString() + ' MRU'),
+                Text('إجمالي المحصّل حاليًا: ' + receipt['currentPaidMru'].toString() + ' MRU'),
+                Text('الرصيد الحالي: ' + receipt['currentBalanceMru'].toString() + ' MRU'),
+              ],
+            ),
+          ),
+          actions: [TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('إغلاق'),
+          )],
+        ),
+      );
+    } catch (exception) {
+      if (mounted) message('تعذر تحميل الإيصال: ' + exception.toString());
+    }
+  }
+
   Future<void> showInvoiceDetails(Map<String, dynamic> item) async {
     if (api == null) return;
     try {
       final details = await api!.call('GET', '/api/v1/invoices/' + item['id'].toString());
       if (!mounted) return;
       final payments = (details['payments'] as List<dynamic>?) ?? <dynamic>[];
+      final lineItems = (details['lineItems'] as List<dynamic>?) ?? <dynamic>[];
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('تفاصيل الفاتورة التجريبية'),
           content: SizedBox(
-            width: 390,
+            width: 430,
             child: SingleChildScrollView(child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -592,10 +655,28 @@ class _DentalAppState extends State<DentalApp> {
                 Text('المدفوع: ${details['paidMru']} MRU'),
                 Text('المتبقي: ${details['balanceMru']} MRU'),
                 const Divider(),
-                const Text('الدفعات المسجلة'),
+                const Text('بنود العلاج'),
+                if (lineItems.isEmpty) const Text('فاتورة عامة — لا توجد بنود خطة علاج مرتبطة.'),
+                ...lineItems.map((line) => Text(
+                  line['procedureName'].toString() + ' · السن ' +
+                  (line['toothFdi']?.toString() ?? '—') + ' · ' +
+                  line['feeMru'].toString() + ' MRU',
+                )),
+                const Divider(),
+                const Text('الدفعات والإيصالات'),
                 if (payments.isEmpty) const Text('لا توجد دفعات'),
-                ...payments.map((payment) => Text(
-                  '${payment['amountMru']} MRU · ${payment['method']}',
+                ...payments.map((payment) => Row(
+                  children: [
+                    Expanded(child: Text(
+                      payment['amountMru'].toString() + ' MRU · ' +
+                      payment['method'].toString(),
+                    )),
+                    IconButton(
+                      tooltip: 'عرض الإيصال',
+                      icon: const Icon(Icons.receipt_long_outlined),
+                      onPressed: () => showPaymentReceipt(payment['id'].toString()),
+                    ),
+                  ],
                 )),
               ],
             )),
@@ -677,6 +758,15 @@ class _DentalAppState extends State<DentalApp> {
   Widget invoicesPage() => Column(children: [
     sectionHeader('الفواتير', invoices.length.toString() + ' فاتورة',
       role == 'owner' || role == 'accountant' || role == 'reception' ? newInvoice : null),
+    if (role == 'owner' || role == 'accountant' || role == 'reception')
+      Align(
+        alignment: Alignment.centerRight,
+        child: OutlinedButton.icon(
+          onPressed: newTreatmentInvoice,
+          icon: const Icon(Icons.medical_services_outlined),
+          label: const Text('فاتورة من العلاجات المكتملة'),
+        ),
+      ),
     const SizedBox(height: 12),
     Expanded(child: invoices.isEmpty ? const Center(child: Text('لا توجد فواتير')) : ListView.builder(
       itemCount: invoices.length,

@@ -223,15 +223,84 @@ expect(404, call("POST", plan_path, b, {
     "procedureName": "FORBIDDEN", "feeMru": 50
 })[0], "other clinic cannot create plan item")
 plan_id = plan["id"]
+expect(409, call("POST",
+    "/api/v1/billing/patients/" + patient_a + "/treatment-invoices", a, {
+        "operationId": str(uuid.uuid4()),
+        "treatmentPlanItemIds": [plan_id],
+    })[0], "billing cannot invoice an incomplete treatment")
 expect(200, call("PUT", "/api/v1/treatment-plan/" + plan_id + "/status", a, {
     "status": "accepted", "version": 1
-})[0], "doctor changes treatment status")
+})[0], "doctor accepts treatment plan")
 expect(409, call("PUT", "/api/v1/treatment-plan/" + plan_id + "/status", a, {
     "status": "completed", "version": 1
 })[0], "stale treatment update rejected")
 expect(404, call("PUT", "/api/v1/treatment-plan/" + plan_id + "/status", b, {
     "status": "completed", "version": 2
 })[0], "cross-clinic treatment update denied")
+expect(200, call("PUT", "/api/v1/treatment-plan/" + plan_id + "/status", a, {
+    "status": "in_progress", "version": 2
+})[0], "doctor starts treatment")
+expect(200, call("PUT", "/api/v1/treatment-plan/" + plan_id + "/status", a, {
+    "status": "completed", "version": 3
+})[0], "doctor completes treatment")
+
+billable_path = "/api/v1/billing/patients/" + patient_a + "/billable-treatment-items"
+code, billable = call("GET", billable_path, a)
+expect(200, code, "billing lists completed unbilled treatment items")
+assert any(item["id"] == plan_id and item["feeMru"] == 450 for item in billable)
+expect(404, call("GET", "/api/v1/billing/patients/" + patient_a +
+                 "/billable-treatment-items", b)[0],
+       "other clinic cannot inspect patient billable items")
+
+treatment_invoice_operation = str(uuid.uuid4())
+treatment_invoice_input = {
+    "operationId": treatment_invoice_operation,
+    "treatmentPlanItemIds": [plan_id],
+}
+code, treatment_invoice = call("POST",
+    "/api/v1/billing/patients/" + patient_a + "/treatment-invoices",
+    a, treatment_invoice_input)
+expect(201, code, "create invoice from completed treatment")
+treatment_invoice_id = treatment_invoice["id"]
+assert treatment_invoice["totalMru"] == 450
+expect(200, call("POST",
+    "/api/v1/billing/patients/" + patient_a + "/treatment-invoices",
+    a, treatment_invoice_input)[0],
+    "treatment invoice retry is idempotent")
+other_plan_input = {
+    "operationId": str(uuid.uuid4()), "toothFdi": 37,
+    "procedureName": "FAKE SECOND RESTORATION", "feeMru": 100
+}
+code, other_plan = call("POST", plan_path, a, other_plan_input)
+expect(201, code, "add second synthetic treatment plan item")
+other_plan_id = other_plan["id"]
+expect(200, call("PUT", "/api/v1/treatment-plan/" + other_plan_id + "/status", a, {
+    "status": "accepted", "version": 1
+})[0], "accept second treatment")
+expect(200, call("PUT", "/api/v1/treatment-plan/" + other_plan_id + "/status", a, {
+    "status": "in_progress", "version": 2
+})[0], "start second treatment")
+expect(200, call("PUT", "/api/v1/treatment-plan/" + other_plan_id + "/status", a, {
+    "status": "completed", "version": 3
+})[0], "complete second treatment")
+expect(409, call("POST",
+    "/api/v1/billing/patients/" + patient_a + "/treatment-invoices",
+    a, dict(treatment_invoice_input, treatmentPlanItemIds=[other_plan_id]))[0],
+    "treatment invoice rejects same operation UUID with a different item set")
+code, treatment_detail = call("GET", "/api/v1/invoices/" + treatment_invoice_id, a)
+expect(200, code, "billing reads treatment invoice details")
+assert treatment_detail["totalMru"] == 450
+assert treatment_detail["balanceMru"] == 450
+assert len(treatment_detail["lineItems"]) == 1
+assert treatment_detail["lineItems"][0]["id"] == plan_id
+expect(404, call("GET", "/api/v1/invoices/" + treatment_invoice_id, b)[0],
+       "other clinic cannot read treatment invoice")
+code, remaining_billable = call("GET", billable_path, a)
+expect(200, code, "billable treatment list refreshes")
+assert all(item["id"] != plan_id for item in remaining_billable)
+expect(409, call("PUT", "/api/v1/treatment-plan/" + plan_id + "/status", a, {
+    "status": "cancelled", "version": 4
+})[0], "billed treatment plan item is immutable")
 
 
 # OpenDentist-informed laboratory workflow: original .NET implementation.
@@ -389,17 +458,30 @@ invoice_draft = {
     "operationId": str(uuid.uuid4()),
     "patientId": patient_a, "totalMru": 200, "description": "Synthetic treatment"
 }
-expect(201, call("POST", "/api/v1/invoices", a, invoice_draft)[0], "create invoice")
+code, invoice_created = call("POST", "/api/v1/invoices", a, invoice_draft)
+expect(201, code, "create invoice")
 expect(200, call("POST", "/api/v1/invoices", a, invoice_draft)[0], "invoice idempotent retry")
 expect(409, call("POST", "/api/v1/invoices", a,
     dict(invoice_draft, totalMru=400))[0], "reject conflicting invoice retry")
-invoice = call("GET", "/api/v1/invoices", a)[1][0]["id"]
+invoice = invoice_created["id"]
 payment = {
     "invoiceId": invoice, "operationId": str(uuid.uuid4()),
     "amountMru": 50, "method": "cash",
 }
-expect(201, call("POST", "/api/v1/payments", a, payment)[0], "create payment")
+code, payment_created = call("POST", "/api/v1/payments", a, payment)
+expect(201, code, "create payment")
+payment_id = payment_created["id"]
 expect(200, call("POST", "/api/v1/payments", a, payment)[0], "payment idempotent retry")
+code, receipt = call("GET", "/api/v1/payments/" + payment_id + "/receipt", a)
+expect(200, code, "billing reads immutable payment receipt")
+assert receipt["amountMru"] == 50
+assert receipt["method"] == "cash"
+assert receipt["invoiceId"] == invoice
+assert receipt["currentPaidMru"] == 50
+assert receipt["currentBalanceMru"] == 150
+assert receipt["receiptNumber"].startswith("RCPT-")
+expect(404, call("GET", "/api/v1/payments/" + payment_id + "/receipt", b)[0],
+       "other clinic cannot read payment receipt")
 expect(409, call("POST", "/api/v1/payments", a, dict(payment, amountMru=175))[0],
        "reject conflicting payment retry")
 expect(409, call("POST", "/api/v1/payments", a, {
