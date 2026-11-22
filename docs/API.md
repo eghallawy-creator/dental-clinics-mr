@@ -31,3 +31,13 @@ Appointments require patientId, startsAt, endsAt (ISO timestamps), and optional 
 See docs/DENTALERP_WORKFLOW_ADAPTATION.md for scope and tests.
 
 Inter-clinic records, consent and device sync endpoints are NOT implemented.
+
+## Treatment-plan billing and receipts (synthetic draft)
+
+- GET `/api/v1/billing/patients/{patientId}/billable-treatment-items` — billing role; returns only completed, not-yet-invoiced treatment item IDs, FDI tooth, procedure name and MRU fee. It does not return clinical notes or diagnoses.
+- POST `/api/v1/billing/patients/{patientId}/treatment-invoices` — billing role; body: `{ "operationId": "<uuid>", "treatmentPlanItemIds": ["<uuid>"] }`. Accepts 1–25 unique completed and unbilled items for the same clinic and patient. The invoice total is calculated server-side from stored plan fees; client totals are never trusted.
+- A treatment item can be invoiced once. Billed plan items are locked against status changes. Same operation UUID + same item set is idempotent; a changed item set returns HTTP 409.
+- GET `/api/v1/invoices/{id}` now includes `lineItems` for treatment-plan items, in addition to payment history and outstanding MRU balance.
+- GET `/api/v1/payments/{id}/receipt` — billing role; returns a stable read-only receipt reference, payment date/method/amount, patient and invoice totals. The receipt reference is `RCPT-` + the full payment UUID.
+
+The additive migration `infra/migrations/20261122_treatment_invoice_linkage.sql` adds columns to existing RLS-protected tables and a composite `(ClinicId, InvoiceId)` foreign key. It creates no new tenant-owned table. Production migration application remains blocked until the migration baseline, RLS stack, backup and restore gates are approved.
