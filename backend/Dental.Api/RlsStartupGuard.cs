@@ -327,6 +327,86 @@ public static class RlsStartupGuard
                     "dental_auth_definer must be NOLOGIN, NOINHERIT, BYPASSRLS-only, and have no role memberships.");
         }
 
+        await using (var definerAccessCommand = new NpgsqlCommand("""
+            SELECT
+                NOT EXISTS (
+                    SELECT 1
+                    FROM pg_class c
+                    WHERE c.relnamespace = 'public'::regnamespace
+                      AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+                      AND c.relowner = 'dental_auth_definer'::regrole
+                )
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM pg_class c
+                    WHERE c.relnamespace = 'public'::regnamespace
+                      AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+                      AND c.relname <> 'DentalRlsSecrets'
+                      AND (
+                          has_table_privilege('dental_auth_definer', c.oid, 'SELECT')
+                          OR has_table_privilege('dental_auth_definer', c.oid, 'INSERT')
+                          OR has_table_privilege('dental_auth_definer', c.oid, 'UPDATE')
+                          OR has_table_privilege('dental_auth_definer', c.oid, 'DELETE')
+                          OR has_table_privilege('dental_auth_definer', c.oid, 'TRUNCATE')
+                          OR has_table_privilege('dental_auth_definer', c.oid, 'REFERENCES')
+                          OR has_table_privilege('dental_auth_definer', c.oid, 'TRIGGER')
+                          OR has_table_privilege('dental_auth_definer', c.oid, 'MAINTAIN')
+                      )
+                )
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM pg_class c
+                    JOIN pg_attribute a ON a.attrelid = c.oid
+                    WHERE c.relnamespace = 'public'::regnamespace
+                      AND c.relname <> 'DentalRlsSecrets'
+                      AND a.attnum > 0
+                      AND NOT a.attisdropped
+                      AND (
+                          has_column_privilege('dental_auth_definer', c.oid, a.attnum, 'INSERT')
+                          OR has_column_privilege('dental_auth_definer', c.oid, a.attnum, 'UPDATE')
+                          OR has_column_privilege('dental_auth_definer', c.oid, a.attnum, 'REFERENCES')
+                          OR (
+                              has_column_privilege('dental_auth_definer', c.oid, a.attnum, 'SELECT')
+                              AND NOT (
+                                  (c.relname = 'Staff' AND a.attname = ANY (ARRAY['Id', 'ClinicId', 'EmailNormalized', 'PasswordHash', 'Role', 'Active']))
+                                  OR (c.relname = 'Clinics' AND a.attname = ANY (ARRAY['Id', 'Status']))
+                                  OR (c.relname = 'PlatformAdmins' AND a.attname = ANY (ARRAY['Id', 'DisplayName', 'EmailNormalized', 'PasswordHash', 'Active']))
+                              )
+                          )
+                      )
+                )
+                AND has_column_privilege('dental_auth_definer', 'public."Staff"', 'Id', 'SELECT')
+                AND has_column_privilege('dental_auth_definer', 'public."Staff"', 'ClinicId', 'SELECT')
+                AND has_column_privilege('dental_auth_definer', 'public."Staff"', 'EmailNormalized', 'SELECT')
+                AND has_column_privilege('dental_auth_definer', 'public."Staff"', 'PasswordHash', 'SELECT')
+                AND has_column_privilege('dental_auth_definer', 'public."Staff"', 'Role', 'SELECT')
+                AND has_column_privilege('dental_auth_definer', 'public."Staff"', 'Active', 'SELECT')
+                AND has_column_privilege('dental_auth_definer', 'public."Clinics"', 'Id', 'SELECT')
+                AND has_column_privilege('dental_auth_definer', 'public."Clinics"', 'Status', 'SELECT')
+                AND has_column_privilege('dental_auth_definer', 'public."PlatformAdmins"', 'Id', 'SELECT')
+                AND has_column_privilege('dental_auth_definer', 'public."PlatformAdmins"', 'DisplayName', 'SELECT')
+                AND has_column_privilege('dental_auth_definer', 'public."PlatformAdmins"', 'EmailNormalized', 'SELECT')
+                AND has_column_privilege('dental_auth_definer', 'public."PlatformAdmins"', 'PasswordHash', 'SELECT')
+                AND has_column_privilege('dental_auth_definer', 'public."PlatformAdmins"', 'Active', 'SELECT')
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM pg_class c
+                    WHERE c.relnamespace = 'public'::regnamespace
+                      AND c.relkind = 'S'
+                      AND (
+                          has_sequence_privilege('dental_auth_definer', c.oid, 'USAGE')
+                          OR has_sequence_privilege('dental_auth_definer', c.oid, 'SELECT')
+                          OR has_sequence_privilege('dental_auth_definer', c.oid, 'UPDATE')
+                      )
+                )
+            """, connection))
+        {
+            var safe = await definerAccessCommand.ExecuteScalarAsync(cancellationToken);
+            if (safe is not true)
+                throw new InvalidOperationException(
+                    "dental_auth_definer has ownership or table/column/sequence privileges outside its exact login and signed-context allowlist.");
+        }
+
         await using (var migratorRole = new NpgsqlCommand("""
             SELECT NOT r.rolsuper
                AND NOT r.rolbypassrls
