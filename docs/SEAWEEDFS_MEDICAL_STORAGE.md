@@ -35,17 +35,22 @@ set +a
 export S3_ENDPOINT=http://127.0.0.1:8333
 export S3_BUCKET=dental-synthetic-lab
 python3 smoke_s3.py
+# Leave this terminal running while the API uses the lab.
 
-# Optional: point the local Development API at this loopback S3 lab.
+# In a second terminal, from the repository root:
+set -a
+. infra/seaweedfs-lab/.env
+set +a
 export MedicalStorage__Enabled=true
 export MedicalStorage__Endpoint=http://127.0.0.1:8333
 export MedicalStorage__Region=us-east-1
 export MedicalStorage__Bucket=dental-synthetic-lab
 export MedicalStorage__AccessKey="$DENTAL_S3_ACCESS_KEY"
 export MedicalStorage__SecretKey="$DENTAL_S3_SECRET_KEY"
-# Start the API only with generated synthetic records/files.
+dotnet run --project backend/Dental.Api
 
-docker compose --env-file .env down -v
+# After stopping the API, return to the first terminal:
+# docker compose --env-file .env down -v
 ```
 
 The `.env` is created with mode 0600 on POSIX and is Git-ignored. It contains S3 credentials plus SSE-S3 KEK secrets. Keep it private and never copy it to the app, phone, screenshots or support logs. The only published port is S3 on host loopback `127.0.0.1:8333`; Admin UI, WebDAV, Iceberg, Lance and IAM are disabled in this single-node lab. Telemetry is explicitly disabled. The local endpoint uses HTTP only because it is loopback development; production must use TLS.
