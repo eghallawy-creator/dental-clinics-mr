@@ -55,6 +55,7 @@ class ClinicalEncryptedBackup {
   static Future<List<int>> _backupKey(String encodedDatabaseKey) async {
     final keyBytes = base64Url.decode(base64Url.normalize(encodedDatabaseKey));
     if (keyBytes.length != 32) {
+      keyBytes.fillRange(0, keyBytes.length, 0);
       throw StateError('Clinical database key must be 256 bits.');
     }
     try {
@@ -84,11 +85,17 @@ class ClinicalEncryptedBackup {
     int length,
     String field,
   ) async {
-    final bytes = await file.read(length);
-    if (bytes.length != length) {
-      throw FormatException('Encrypted clinical backup is truncated at $field.');
+    final builder = BytesBuilder(copy: false);
+    var remaining = length;
+    while (remaining > 0) {
+      final chunk = await file.read(remaining);
+      if (chunk.isEmpty) {
+        throw FormatException('Encrypted clinical backup is truncated at $field.');
+      }
+      builder.add(chunk);
+      remaining -= chunk.length;
     }
-    return bytes;
+    return builder.takeBytes();
   }
 
   static Future<void> create({
