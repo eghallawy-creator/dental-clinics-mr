@@ -4,10 +4,11 @@ The API now requires PostgreSQL row-level security (RLS). Do not start the API
 with the root or migration login. Use distinct roles:
 
 - `dental_root`: PostgreSQL provisioning only; never configured in the API.
-- `dental_migrator`: owns schema objects and applies reviewed migrations.
-- `dental_app`: runtime API login; no SUPERUSER, BYPASSRLS, table ownership,
-  schema CREATE, or membership in either privileged role.
-- `dental_auth_definer`: NOLOGIN BYPASSRLS role. It owns seven reviewed SECURITY DEFINER functions and has column-level SELECT on
+- `dental_migrator`: NOINHERIT login that owns schema objects and applies reviewed migrations; its only role membership is SET-only access to `dental_auth_definer`.
+- `dental_app`: NOINHERIT runtime API login; no SUPERUSER, BYPASSRLS,
+  CREATEDB, CREATEROLE, REPLICATION, database/schema CREATE, table ownership,
+  or direct/transitive role memberships.
+- `dental_auth_definer`: NOLOGIN, NOINHERIT, BYPASSRLS-only role. It owns seven reviewed SECURITY DEFINER functions and has column-level SELECT on
   authentication fields, normalized staff email and the RLS signing secret
   needed by those functions.
 
@@ -53,8 +54,9 @@ Before applying this migration to any database with data:
 
 1. Take a consistent PostgreSQL backup and verify a restore into an isolated database.
 2. Provision the roles as a database administrator. Run the role script only
-   after reviewing existing ownership; it transfers public-schema tables and
-   sequences to `dental_migrator`.
+   after reviewing existing ownership; it resets the runtime/migrator role
+   attributes and memberships, removes database/schema CREATE from the runtime
+   login, and transfers public-schema tables and sequences to `dental_migrator`.
 3. Review the current schema and data for null ClinicId values, orphaned rows,
    and cross-clinic references. Back up and rehearse restore before changes.
 4. Provision the 256-bit database-held RLS secret with
@@ -71,7 +73,7 @@ Before applying this migration to any database with data:
 11. Confirm startup RLS guard success, direct SQL isolation tests, API tests,
    migration re-application/idempotence, backup/restore, and independent security review before clinical use.
 
-The migrations use `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY` on every clinic-owned table, including trusted-device and sync-operation receipt records, the clinic directory, platform identity/audit, and platform plan/subscription tables. The runtime role is limited to SELECT/INSERT for `Audit`, `PlatformAuditEvents` and `SyncOperationReceipts`; UPDATE, DELETE and TRUNCATE are denied. Each protected relation receives a PERMISSIVE policy scoped exactly to
+The migrations use `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY` on every clinic-owned table, including trusted-device and sync-operation receipt records, the clinic directory, platform identity/audit, and platform plan/subscription tables. The runtime role is limited to SELECT/INSERT for `Audit`, `PlatformAuditEvents` and `SyncOperationReceipts`; UPDATE, DELETE and TRUNCATE are denied. Across all protected tables, the runtime role also has no TRUNCATE, REFERENCES, TRIGGER or MAINTAIN privilege; TRUNCATE bypasses RLS. Each protected relation receives a PERMISSIVE policy scoped exactly to
 `dental_app` and the trusted `dental_migrator` bootstrap/migration role, plus
 a RESTRICTIVE floor scoped to `PUBLIC`; both enforce the same tenant predicate
 (or platform-admin predicate). The API connects only as `dental_app`. Policies use transaction-local
@@ -88,4 +90,4 @@ legacy data under an approved maintenance plan, then retry.
 This remains an engineering prototype. No real patient data, clinical rollout,
 or public deployment is approved by this migration.
 
-The subscription schema migration repairs both validated `ClinicSubscriptions` foreign keys when the table already exists; `CREATE TABLE IF NOT EXISTS` alone does not add missing constraints. The trusted-device migration adds composite clinic/user and clinic/device references, encrypted-secret envelope constraints, RLS floors and append-only receipt permissions. The Development bootstrap, EF model, startup guard and direct PostgreSQL smoke test verify these boundaries.
+The subscription schema migration repairs both validated `ClinicSubscriptions` foreign keys when the table already exists; `CREATE TABLE IF NOT EXISTS` alone does not add missing constraints. The trusted-device migration adds composite clinic/user and clinic/device references, encrypted-secret envelope constraints and RLS floors. The final append-only migration protects clinical audit, platform audit and sync receipt history. The Development bootstrap, EF model, startup guard and direct PostgreSQL smoke test verify these boundaries.
