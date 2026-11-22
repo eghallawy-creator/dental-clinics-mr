@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:math';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:powersync/powersync.dart' as ps;
 
 import 'api.dart';
@@ -11,6 +13,9 @@ class DentalPowerSyncConnector extends ps.PowerSyncBackendConnector {
     required this.api,
     required String powerSyncEndpoint,
     required this.deviceId,
+    required this.clinicId,
+    required this.userId,
+    required this.loadDeviceSecret,
     this.onDeviceRejected,
   }) : powerSyncEndpoint = _normalizeEndpoint(powerSyncEndpoint) {
     final uri = Uri.tryParse(this.powerSyncEndpoint);
@@ -32,6 +37,9 @@ class DentalPowerSyncConnector extends ps.PowerSyncBackendConnector {
   final DentalApi api;
   final String powerSyncEndpoint;
   final String deviceId;
+  final String clinicId;
+  final String userId;
+  final Future<String> Function() loadDeviceSecret;
   final Future<void> Function()? onDeviceRejected;
 
   static String _normalizeEndpoint(String value) {
@@ -146,6 +154,82 @@ class DentalPowerSyncConnector extends ps.PowerSyncBackendConnector {
     }
   }
 
+  String _canonicalJson(Object? value) {
+    if (value is Map) {
+      final entries = value.entries
+          .map((entry) => MapEntry(entry.key.toString(), entry.value))
+          .toList()
+        ..sort((a, b) => a.key.compareTo(b.key));
+      return '{${entries.map((entry) =>
+          '${jsonEncode(entry.key)}:${_canonicalJson(entry.value)}').join(',')}}';
+    }
+    if (value is List) {
+      return '[${value.map(_canonicalJson).join(',')}]';
+    }
+    return jsonEncode(value);
+  }
+
+  String _payloadHash(Map<String, dynamic> operation) {
+    final canonical = '{'
+        '"OperationId":${jsonEncode(operation['operationId'])},'
+        '"Op":${_canonicalJson(operation['op'])},'
+        '"Table":${_canonicalJson(operation['table'])},'
+        '"Id":${_canonicalJson(operation['id'])},'
+        '"Data":${_canonicalJson(operation['data'])},'
+        '"PreviousValues":${_canonicalJson(operation['previousValues'])}'
+        '}';
+    return sha256.convert(utf8.encode(canonical)).toString().toUpperCase();
+  }
+
+  Future<Map<String, Object>> _createUploadProof(
+    String clientId,
+    List<Map<String, dynamic>> operations,
+  ) async {
+    final operationHashes = operations.map(_payloadHash).join('\n');
+    final batchHash = sha256
+        .convert(utf8.encode(operationHashes))
+        .toString()
+        .toUpperCase();
+    final issuedAt = DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000;
+    final random = Random.secure();
+    final nonceBytes = List<int>.generate(24, (_) => random.nextInt(256));
+    final nonce = base64UrlEncode(nonceBytes).replaceAll('=', '');
+    final secretEncoded = await loadDeviceSecret();
+    final secretBytes = base64Url.decode(base64Url.normalize(secretEncoded));
+    if (secretBytes.length != 32) {
+      secretBytes.fillRange(0, secretBytes.length, 0);
+      nonceBytes.fillRange(0, nonceBytes.length, 0);
+      throw StateError('The enrolled device proof key is invalid.');
+    }
+
+    final message = [
+      'dental-sync-upload-v1',
+      clinicId.toLowerCase(),
+      userId.toLowerCase(),
+      deviceId.toLowerCase(),
+      clientId.toLowerCase(),
+      issuedAt.toString(),
+      nonce,
+      batchHash,
+    ].join('\n');
+
+    try {
+      final mac = await Hmac.sha256().calculateMac(
+        utf8.encode(message),
+        secretKey: SecretKey(secretBytes),
+      );
+      return {
+        'issuedAt': issuedAt,
+        'nonce': nonce,
+        'batchHash': batchHash,
+        'proof': base64UrlEncode(mac.bytes).replaceAll('=', ''),
+      };
+    } finally {
+      secretBytes.fillRange(0, secretBytes.length, 0);
+      nonceBytes.fillRange(0, nonceBytes.length, 0);
+    }
+  }
+
   bool _validAcknowledgement(
     Map<String, dynamic> response,
     List<Map<String, dynamic>> operations,
@@ -194,9 +278,11 @@ class DentalPowerSyncConnector extends ps.PowerSyncBackendConnector {
       }
 
       try {
+        final proof = await _createUploadProof(clientId, operations);
         final response = await api.call('POST', '/api/v1/sync/upload', {
           'clientId': clientId,
           'deviceId': deviceId,
+          ...proof,
           'operations': operations,
         }) as Map<String, dynamic>;
 
