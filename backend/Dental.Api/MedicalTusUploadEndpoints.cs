@@ -30,8 +30,22 @@ public static class MedicalTusUploadEndpoints
         string FileName,
         string ContentType);
 
+    public static void ValidateStagingConfiguration(IConfiguration configuration, IWebHostEnvironment environment)
+    {
+        var options = configuration.GetSection("MedicalStorage").Get<MedicalObjectStorageOptions>()
+            ?? new MedicalObjectStorageOptions();
+        if (options.Enabled)
+            _ = PrepareStagingRoot(configuration, environment);
+    }
+
     public static IEndpointRouteBuilder MapMedicalTusUploads(this IEndpointRouteBuilder endpoints)
     {
+        var configured = endpoints.ServiceProvider.GetRequiredService<IConfiguration>()
+            .GetSection("MedicalStorage").Get<MedicalObjectStorageOptions>()
+            ?? new MedicalObjectStorageOptions();
+        if (!configured.Enabled)
+            return endpoints;
+
         endpoints.MapTus(
             "/api/v1/patients/{patientId:guid}/medical-file-uploads",
             httpContext =>
@@ -213,7 +227,7 @@ public static class MedicalTusUploadEndpoints
         // The operation ID and tus ID together make finalization retry-safe even if
         // the HTTP response was lost after the database transaction committed.
         var existing = await FindExistingAsync(
-            db, configuration, clinicId, actorId, role, patientId,
+            db, configuration, clinicId, role, patientId,
             uploadId, input.OperationId, cancellationToken);
         if (existing is not null)
             return ExistingResult(existing, uploadId, input.OperationId, actorId, patientId);
@@ -417,7 +431,6 @@ public static class MedicalTusUploadEndpoints
         DentalDb db,
         IConfiguration configuration,
         Guid clinicId,
-        Guid actorId,
         string role,
         Guid patientId,
         string uploadId,
@@ -431,15 +444,7 @@ public static class MedicalTusUploadEndpoints
             (x.TusUploadId == uploadId || x.OperationId == operationId),
             cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-
-        if (existing is null)
-            return null;
-        return existing.PatientId == patientId &&
-               existing.UploadedById == actorId &&
-               existing.OperationId == operationId &&
-               existing.TusUploadId == uploadId
-            ? existing
-            : existing;
+        return existing;
     }
 
     private static IResult ExistingResult(
@@ -675,6 +680,11 @@ public sealed class MedicalTusStagingCleanupService(
             ?? new MedicalObjectStorageOptions();
         if (!options.Enabled || string.IsNullOrWhiteSpace(options.TusStagingPath))
             return;
+        if (!environment.IsDevelopment() && !options.TusStagingVolumeEncrypted)
+        {
+            logger.LogCritical("Medical tus cleanup refused to run because the production staging volume is not attested as encrypted.");
+            return;
+        }
 
         var root = Path.GetFullPath(options.TusStagingPath);
         var uploads = Path.Combine(root, "uploads");
