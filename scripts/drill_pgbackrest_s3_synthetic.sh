@@ -121,6 +121,7 @@ if [[ "$archived" != "1" ]]; then
   printf '%s\n' 'WAL was not archived.' >&2
   exit 1
 fi
+archived_after="$archived_now"
 
 backup_info="$("${compose[@]}" exec -T -u postgres postgres pgbackrest --repo=2 --stanza=dental --output=json info)"
 python3 -c '
@@ -147,6 +148,7 @@ docker run --rm --user root --entrypoint bash \
   "$image" -lc 'chown postgres:postgres /var/lib/postgresql/data'
 
 # Restore specifically from remote S3 repo2. No local backup volume is mounted.
+restore_started_epoch="$(date +%s)"
 docker run --rm --user postgres --network "${project}_default" --entrypoint pgbackrest \
   --env "PGBACKREST_REPO2_TYPE=s3" \
   --env "PGBACKREST_REPO2_PATH=/dental-clinics" \
@@ -183,6 +185,7 @@ if [[ "$recovered" != "1" ]]; then
   printf '%s\n' 'Remote PITR restore did not promote.' >&2
   exit 1
 fi
+restore_rto_seconds="$(( $(date +%s) - restore_started_epoch ))"
 
 assert_marker_count() {
   local marker="$1" expected="$2" actual
@@ -198,5 +201,44 @@ assert_marker_count after-full-backup 1
 assert_marker_count after-diff-backup 1
 assert_marker_count at-pitr-target 1
 assert_marker_count after-pitr-target 0
+
+if [[ -n "${DENTAL_BACKUP_S3_DRILL_REPORT:-}" ]]; then
+  python3 - "${DENTAL_BACKUP_S3_DRILL_REPORT}" "$project" "$target_time" "$archived_before" "$archived_after" "$restore_rto_seconds" "$PGBACKREST_S3_BUCKET" <<'PY'
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+report_path, project, target_time, archived_before, archived_after, restore_rto_seconds, bucket = sys.argv[1:]
+report = {
+    "schema_version": 1,
+    "status": "passed",
+    "drill": "pgbackrest-s3-repo2-full-diff-incr-pitr",
+    "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+    "compose_project": project,
+    "remote_repository": f"s3://{bucket}/dental-clinics",
+    "backup_types_verified": ["full", "diff", "incr"],
+    "wal_archived_before": int(archived_before),
+    "wal_archived_after": int(archived_after),
+    "pitr_target_utc": target_time,
+    "restore_target": "separate-disposable-postgresql-volume",
+    "restore_source": "repo2-only; local repository volume not mounted",
+    "restore_rto_seconds": int(restore_rto_seconds),
+    "marker_assertions": {
+        "before-full-backup": True,
+        "after-full-backup": True,
+        "after-diff-backup": True,
+        "at-pitr-target": True,
+        "after-pitr-target-excluded": True,
+    },
+    "synthetic_data_only": True,
+}
+path = Path(report_path)
+path.parent.mkdir(parents=True, exist_ok=True)
+with path.open("x", encoding="utf-8") as stream:
+    json.dump(report, stream, indent=2, sort_keys=True)
+    stream.write("\n")
+PY
+fi
 
 printf '%s\n' 'PASS: encrypted pgBackRest repo2 S3 full/diff/incr backup, WAL archive and remote PITR restore.'
