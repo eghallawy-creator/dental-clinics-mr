@@ -56,7 +56,7 @@ export BAO_TOKEN_PATH=/dev/null
 stage_dir=""
 cleanup() {
   if [[ -n "${BAO_TOKEN:-}" ]]; then
-    if ! bao token revoke -self >/dev/null 2>&1; then
+    if ! BAO_TOKEN="$BAO_TOKEN" bao token revoke -self >/dev/null 2>&1; then
       printf '%s\n' "WARNING: could not revoke the temporary OpenBao snapshot token; it will expire by TTL." >&2
     fi
     unset BAO_TOKEN
@@ -85,11 +85,11 @@ PY
 )"
 login_json="$(printf '%s' "$login_payload" | bao write -format=json "auth/$BAO_AUTH_MOUNT/login" -)"
 unset login_payload
-BAO_TOKEN="$(python3 - "$login_json" <<'PY'
+BAO_TOKEN="$(printf '%s' "$login_json" | python3 - <<'PY'
 import json
 import sys
 try:
-    payload = json.loads(sys.argv[1])
+    payload = json.load(sys.stdin)
     token = payload.get("auth", {}).get("client_token")
 except (json.JSONDecodeError, AttributeError, TypeError):
     token = None
@@ -99,7 +99,6 @@ print(token)
 PY
 )"
 [[ -n "$BAO_TOKEN" ]] || fail "OpenBao AppRole login returned an empty token."
-export BAO_TOKEN
 unset login_json BAO_SECRET_ID BAO_ROLE_ID
 restic version | grep -F "restic 0.20.0" >/dev/null ||
   fail "This backup job requires the reviewed Restic 0.20.0 binary."
@@ -109,7 +108,7 @@ chmod 700 "$stage_dir"
 snapshot_file="$stage_dir/openbao-raft.snapshot"
 
 # This command follows the OpenBao leader redirect by default. Do not set BAO_DISABLE_REDIRECTS.
-bao operator raft snapshot save "$snapshot_file"
+BAO_TOKEN="$BAO_TOKEN" bao operator raft snapshot save "$snapshot_file"
 [[ -s "$snapshot_file" ]] || fail "OpenBao returned an empty Raft snapshot."
 
 snapshot_sha256="$(sha256sum "$snapshot_file" | awk '{print $1}')"
