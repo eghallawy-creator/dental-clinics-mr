@@ -59,7 +59,7 @@ public sealed class ClamAvClinicalFileScanner(IOptions<ClamAvOptions> options)
         await client.ConnectAsync(_options.Host, _options.Port, timeout.Token);
         await using var network = client.GetStream();
 
-        await network.WriteAsync("zINSTREAM\\0"u8.ToArray(), timeout.Token);
+        await network.WriteAsync("zINSTREAM\0"u8.ToArray(), timeout.Token);
         var buffer = new byte[64 * 1024];
         while (true)
         {
@@ -81,7 +81,7 @@ public sealed class ClamAvClinicalFileScanner(IOptions<ClamAvOptions> options)
             var read = await network.ReadAsync(one.AsMemory(), timeout.Token);
             if (read == 0)
                 throw new IOException("ClamAV closed the connection before returning a scan verdict.");
-            if (one[0] == 0 || one[0] == (byte)'\\n')
+            if (one[0] == 0 || one[0] == (byte)'\n')
                 break;
             response.Add(one[0]);
         }
