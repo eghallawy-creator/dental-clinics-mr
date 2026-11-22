@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: "Destination for the signed build"
+        description: "Destination for the signed build or private testing upload"
         type: choice
         required: true
         default: android-internal
@@ -14,6 +14,8 @@ on:
           - android-internal
           - ios-testflight
           - both
+          - windows-portable
+          - all
       build_number:
         description: "Unique positive build number for this app version"
         type: string
@@ -34,7 +36,7 @@ concurrency:
 jobs:
   android-internal:
     name: Sign Android AAB and upload draft to Play Internal
-    if: ${{ inputs.confirm_upload && (inputs.target == 'android-internal' || inputs.target == 'both') }}
+    if: ${{ inputs.confirm_upload && (inputs.target == 'android-internal' || inputs.target == 'both' || inputs.target == 'all') }}
     runs-on: ubuntu-latest
     environment: android-release
     timeout-minutes: 60
@@ -115,7 +117,7 @@ jobs:
 
   ios-testflight:
     name: Sign iOS IPA and upload to TestFlight
-    if: ${{ inputs.confirm_upload && (inputs.target == 'ios-testflight' || inputs.target == 'both') }}
+    if: ${{ inputs.confirm_upload && (inputs.target == 'ios-testflight' || inputs.target == 'both' || inputs.target == 'all') }}
     runs-on: macos-26
     environment: ios-release
     timeout-minutes: 75
@@ -181,5 +183,117 @@ jobs:
         with:
           name: dental-clinics-mr-ios-ipa-${{ inputs.build_number }}
           path: apps/clinic_app/build/ios/ipa/*.ipa
+          if-no-files-found: ignore
+          retention-days: 30
+
+  windows-portable:
+    name: Build, Authenticode-sign and package Windows x64
+    if: ${{ inputs.confirm_upload && (inputs.target == 'windows-portable' || inputs.target == 'all') }}
+    runs-on: windows-2022
+    environment: windows-release
+    timeout-minutes: 60
+    env:
+      BUILD_NUMBER: ${{ inputs.build_number }}
+      API_BASE_URL: ${{ secrets.API_BASE_URL }}
+      WINDOWS_SIGNING_CERT_BASE64: ${{ secrets.WINDOWS_SIGNING_CERT_BASE64 }}
+      WINDOWS_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERT_PASSWORD }}
+      WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+      - uses: subosito/flutter-action@4cab68ce0f1c7c924f688bff4792e044f1aeb30c
+        with:
+          channel: stable
+          flutter-version: "3.50.1"
+          cache: true
+          pub-cache: true
+      - name: Verify protected release inputs and dependency lockfiles
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ($env:BUILD_NUMBER -notmatch '^[1-9][0-9]*$') { throw "BUILD_NUMBER must be a positive integer." }
+          if ([string]::IsNullOrWhiteSpace($env:API_BASE_URL)) { throw "API_BASE_URL is required." }
+          $api = [Uri]$env:API_BASE_URL
+          if ($api.Scheme -ne "https" -or $api.UserInfo -or $api.Query -or $api.Fragment -or $api.IsLoopback) {
+            throw "API_BASE_URL must be a public HTTPS URL without credentials, query, fragment or loopback host."
+          }
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERT_BASE64) -or
+              [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERT_PASSWORD)) {
+            throw "Configure WINDOWS_SIGNING_CERT_BASE64 and WINDOWS_SIGNING_CERT_PASSWORD in the protected windows-release environment."
+          }
+          git ls-files --error-unmatch Gemfile.lock apps/clinic_app/pubspec.lock
+          if ($LASTEXITCODE -ne 0) { throw "Both reviewed dependency lockfiles must be committed." }
+      - name: Generate Windows native scaffold and configure product metadata
+        shell: pwsh
+        working-directory: apps/clinic_app
+        run: |
+          flutter create --platforms=windows --org=com.dentalclinics --project-name=mr --no-pub .
+          if ($LASTEXITCODE -ne 0) { throw "Flutter Windows scaffold generation failed." }
+          python ../../scripts/configure_windows_metadata.py
+          if ($LASTEXITCODE -ne 0) { throw "Windows product metadata configuration failed." }
+      - name: Resolve locked dependencies and run Flutter gates
+        shell: pwsh
+        working-directory: apps/clinic_app
+        run: |
+          flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE -ne 0) { throw "Locked Flutter dependency resolution failed." }
+          flutter analyze --fatal-infos
+          if ($LASTEXITCODE -ne 0) { throw "Flutter analysis failed." }
+          flutter test --reporter expanded
+          if ($LASTEXITCODE -ne 0) { throw "Flutter unit/widget tests failed." }
+      - name: Build Windows x64 release
+        shell: pwsh
+        working-directory: apps/clinic_app
+        run: |
+          flutter build windows --release "--build-number=$env:BUILD_NUMBER" "--dart-define=API_BASE_URL=$env:API_BASE_URL"
+          if ($LASTEXITCODE -ne 0) { throw "Windows release build failed." }
+      - name: Authenticode-sign and verify all Windows PE binaries
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $releaseDir = "apps/clinic_app/build/windows/x64/runner/Release"
+          if (!(Test-Path $releaseDir)) { throw "Windows release output not found: $releaseDir" }
+          $kits = Join-Path ${env:ProgramFiles(x86)} "Windows Kits/10/bin"
+          $signtool = Get-ChildItem -Path $kits -Filter signtool.exe -Recurse -ErrorAction Stop |
+            Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
+            Sort-Object { [version]$_.Directory.Parent.Name } -Descending |
+            Select-Object -First 1
+          if ($null -eq $signtool) { throw "Windows SDK SignTool x64 was not found." }
+          $certPath = Join-Path $env:RUNNER_TEMP "dental-clinics-mr-signing.pfx"
+          $zipPath = Join-Path $env:RUNNER_TEMP "dental-clinics-mr-windows-x64-signed.zip"
+          $checksumPath = "$zipPath.sha256"
+          try {
+            $certBytes = [Convert]::FromBase64String($env:WINDOWS_SIGNING_CERT_BASE64)
+            [IO.File]::WriteAllBytes($certPath, $certBytes)
+            $timestampUrl = if ([string]::IsNullOrWhiteSpace($env:WINDOWS_TIMESTAMP_URL)) {
+              "http://timestamp.digicert.com"
+            } else {
+              $env:WINDOWS_TIMESTAMP_URL
+            }
+            $binaries = @(Get-ChildItem -Path $releaseDir -Recurse -File |
+              Where-Object { $_.Extension -in @(".exe", ".dll") })
+            if ($binaries.Count -eq 0) { throw "No Windows EXE/DLL files were found to sign." }
+            foreach ($binary in $binaries) {
+              & $signtool.FullName sign /fd SHA256 /tr $timestampUrl /td SHA256 /f $certPath /p $env:WINDOWS_SIGNING_CERT_PASSWORD $binary.FullName
+              if ($LASTEXITCODE -ne 0) { throw "Authenticode signing failed: $($binary.FullName)" }
+              & $signtool.FullName verify /pa /all /v $binary.FullName
+              if ($LASTEXITCODE -ne 0) { throw "Authenticode verification failed: $($binary.FullName)" }
+            }
+            Compress-Archive -Path (Join-Path $releaseDir "*") -DestinationPath $zipPath -Force
+            if (!(Test-Path $zipPath)) { throw "Signed Windows ZIP was not created." }
+            $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $(Split-Path $zipPath -Leaf)" | Set-Content -Path $checksumPath -Encoding ascii
+            Write-Host "Signed $($binaries.Count) Windows PE binaries; ZIP SHA-256: $hash"
+          }
+          finally {
+            if (Test-Path $certPath) { Remove-Item -Force $certPath }
+          }
+      - name: Upload signed Windows portable release artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dental-clinics-mr-windows-x64-signed-${{ inputs.build_number }}
+          path: |
+            ${{ runner.temp }}/dental-clinics-mr-windows-x64-signed.zip
+            ${{ runner.temp }}/dental-clinics-mr-windows-x64-signed.zip.sha256
           if-no-files-found: ignore
           retention-days: 30
