@@ -261,7 +261,9 @@ class DentalPowerSyncConnector extends ps.PowerSyncBackendConnector {
       }
 
       final reason = serverConflict?['reason']?.toString() ??
-          response['error']?.toString() ??
+          (conflictList.isNotEmpty
+              ? 'transaction_aborted_by_conflict'
+              : response['error']?.toString()) ??
           'sync_rejected';
       await database.execute(
         'INSERT INTO sync_conflicts '
