@@ -80,7 +80,7 @@ Use synthetic accounts and generated FAKE records only. The current app is an en
 - Flutter SDK is pinned to stable **3.50.1**; the app's minimum Dart SDK is **3.10.0**, matching the PowerSync Dart 2.6.2 package constraint.
 - Maestro CLI is pinned to **2.12.1** and downloaded from its official GitHub release. CI verifies SHA-256 `54dbb0716425626604973cbb374c585ca30272375d9ce15177a1152765ddd9d7` before extraction.
 - GitHub Actions dependencies are pinned to reviewed immutable commit SHAs in the workflow.
-- The workflow now runs Flutter analysis, widget/unit tests, the Maestro flow, and the OS secure-storage integration test on the Android API 34 emulator and iOS Simulator. These are simulator/emulator tests, not physical-device certification.
+- The workflow now runs Flutter analysis, widget/unit tests, the Maestro flow, and the OS secure-storage integration test on the Android API 36 emulator and iOS Simulator. These are simulator/emulator tests, not physical-device certification.
 - Run `flutter test integration_test/device_smoke_test.dart -d <DEVICE_ID>` on a connected physical Android or iPhone from a machine with the relevant platform toolchain.
 
 ## Reproducibility gap still open
@@ -127,3 +127,43 @@ Output is under `build/windows/x64/runner/Release`. The folder must be distribut
 - App Store Connect: uploads since 28 April 2026 must be built with Xcode 26+ and iOS 26 SDK. The CI iOS job selects Xcode 26.6 and verifies the SDK before compiling.
 - These policy-compliant SDK settings do not make the builds store-ready: production signing, store records, privacy declarations, assets, metadata and device testing remain mandatory.
 
+
+
+## Maestro platform boundary
+
+Maestro's Flutter automation is supported on Android and iOS mobile apps through the accessibility/semantics tree. It does not support Flutter desktop. Windows acceptance therefore uses Flutter integration_test on the Windows desktop runner; do not add a fake Maestro Windows job.
+
+## Gated Fastlane store-release lanes
+
+The Fastfile now defines two explicitly gated release lanes:
+
+- `fastlane android release`: creates a signed AAB, verifies its signature, then uploads a **draft** to the Google Play **internal** track only.
+- `fastlane ios testflight`: retrieves existing distribution credentials using read-only `match`, builds a signed IPA, then uploads it to TestFlight only. It does not submit a public App Store release.
+
+Both lanes require `CONFIRM_*_UPLOAD=true`, a production `API_BASE_URL` using public HTTPS, and a committed `apps/clinic_app/pubspec.lock`. The lane fails closed when the lockfile or required credentials are missing.
+
+Android protected secrets:
+- `ANDROID_KEYSTORE_BASE64`
+- `ANDROID_STORE_PASSWORD`
+- `ANDROID_KEY_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `PLAY_STORE_JSON_KEY`
+- `API_BASE_URL`
+- `CONFIRM_PLAY_UPLOAD=true`
+
+The Android lane writes the upload keystore to a temporary path outside the repository, writes ignored `android/key.properties`, and removes both after the run.
+
+iOS protected secrets:
+- `APP_STORE_CONNECT_API_KEY_ID`
+- `APP_STORE_CONNECT_ISSUER_ID`
+- `APP_STORE_CONNECT_API_KEY_BASE64`
+- `APPLE_TEAM_ID`
+- `MATCH_GIT_URL`
+- `MATCH_PASSWORD`
+- `IOS_BUNDLE_ID=com.dentalclinics.mr`
+- `API_BASE_URL`
+- `CONFIRM_TESTFLIGHT_UPLOAD=true`
+
+For a private HTTPS match repository, add its Git authentication as a protected secret. Use a Team App Store Connect API key with provisioning permissions. Never paste any of these credentials into chat or commit them.
+
+No production signing keys, Play service-account credentials, Apple team/API credentials, Match repository, Windows code-signing certificate, or store records are currently configured. The release lanes are prepared but **not executed**. Store listing metadata, icons, screenshots, privacy policy, privacy/data-safety declarations, age/content ratings, review access and physical-device acceptance remain release blockers.
