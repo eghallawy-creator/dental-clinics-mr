@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// OS-backed secret storage used only for small cryptographic keys and IDs.
@@ -19,15 +20,29 @@ class FlutterClinicalDeviceSecretStore implements ClinicalDeviceSecretStore {
 
   final FlutterSecureStorage _storage;
 
-  @override
-  Future<String?> read(String key) => _storage.read(key: key);
+  void _ensureSupportedPlatform() {
+    if (kIsWeb) {
+      throw UnsupportedError('Clinical database keys require native secure storage.');
+    }
+  }
 
   @override
-  Future<void> write(String key, String value) =>
-      _storage.write(key: key, value: value);
+  Future<String?> read(String key) {
+    _ensureSupportedPlatform();
+    return _storage.read(key: key);
+  }
 
   @override
-  Future<void> delete(String key) => _storage.delete(key: key);
+  Future<void> write(String key, String value) {
+    _ensureSupportedPlatform();
+    return _storage.write(key: key, value: value);
+  }
+
+  @override
+  Future<void> delete(String key) {
+    _ensureSupportedPlatform();
+    return _storage.delete(key: key);
+  }
 }
 
 final class ClinicalDeviceKeys {
@@ -125,11 +140,17 @@ class ClinicalDeviceKeyVault {
       final bytes = _randomBytes(keyLengthBytes);
       databaseKey = base64UrlEncode(bytes).replaceAll('=', '');
       keyId = _newUuid();
-      await store.write(databaseKeyName, databaseKey);
-      await store.write(keyIdName, keyId);
-      if (await store.read(databaseKeyName) != databaseKey ||
-          await store.read(keyIdName) != keyId) {
-        throw StateError('Clinical key persistence verification failed.');
+      try {
+        await store.write(databaseKeyName, databaseKey);
+        await store.write(keyIdName, keyId);
+        if (await store.read(databaseKeyName) != databaseKey ||
+            await store.read(keyIdName) != keyId) {
+          throw StateError('Clinical key persistence verification failed.');
+        }
+      } catch (_) {
+        await store.delete(databaseKeyName);
+        await store.delete(keyIdName);
+        rethrow;
       }
     } else {
       _decodeKey(storedKey);
@@ -245,17 +266,21 @@ class ClinicalDeviceKeyVault {
 
     final encodedKey = base64UrlEncode(clearKey).replaceAll('=', '');
     final deviceId = _newUuid();
-    await store.write(databaseKeyName, encodedKey);
-    await store.write(keyIdName, keyId);
-    await store.write(deviceIdName, deviceId);
+    try {
+      await store.write(databaseKeyName, encodedKey);
+      await store.write(keyIdName, keyId);
+      await store.write(deviceIdName, deviceId);
 
-    if (await store.read(databaseKeyName) != encodedKey ||
-        await store.read(keyIdName) != keyId ||
-        await store.read(deviceIdName) != deviceId) {
+      if (await store.read(databaseKeyName) != encodedKey ||
+          await store.read(keyIdName) != keyId ||
+          await store.read(deviceIdName) != deviceId) {
+        throw StateError('Recovered clinical key could not be persisted safely.');
+      }
+    } catch (_) {
       await store.delete(databaseKeyName);
       await store.delete(keyIdName);
       await store.delete(deviceIdName);
-      throw StateError('Recovered clinical key could not be persisted safely.');
+      rethrow;
     }
   }
 
