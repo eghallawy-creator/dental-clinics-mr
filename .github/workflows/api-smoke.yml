@@ -49,17 +49,19 @@ jobs:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://127.0.0.1:5000
       DENTAL_TEST_BASE: http://127.0.0.1:5000
-      # Synthetic-only SeaweedFS test secrets. Never reuse outside disposable CI.
-      DENTAL_S3_ACCESS_KEY: dental-ci-access
-      DENTAL_S3_SECRET_KEY: dental-ci-secret-for-tests-only
-      DENTAL_S3_SSE_KEK: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-      DENTAL_S3_SSE_KEK_PASSPHRASE: synthetic-ci-kek-passphrase-never-use-in-production
+      # All credentials are generated per job and written to GITHUB_ENV from a mode-0600 lab .env.
+      OPENBAO_ADDR: http://127.0.0.1:8200
+      S3_ENDPOINT: http://127.0.0.1:8333
+      S3_BUCKET: dental-synthetic-lab
+      DENTAL_RESTORE_MANIFEST: /tmp/dental-medical-restore.json
       MedicalStorage__Enabled: 'true'
       MedicalStorage__Endpoint: http://127.0.0.1:8333
       MedicalStorage__Region: us-east-1
       MedicalStorage__Bucket: dental-synthetic-lab
-      MedicalStorage__AccessKey: dental-ci-access
-      MedicalStorage__SecretKey: dental-ci-secret-for-tests-only
+      MedicalStorage__EncryptionMode: SSE-KMS
+      MedicalStorage__KmsKeyId: dental-medical-files
+      MedicalStorage__TusStagingPath: /tmp/dental-medical-tus-staging
+      MedicalStorage__TusStagingVolumeEncrypted: 'false'
       MedicalFileScanner__Host: 127.0.0.1
       MedicalFileScanner__Port: 3310
       MedicalFileScanner__ConnectTimeoutSeconds: 5
@@ -95,52 +97,45 @@ jobs:
         run: |
           psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
             -f infra/migrations/20261122_medical_files_rls.sql
-      - name: Start ClamAV for synthetic medical-file tests
+      - name: Apply additive tus upload idempotency column
+        env:
+          PGPASSWORD: ${{ env.DENTAL_DB_MIGRATOR_PASSWORD }}
         run: |
-          docker run -d --name dental-clamav -p 127.0.0.1:3310:3310 \
-            -e CLAMD_CONF_StreamMaxLength=80M \
-            -e CLAMD_CONF_MaxFileSize=80M \
-            -e CLAMD_CONF_MaxScanSize=128M \
-            -e CLAMD_CONF_ReadTimeout=180 \
-            -e CLAMD_CONF_MaxThreads=2 \
-            -e CLAMD_CONF_MaxQueue=4 \
-            -e CLAMD_CONF_ConcurrentDatabaseReload=no \
-            clamav/clamav:1.4.3
+          psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
+            -f infra/migrations/20261122_medical_files_tus_upload_id.sql
+      - name: Generate disposable SeaweedFS and OpenBao credentials
+        run: |
+          python3 infra/seaweedfs-lab/init.py --image chrislusf/seaweedfs:4.54
+          set -a
+          . infra/seaweedfs-lab/.env
+          set +a
+          echo "::add-mask::$OPENBAO_ROOT_TOKEN"
+          echo "::add-mask::$DENTAL_S3_ACCESS_KEY"
+          echo "::add-mask::$DENTAL_S3_SECRET_KEY"
+          cat infra/seaweedfs-lab/.env >> "$GITHUB_ENV"
+          {
+            echo "MedicalStorage__AccessKey=$DENTAL_S3_ACCESS_KEY"
+            echo "MedicalStorage__SecretKey=$DENTAL_S3_SECRET_KEY"
+          } >> "$GITHUB_ENV"
+      - name: Start OpenBao, ClamAV and KMS-enabled SeaweedFS
+        run: |
+          docker compose --env-file infra/seaweedfs-lab/.env -f infra/seaweedfs-lab/compose.yaml up -d seaweedfs clamav
           for i in $(seq 1 90); do
-            if timeout 2 bash -c '</dev/tcp/127.0.0.1/3310' 2>/dev/null; then exit 0; fi
-            sleep 5
-          done
-          docker logs dental-clamav
-          exit 1
-      - name: Start encrypted SeaweedFS S3 for synthetic API tests
-        run: |
-          docker run -d --name dental-seaweedfs \
-            --tmpfs /data:rw,size=1g \
-            -p 127.0.0.1:8333:8333 \
-            -e AWS_ACCESS_KEY_ID="$DENTAL_S3_ACCESS_KEY" \
-            -e AWS_SECRET_ACCESS_KEY="$DENTAL_S3_SECRET_KEY" \
-            -e S3_BUCKET=dental-synthetic-lab \
-            -e WEED_S3_SSE_KEK="$DENTAL_S3_SSE_KEK" \
-            -e WEED_S3_SSE_KEK_PASSPHRASE="$DENTAL_S3_SSE_KEK_PASSPHRASE" \
-            chrislusf/seaweedfs:4.54 mini -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0 \
-              -s3.port=8333 -s3.port.iceberg=0 -s3.port.lance=0 -s3.iam.readOnly=true \
-              -s3.encryptVolumeData=true -admin.ui=false -webdav=false -master.telemetry=false
-          for i in $(seq 1 45); do
-            code=$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8333/ || true)
-            if [ "$code" != "000" ]; then exit 0; fi
+            s3_code=$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8333/ || true)
+            clam_ready=$(timeout 2 bash -c '</dev/tcp/127.0.0.1/3310' 2>/dev/null && echo yes || echo no)
+            bao_ready=$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8200/v1/sys/health || true)
+            if [ "$s3_code" != "000" ] && [ "$clam_ready" = yes ] && [ "$bao_ready" != "000" ]; then exit 0; fi
             sleep 2
           done
-          docker logs dental-seaweedfs
+          docker compose --env-file infra/seaweedfs-lab/.env -f infra/seaweedfs-lab/compose.yaml logs
           exit 1
       - name: Set up Python for S3 smoke client
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Verify SeaweedFS SSE-S3 bucket before API tests
+      - name: Verify SeaweedFS SSE-KMS and OpenBao key rotation before API tests
         run: |
           python3 -m pip install boto3
-          export S3_ENDPOINT=http://127.0.0.1:8333
-          export S3_BUCKET=dental-synthetic-lab
           python3 infra/seaweedfs-lab/smoke_s3.py
       - name: Bootstrap synthetic tenants and platform administrator
         run: |
@@ -160,6 +155,8 @@ jobs:
             exit 1
           fi
           python3 scripts/smoke_api.py
+          DENTAL_SEAWEEDFS_RESTORE_CONFIRM=SYNTHETIC_ONLY bash infra/seaweedfs-lab/restore_smoke.sh
+          python3 scripts/verify_medical_restore.py
       - name: Execute direct PostgreSQL RLS tests
         run: python3 scripts/smoke_rls.py
       - uses: actions/setup-python@v5
@@ -203,8 +200,7 @@ jobs:
         if: failure()
         run: |
           cat /tmp/dental-api.log || true
-          docker logs dental-seaweedfs || true
-          docker logs dental-clamav || true
-      - name: Stop SeaweedFS
+          docker compose --env-file infra/seaweedfs-lab/.env -f infra/seaweedfs-lab/compose.yaml logs || true
+      - name: Stop medical storage lab
         if: always()
-        run: docker rm -f dental-seaweedfs dental-clamav || true
+        run: docker compose --env-file infra/seaweedfs-lab/.env -f infra/seaweedfs-lab/compose.yaml down -v || true
