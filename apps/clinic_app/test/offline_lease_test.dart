@@ -152,6 +152,77 @@ void main() {
     expect(claims.canWritePatients, isFalse);
   });
 
+  test('consumed proof timestamp is retried without clearing the API session', () async {
+    final store = MemoryClinicalSecretStore();
+    final vault = ClinicalDeviceKeyVault(store);
+    final keys = await vault.loadOrCreate(databaseFileExists: false);
+    final secretText = await vault.loadOrCreateDeviceSecret();
+    final secret = base64Url.decode(base64Url.normalize(secretText));
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var leaseRequests = 0;
+    var firstIssuedAt = 0;
+    var secondIssuedAt = 0;
+
+    final subscription = server.listen((request) async {
+      final body = jsonDecode(await utf8.decoder.bind(request).join())
+          as Map<String, dynamic>;
+      request.response.headers.contentType = ContentType.json;
+      if (request.uri.path == '/api/v1/devices/register') {
+        request.response.statusCode = HttpStatus.created;
+        request.response.write(jsonEncode({'deviceId': keys.deviceId, 'active': true}));
+      } else if (request.uri.path == '/api/v1/devices/offline-lease') {
+        leaseRequests++;
+        final issuedAt = body['issuedAt'] as int;
+        if (leaseRequests == 1) {
+          firstIssuedAt = issuedAt;
+          request.response.statusCode = HttpStatus.conflict;
+          request.response.write(jsonEncode({
+            'error': 'offline_lease_proof_already_consumed',
+          }));
+        } else {
+          secondIssuedAt = issuedAt;
+          final token = await createLeaseToken(
+            secret: secret,
+            deviceId: keys.deviceId,
+            userId: 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f3',
+            clinicId: 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f4',
+            role: 'owner',
+            issuedAt: issuedAt,
+          );
+          request.response.write(jsonEncode({
+            'leaseToken': token,
+            'deviceId': keys.deviceId,
+            'expiresInSeconds': OfflineLeaseVerifier.maximumLifetimeSeconds,
+          }));
+        }
+      }
+      await request.response.close();
+    });
+
+    try {
+      final api = DentalApi('http://127.0.0.1:${server.port}')
+        ..accessToken = 'FAKE_API_ACCESS_TOKEN';
+      final manager = OfflineLeaseManager(
+        api: api,
+        keyVault: vault,
+        deviceId: keys.deviceId,
+        userId: 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f3',
+        clinicId: 'd9c7bfb1-77c1-4b55-95c5-c3a4a4f0a3f4',
+        role: 'owner',
+      );
+
+      await manager.registerDevice('Synthetic iPhone');
+      final claims = await manager.issueOfflineLease();
+      expect(leaseRequests, 2);
+      expect(secondIssuedAt, greaterThan(firstIssuedAt));
+      expect(claims.canWritePatients, isTrue);
+      expect(api.accessToken, 'FAKE_API_ACCESS_TOKEN');
+    } finally {
+      await subscription.cancel();
+      await server.close(force: true);
+    }
+  });
+
   test('revoked device registration clears its lease and never silently re-enrolls', () async {
     final store = MemoryClinicalSecretStore();
     final vault = ClinicalDeviceKeyVault(store);
