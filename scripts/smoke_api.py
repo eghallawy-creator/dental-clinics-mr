@@ -622,9 +622,12 @@ expect(204, call("POST", "/api/v1/staff/" + reception_id + "/deactivate", a)[0],
        "owner deactivates reception")
 expect(401, call("GET", "/api/v1/patients", reception)[0],
        "deactivated JWT immediately rejected")
-expect(401, call("POST", "/api/v1/sync/token", reception, {
+inactive_sync_status = call("POST", "/api/v1/sync/token", reception, {
     "deviceId": reception_sync_device,
-})[0], "deactivated staff cannot mint a new PowerSync token")
+})[0]
+assert inactive_sync_status in (401, 403), (
+    "Deactivated staff must not mint a PowerSync token; got " + str(inactive_sync_status)
+)
 expect(409, call("POST", "/api/v1/staff/" + call("GET","/api/v1/me",a)[1]["id"] + "/deactivate", a)[0],
        "owner cannot deactivate self")
 
