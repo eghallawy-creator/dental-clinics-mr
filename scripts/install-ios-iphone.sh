@@ -10,20 +10,29 @@ command -v xcrun >/dev/null || { echo "Xcode command-line tools are required" >&
 command -v python3 >/dev/null || { echo "Python 3 is required" >&2; exit 1; }
 
 python3 - "$API_BASE_URL" <<'PY'
+import ipaddress
 import sys
 from urllib.parse import urlsplit
 
 url = urlsplit(sys.argv[1])
+host = (url.hostname or "").rstrip(".").lower()
+loopback = host == "localhost" or host.endswith(".localhost")
+try:
+    loopback = loopback or ipaddress.ip_address(host).is_loopback
+except ValueError:
+    pass
+
 if (
     url.scheme != "https"
-    or not url.hostname
+    or not host
+    or loopback
     or url.username is not None
     or url.password is not None
     or url.query
     or url.fragment
 ):
     raise SystemExit(
-        "API_BASE_URL must be a trusted HTTPS URL without credentials, query, or fragment. "
+        "API_BASE_URL must be a trusted, non-loopback HTTPS URL without credentials, query, or fragment. "
         "A physical iPhone cannot use 127.0.0.1 to reach the Mac."
     )
 PY
