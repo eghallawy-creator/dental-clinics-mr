@@ -150,6 +150,7 @@ public sealed class Payment {
     public Guid OperationId {get;set;}
     public decimal AmountMru {get;set;}
     public string Method {get;set;}="cash";
+    public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
 }
 public sealed class AuditEvent {
     public Guid Id {get;set;}=Guid.NewGuid();
@@ -201,6 +202,8 @@ public sealed class TreatmentPlanItem {
     public string ProcedureName {get;set;}="";
     public decimal FeeMru {get;set;}
     public string Status {get;set;}="planned";
+    public Guid? InvoiceId {get;set;}
+    public DateTimeOffset? BilledAt {get;set;}
     public int Version {get;set;}=1;
     public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAt {get;set;}=DateTimeOffset.UtcNow;
@@ -378,6 +381,7 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<Payment>().Property(x=>x.AmountMru).HasPrecision(18,2);
         b.Entity<Payment>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
         b.Entity<Payment>().HasIndex(x=>new{x.TenantId,x.InvoiceId});
+        b.Entity<Payment>().Property(x=>x.CreatedAt).IsRequired();
         b.Entity<MedicalAlert>().HasKey(x=>x.Id);
         b.Entity<MedicalAlert>().HasIndex(x=>new{x.TenantId,x.PatientId,x.Status});
         b.Entity<MedicalAlert>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
@@ -396,6 +400,7 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<TreatmentPlanItem>().HasKey(x=>x.Id);
         b.Entity<TreatmentPlanItem>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
         b.Entity<TreatmentPlanItem>().HasIndex(x=>new{x.TenantId,x.PatientId,x.CreatedAt});
+        b.Entity<TreatmentPlanItem>().HasIndex(x=>new{x.TenantId,x.InvoiceId});
         b.Entity<TreatmentPlanItem>().Property(x=>x.ProcedureName).HasMaxLength(240);
         b.Entity<TreatmentPlanItem>().Property(x=>x.FeeMru).HasPrecision(18,2);
         b.Entity<TreatmentPlanItem>().Property(x=>x.Status).HasMaxLength(24);
