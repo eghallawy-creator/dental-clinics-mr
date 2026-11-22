@@ -31,7 +31,7 @@ Future<void> addSyntheticRows(ClinicalOfflineDatabase database) async {
       [
         'fake-backup-patient-$i',
         'fake-backup-operation-$i',
-        'FAKE-BACKUP-ROW-$i-${'X' * 500}',
+        'FAKE-BACKUP-ROW-$i-${List.filled(500, 'X').join()}',
         '00000000',
         1,
         DateTime.now().toUtc().toIso8601String(),
