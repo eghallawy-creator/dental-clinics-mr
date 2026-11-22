@@ -14,7 +14,7 @@ class LabConfigTests(unittest.TestCase):
     def test_generation_is_random_and_exclusive(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
-            target = module.make_env("chrislusf/seaweedfs:4.00", folder)
+            target = module.make_env("chrislusf/seaweedfs:4.54", folder)
             data = target.read_text(encoding="utf-8")
             self.assertIn("SEAWEEDFS_IMAGE=chrislusf/seaweedfs:4.00", data)
             self.assertNotIn("DENTAL_S3_SECRET_KEY=admin", data)
@@ -39,6 +39,8 @@ class LabConfigTests(unittest.TestCase):
         self.assertIn('127.0.0.1:8333:8333', compose)
         self.assertIn("- -admin.ui=false", compose)
         self.assertIn("- -master.telemetry=false", compose)
+        self.assertIn("- -s3.encryptVolumeData=true", compose)
+        self.assertIn("WEED_S3_SSE_KEK_PASSPHRASE", compose)
 
 if __name__ == "__main__":
     unittest.main()
