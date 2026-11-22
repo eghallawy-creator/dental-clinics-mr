@@ -63,3 +63,7 @@ Trois défauts réels ont été corrigés : le provisionnement de l'administrate
 لم يُشغَّل مسار Testcontainers نفسه محليًا؛ جرى تشغيل الاختبار ذاته عبر خيار PostgreSQL الأصلي. ولم تبدأ أي وظائف GitHub مستضافة بسبب عائق الفوترة الموثق أعلاه. هذه النتائج تخص الشيفرة الاصطناعية والمسارات المذكورة، ولا تشمل أجهزة Android/iOS فعلية أو توقيع المتاجر أو اختبارات قبول سريرية.
 
 Le chemin Testcontainers lui-même n'a pas été exécuté localement; le même test a tourné via PostgreSQL natif. Aucun runner GitHub hébergé n'a démarré, en raison du blocage de facturation décrit plus haut. Ces résultats n'incluent pas les appareils Android/iOS physiques, la signature de publication ni la recette clinique.
+
+## Current draft verification
+
+Draft PR [#72](https://github.com/eghallawy-creator/dental-clinics-mr/pull/72) was pushed and checked. At source commit `95b994874b398ba49b25798ac4ae3acc88a7c8ff`, hosted [unit job 137320169244](https://github.com/eghallawy-creator/dental-clinics-mr/actions/runs/45058900238/job/137320169244) failed before execution: `runner_id=0`, `steps=[]`. Its check annotation explicitly says recent account payments failed or the spending limit needs to be increased. Local passing suites do not clear that account-level blocker. No hosted run is reported as passing.
