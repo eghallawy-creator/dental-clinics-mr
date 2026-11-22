@@ -53,10 +53,10 @@ available only with `ASPNETCORE_ENVIRONMENT=Development` and
 Before applying this migration to any database with data:
 
 1. Take a consistent PostgreSQL backup and verify a restore into an isolated database.
-2. Provision the roles as a database administrator. Run the role script only
-   after reviewing existing ownership; it resets the runtime/migrator role
-   attributes and memberships, removes database/schema CREATE from the runtime
-   login, and transfers public-schema tables and sequences to `dental_migrator`.
+2. Provision the roles as a PostgreSQL bootstrap superuser. The script keeps
+   database ownership with that superuser, resets runtime/migrator role
+   attributes and memberships, removes excess database/schema CREATE grants,
+   and transfers public-schema tables and sequences to `dental_migrator`.
 3. Review the current schema and data for null ClinicId values, orphaned rows,
    and cross-clinic references. Back up and rehearse restore before changes.
 4. Provision the 256-bit database-held RLS secret with
