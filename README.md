@@ -86,3 +86,8 @@ All of these components remain research/development modules, NOT a clinical depl
 
 ## Platform control plane — review branch
 A separate platform-admin role can list clinic metadata, inspect aggregate active-account counts, suspend/reactivate clinics with a reason, and review platform audit events. It cannot access patient, visit, diagnosis, radiograph or invoice records. The current Flutter prototype includes a separate platform-admin login mode and clinic-control screen. Provisioning is Development-only; the schema SQL is a draft and production migrations/security review remain required. See `docs/KULVAR_PLATFORM_ADMIN_ADAPTATION.md`.
+
+
+## Medical file storage — development prototype only
+
+The stacked review branch adds backend-only SeaweedFS S3 storage for synthetic files. `POST /api/v1/patients/{patientId}/medical-files` accepts a raw PNG/JPEG/PDF/DICOM body with `X-Operation-Id` and `X-File-Name`; `GET` lists metadata and downloads by file ID. The API stores opaque S3 keys server-side, requests SSE-S3 AES256, and protects metadata with the `MedicalFiles` PostgreSQL RLS policy. Maximum upload: 64 MiB. **Do not use real patient files** until malware scanning, production KMS/key rotation, HTTPS, object+database backups, retention/deletion, orphan recovery and independent security/privacy review are complete. See `docs/SEAWEEDFS_MEDICAL_STORAGE.md`.
