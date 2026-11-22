@@ -117,10 +117,29 @@ public static class PowerSyncSyncUploadEndpoints
                 input.Operations == null ||
                 input.Operations.Count is < 1 or > 100 ||
                 input.Operations.Any(x => x is null || x.OpId < 1 ||
-                    string.IsNullOrWhiteSpace(x.Op) ||
-                    string.IsNullOrWhiteSpace(x.Table) || string.IsNullOrWhiteSpace(x.Id)) ||
+                    string.IsNullOrWhiteSpace(x.Op) || x.Op.Length > 8 ||
+                    string.IsNullOrWhiteSpace(x.Table) || x.Table.Length > 64 ||
+                    string.IsNullOrWhiteSpace(x.Id) || x.Id.Length > 64) ||
                 input.Operations.Select(x => x.OpId).Distinct().Count() != input.Operations.Count)
                 return Results.BadRequest(new { error = "invalid_sync_batch" });
+
+            var batchPayloadBytes = 0;
+            foreach (var operation in input.Operations)
+            {
+                var dataBytes = operation.Data is null
+                    ? 0
+                    : Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(operation.Data));
+                var previousBytes = operation.PreviousValues is null
+                    ? 0
+                    : Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(operation.PreviousValues));
+                if (dataBytes > 64 * 1024 || previousBytes > 16 * 1024)
+                    return Results.Json(new { error = "sync_operation_too_large" },
+                        statusCode: StatusCodes.Status413PayloadTooLarge);
+                batchPayloadBytes += dataBytes + previousBytes;
+                if (batchPayloadBytes > 1024 * 1024)
+                    return Results.Json(new { error = "sync_batch_too_large" },
+                        statusCode: StatusCodes.Status413PayloadTooLarge);
+            }
 
             var clinicId = Security.Clinic(user);
             var clinic = clinicId.ToString("D");
