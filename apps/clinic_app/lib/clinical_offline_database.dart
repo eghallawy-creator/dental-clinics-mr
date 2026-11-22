@@ -204,6 +204,7 @@ class ClinicalOfflineDatabase {
       // Force a read from a protected clinical table before publishing the handle.
       await db.getAll('SELECT id FROM patients LIMIT 0');
       await db.getAll('SELECT id FROM sync_conflicts LIMIT 0');
+      await db.getAll('SELECT id FROM sync_metadata LIMIT 0');
       _deviceKeys = keys;
       _database = db;
     } catch (_) {
