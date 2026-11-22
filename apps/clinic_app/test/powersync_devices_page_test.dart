@@ -82,12 +82,13 @@ void main() {
   testWidgets('clinic device screen enrolls, validates and revokes this device', (tester) async {
     final staffId = '10000000-0000-4000-8000-000000000001';
     final api = FakeDentalApi(staffId);
+    final secureStore = MemorySecureStore();
     await tester.pumpWidget(MaterialApp(
       home: PowerSyncDevicesPage(
         api: api,
         staffId: staffId,
         role: 'owner',
-        deviceStore: MemorySecureStore(),
+        deviceStore: secureStore,
       ),
     ));
     await tester.pumpAndSettle();
@@ -107,6 +108,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(api.devices.single['revokedAt'], isNotNull);
+    expect(secureStore.values, isEmpty);
     expect(find.textContaining('موقوف منذ'), findsOneWidget);
   });
 }
