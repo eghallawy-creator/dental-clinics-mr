@@ -108,7 +108,7 @@ def restart_api_process():
     with log_path.open("ab", buffering=0) as log:
         process = subprocess.Popen(
             ["dotnet", str(api_dll)],
-            cwd=str(Path.cwd()),
+            cwd=str(Path(os.environ.get("DENTAL_API_WORKING_DIRECTORY", Path.cwd())).resolve()),
             env=os.environ.copy(),
             stdout=log,
             stderr=subprocess.STDOUT,
