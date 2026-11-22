@@ -126,7 +126,7 @@ public static class PowerSyncSyncUploadEndpoints
             var activeDevice = await db.TrustedDevices.AsNoTracking().AnyAsync(x =>
                 x.TenantId == clinic && x.UserId == actorId &&
                 x.DeviceId == input.DeviceId && x.Active);
-            if (!activeDevice) return Results.Forbid();
+            if (!activeDevice) return Results.Json(new { error = "device_not_active" }, statusCode: StatusCodes.Status403Forbidden);
 
             var conflicts = new List<object>();
 
