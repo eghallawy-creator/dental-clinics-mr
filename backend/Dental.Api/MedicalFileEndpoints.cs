@@ -226,6 +226,7 @@ public static class MedicalFileEndpoints
             if (previous is not null)
             {
                 if (previous.PatientId != patientId ||
+                    previous.ByteLength != bytes.LongLength ||
                     previous.Sha256Hex != sha256 ||
                     previous.OriginalFileName != fileName ||
                     previous.ContentType != detectedType)
