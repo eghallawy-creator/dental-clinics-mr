@@ -1,5 +1,6 @@
 using System.Data;
 using System.Security.Claims;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
@@ -277,6 +278,8 @@ public static class FinanceLedgerEndpoints
                 if (existing.ReversalOfId != id || existing.FiscalPeriodId != input.FiscalPeriodId ||
                     existing.AccountingDate != input.AccountingDate || existing.Description != reversalDescription)
                     return Results.Conflict(new { error = "operation_payload_mismatch" });
+                if (existing.Status != "posted")
+                    return Results.Conflict(new { error = "reversal_not_posted" });
                 return Results.Ok(new { existing.Id, existing.EntryNumber, existing.Status, existing.PostedAt, repeated = true });
             }
 
