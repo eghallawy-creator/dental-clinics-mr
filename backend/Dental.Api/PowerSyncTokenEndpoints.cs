@@ -10,37 +10,67 @@ public static class PowerSyncTokenEndpoints
     public static IEndpointRouteBuilder MapPowerSyncTokenEndpoints(
         this IEndpointRouteBuilder endpoints)
     {
+        endpoints.MapGet("/api/v1/sync/jwks", (
+            HttpContext context,
+            IServiceProvider services) =>
+        {
+            var signer = services.GetService<PowerSyncTokenService>();
+            if (signer is null)
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+            context.Response.Headers.CacheControl = "public, max-age=60, must-revalidate";
+            return Results.Ok(signer.PublicJwks());
+        });
+
         endpoints.MapPost("/api/v1/sync/token", async (
             PowerSyncTokenRequest input,
             HttpContext context,
             ClaimsPrincipal principal,
             DentalDb db,
-            IConfiguration configuration) =>
+            IServiceProvider services) =>
         {
             if (!DeviceEndpoints.IsSecureTransport(context))
                 return Results.BadRequest(new { error = "sync_token_requires_https" });
             if (input.DeviceId == Guid.Empty)
                 return Results.BadRequest(new { error = "registered_device_required" });
 
+            var signer = services.GetService<PowerSyncTokenService>();
+            if (signer is null)
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+            var clinicId = Security.Clinic(principal);
+            var actorId = Security.Actor(principal);
+            var staff = await db.Staff.AsNoTracking().FirstOrDefaultAsync(x =>
+                x.Id == actorId && x.ClinicId == clinicId);
+            if (staff is null || !staff.Active || !PowerSyncTokenService.CanSyncRole(staff.Role))
+                return Results.Forbid();
+
+            var clinic = await db.Clinics.AsNoTracking()
+                .FirstOrDefaultAsync(x => x.Id == clinicId);
+            if (clinic is null || clinic.Status != ClinicStatuses.Active)
+                return Results.Forbid();
+
+            var clinicText = clinicId.ToString("D");
+            var device = await db.TrustedDevices.FirstOrDefaultAsync(x =>
+                x.TenantId == clinicText &&
+                x.UserId == actorId &&
+                x.DeviceId == input.DeviceId &&
+                x.Active);
+            if (device is null)
+                return Results.Forbid();
+
             try
             {
-                var clinic = Security.Clinic(principal).ToString("D");
-                var actor = Security.Actor(principal);
-                var activeDevice = await db.TrustedDevices.AsNoTracking().AnyAsync(x =>
-                    x.TenantId == clinic && x.UserId == actor &&
-                    x.DeviceId == input.DeviceId && x.Active);
-                if (!activeDevice) return Results.Forbid();
-
-                var token = PowerSyncTokenIssuer.Issue(
-                    principal, configuration, deviceId: input.DeviceId);
+                var token = signer.Issue(actorId, clinicId, input.DeviceId, staff.Role);
+                device.LastSeenAt = DateTimeOffset.UtcNow;
                 Security.Audit(db, principal, "sync.token.issued", "device", input.DeviceId);
-                await db.SaveChangesAsync();
+                await db.SaveChangesAsync(context.RequestAborted);
 
                 return Results.Ok(new
                 {
                     accessToken = token,
-                    expiresInSeconds = PowerSyncTokenIssuer.LifetimeSeconds,
-                    audience = PowerSyncTokenIssuer.Audience,
+                    expiresInSeconds = PowerSyncTokenService.TokenLifetimeSeconds,
+                    audience = signer.Audience,
                     deviceId = input.DeviceId
                 });
             }
@@ -50,11 +80,9 @@ public static class PowerSyncTokenEndpoints
             }
             catch (InvalidOperationException)
             {
-                return Results.Problem(
-                    title: "PowerSync token issuer is not configured",
-                    statusCode: StatusCodes.Status503ServiceUnavailable);
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             }
-        }).RequireAuthorization("clinic_staff");
+        }).RequireAuthorization("clinic_staff").RequireRateLimiting("sync-token");
 
         return endpoints;
     }
