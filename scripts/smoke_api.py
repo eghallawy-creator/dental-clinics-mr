@@ -276,8 +276,8 @@ expect(201, code, "tus creates an authenticated resumable medical upload")
 location = next((value for key, value in tus_response_headers.items() if key.lower() == "location"), None)
 assert location, tus_response_headers
 tus_upload_path = urllib.parse.urlparse(location).path if "://" in location else location
-if not upload_path.startswith("/"):
-    upload_path = "/" + upload_path
+if not tus_upload_path.startswith("/"):
+    tus_upload_path = "/" + tus_upload_path
 tus_upload_id = tus_upload_path.rstrip("/").split("/")[-1]
 split_at = max(1, len(synthetic_png_bytes) // 2)
 tus_first = synthetic_png_bytes[:split_at]
