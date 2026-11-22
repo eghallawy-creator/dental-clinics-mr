@@ -45,7 +45,7 @@ manifest = {
 raw = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
 manifest_path = root / ".dental-export-manifest.json"
 manifest_path.write_bytes(raw)
-(root / ".dental-export-complete").write_text(hashlib.sha256(raw).hexdigest() + "\\n", encoding="ascii")
+(root / ".dental-export-complete").write_text(hashlib.sha256(raw).hexdigest() + "\n", encoding="ascii")
 manifest_path.chmod(0o600)
 (root / ".dental-export-complete").chmod(0o600)
 PY
