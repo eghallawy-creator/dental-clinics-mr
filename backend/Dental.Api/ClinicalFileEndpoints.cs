@@ -72,6 +72,8 @@ public static class ClinicalFileEndpoints
                 await using (var output = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write,
                     FileShare.None, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
                 {
+                    if (!OperatingSystem.IsWindows())
+                        File.SetUnixFileMode(tempPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
                     var buffer = new byte[128 * 1024];
                     while (true)
                     {
