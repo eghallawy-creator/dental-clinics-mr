@@ -82,7 +82,7 @@ public static class MedicalFileEndpoints
 
         api.MapPost("/patients/{patientId:guid}/medical-files", async (
             Guid patientId, ClaimsPrincipal user, DentalDb db, IMedicalObjectStore store,
-            HttpContext context, ILogger<MedicalFileEndpoints> logger) =>
+            IMedicalFileScanner scanner, HttpContext context, ILogger<MedicalFileEndpoints> logger) =>
         {
             if (!store.IsConfigured)
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
@@ -139,6 +139,20 @@ public static class MedicalFileEndpoints
                                    suppliedType == "application/octet-stream";
             if (suppliedType != detectedType && !dicomOctetStream)
                 return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+
+            // Fail closed: no object is persisted or made visible unless ClamAV returns a clean verdict.
+            bool clean;
+            try
+            {
+                clean = await scanner.IsCleanAsync(bytes, context.RequestAborted);
+            }
+            catch (Exception exception)
+            {
+                logger.LogError(exception, "Medical file malware scanning is unavailable; upload rejected.");
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            }
+            if (!clean)
+                return Results.UnprocessableEntity(new { error = "medical_file_rejected_by_antivirus" });
 
             var sha256 = Convert.ToHexString(SHA256.HashData(bytes));
             var previous = await db.MedicalFiles.AsNoTracking().FirstOrDefaultAsync(
