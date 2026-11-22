@@ -175,6 +175,9 @@ code, _, _ = call_bytes("POST", medical_path_a, a, synthetic_png_bytes, "image/p
     "X-Operation-Id": medical_operation, "X-File-Name": "changed-name.png"
 })
 expect(409, code, "medical file retry cannot change the original filename")
+changed_png_bytes = b"\\x89PNG\\r\\n\\x1a\\n" + b"DIFFERENT SYNTHETIC CONTENT"
+code, _, _ = call_bytes("POST", medical_path_a, a, changed_png_bytes, "image/png", medical_headers)
+expect(409, code, "medical file retry cannot change the original file bytes")
 code, _, _ = call_bytes("POST", medical_path_a, a, synthetic_png_bytes, "image/svg+xml", {
     "X-Operation-Id": str(uuid.uuid4()), "X-File-Name": "unsafe.svg"
 })
