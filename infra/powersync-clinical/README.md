@@ -120,8 +120,8 @@ plus a per-request HMAC-SHA256 proof from the enrolled device secret. The proof
 binds the clinic, user, device, client database ID, timestamp, nonce and
 canonical operation-batch hash; the API rejects stale proofs and payload
 tampering before mutation. The first transactional upload lane supports
-patient create/update and append-only visit creation. Tenant/device-scoped
-receipts keyed by stable operation UUIDs make retries idempotent, stale patient
+patient create/update and append-only visit creation. Clinic-scoped receipts
+keyed by stable operation UUIDs make retries idempotent across enrolled devices, stale patient
 versions return the server snapshot, and rejected local operations are
 preserved in the encrypted local-only conflict table with a read-only review
 screen. Other clinical tables remain download-only until their domain-specific
