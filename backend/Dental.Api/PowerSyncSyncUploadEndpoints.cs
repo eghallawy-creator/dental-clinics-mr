@@ -40,7 +40,25 @@ public static class PowerSyncSyncUploadEndpoints
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
+    // Keep receipt hashing stable for already-recorded operations. The separate
+    // proof hash uses relaxed JSON escaping so Dart/Python clients can reproduce it.
     private static string PayloadHash(SyncUploadOperation operation)
+    {
+        var canonical = JsonSerializer.Serialize(new
+        {
+            operation.OperationId,
+            operation.Op,
+            operation.Table,
+            operation.Id,
+            Data = operation.Data?.OrderBy(x => x.Key)
+                .ToDictionary(x => x.Key, x => x.Value),
+            PreviousValues = operation.PreviousValues?.OrderBy(x => x.Key)
+                .ToDictionary(x => x.Key, x => x.Value)
+        });
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
+    }
+
+    private static string ProofPayloadHash(SyncUploadOperation operation)
     {
         var canonical = JsonSerializer.Serialize(new
         {
@@ -58,7 +76,7 @@ public static class PowerSyncSyncUploadEndpoints
 
     private static string ComputeBatchHash(IEnumerable<SyncUploadOperation> operations)
     {
-        var hashes = operations.Select(PayloadHash);
+        var hashes = operations.Select(ProofPayloadHash);
         return Convert.ToHexString(SHA256.HashData(
             Encoding.UTF8.GetBytes(string.Join("\n", hashes))));
     }
