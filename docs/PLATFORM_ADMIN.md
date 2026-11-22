@@ -52,13 +52,13 @@ All routes except platform login require the `platform_admin` policy.
 
 ## Provisioning and migration
 
-Development schema bootstrap adds the plan tables when `DENTAL_DEMO_SCHEMA=true`. For a persistent or production database, review and apply `infra/migrations/20261122_platform_subscription_management.sql` only after a verified backup. Do not assume the development bootstrap is a production migration system.
+Development schema bootstrap adds the plan tables when `DENTAL_DEMO_SCHEMA=true`. For a persistent or production database, apply the additive schema migration `20261122_platform_subscription_management.sql`, then the core RLS migration `20261121_postgres_rls_tenant_isolation.sql`, then `20261122_platform_subscription_rls.sql`—all only after a verified backup and rehearsed restore. Do not assume the development bootstrap is a production migration system.
 
 The initial platform admin is still bootstrapped through the existing development-only `--bootstrap-platform-admin` command. Production provisioning, MFA, recovery, password rotation and an independent tamper-resistant audit archive are not complete.
 
 ## Security boundary still required before production
 
-The current prototype enforces platform-vs-clinic separation in signed JWT roles, API authorization policies, Finbuckle query filters and response DTOs. It still uses the application's shared PostgreSQL connection role. This is **not equivalent** to Kulvar's separate database-role boundary. A database compromise or future unsafe query using IgnoreQueryFilters could bypass the intended metadata-only API surface.
+The combined integration enforces platform-only RLS on SubscriptionPlans and ClinicSubscriptions. The Staff RLS policy permits a valid platform context to INSERT a first owner during clinic provisioning, but does not permit platform reads/updates/deletes of cross-clinic Staff rows; duplicate-email checking uses a boolean-only SECURITY DEFINER function. The platform and clinic API still use the same PostgreSQL runtime login. This is **not equivalent** to Kulvar's separate database-role boundary. A database compromise or future unsafe query using IgnoreQueryFilters could bypass the intended metadata-only API surface.
 
 Before production, create separate least-privilege database roles/connections (or tightly scoped security-definer views/functions) so the platform process can read/write only clinic directory, plans, subscriptions and platform audit metadata, and can obtain active-seat aggregates without direct access to staff identity fields or clinical tables. Add negative PostgreSQL privilege tests for patient, visit, note, image, invoice and payment tables.
 
