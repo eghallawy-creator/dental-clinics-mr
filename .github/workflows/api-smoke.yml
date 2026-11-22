@@ -1,13 +1,18 @@
 name: API smoke and PostgreSQL RLS isolation
 on:
+  workflow_dispatch:
   pull_request:
   push:
-    branches: [main, "feat/**"]
+    branches: [main, "feat/**", "fix/**", "integration/**"]
 permissions:
   contents: read
+concurrency:
+  group: api-smoke-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   smoke:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:17
@@ -49,11 +54,29 @@ jobs:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://127.0.0.1:5000
       DENTAL_TEST_BASE: http://127.0.0.1:5000
+      DENTAL_OFFLINE_LEASE_RSA_PRIVATE_KEY_PATH: ${{ runner.temp }}/dental-ci-offline.pem
+      DENTAL_OFFLINE_LEASE_KEY_ID: ci-offline
+      DENTAL_SYNC_RSA_PRIVATE_KEY_PATH: ${{ runner.temp }}/dental-ci-sync.pem
+      DENTAL_SYNC_KEY_ID: ci-sync
+      DENTAL_POWERSYNC_ENDPOINT: http://127.0.0.1:8080
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Generate disposable CI device and signing keys
+        shell: bash
+        run: |
+          umask 077
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$DENTAL_OFFLINE_LEASE_RSA_PRIVATE_KEY_PATH" 2>/dev/null
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$DENTAL_SYNC_RSA_PRIVATE_KEY_PATH" 2>/dev/null
+          python3 - <<'PYKEY'
+          import base64, os
+          key = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")
+          print("::add-mask::" + key)
+          with open(os.environ["GITHUB_ENV"], "a") as output:
+              output.write("DENTAL_DEVICE_SECRET_ENCRYPTION_KEY=" + key + "\n")
+          PYKEY
       - name: Install PostgreSQL client
         run: |
           sudo apt-get update
@@ -62,48 +85,26 @@ jobs:
         run: sh infra/postgres/init/01-roles.sh
       - name: Build .NET API
         run: dotnet build backend/Dental.Api -c Release
-      - name: Create synthetic schema with migrator role
-        run: dotnet run --project backend/Dental.Api --configuration Release --no-build -- --ensure-demo-schema
-      - name: Apply platform subscription schema migration
-        env:
-          PGPASSWORD: ${{ env.DENTAL_DB_MIGRATOR_PASSWORD }}
-        run: |
-          psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
-            -f infra/migrations/20261122_platform_subscription_management.sql
-      - name: Provision RLS signing secret after schema creation
+      - name: Apply EF baseline using migrator role
+        run: dotnet backend/Dental.Api/bin/Release/net10.0/Dental.Api.dll --migrate-db InitialSchema
+      - name: Provision RLS signing secret after baseline
         run: sh infra/postgres/provision-rls-secret.sh
-      - name: Apply FORCE RLS and composite tenant constraints
-        env:
-          PGPASSWORD: ${{ env.DENTAL_DB_MIGRATOR_PASSWORD }}
-        run: |
-          psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
-            -f infra/migrations/20261121_postgres_rls_tenant_isolation.sql
-      - name: Apply platform subscription RLS policies and grants
-        env:
-          PGPASSWORD: ${{ env.DENTAL_DB_MIGRATOR_PASSWORD }}
-        run: |
-          psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
-            -f infra/migrations/20261122_platform_subscription_rls.sql
-          psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
-            -f infra/migrations/20261122_powersync_device_security.sql
+      - name: Apply reviewed EF security migrations
+        run: dotnet backend/Dental.Api/bin/Release/net10.0/Dental.Api.dll --migrate-db
+      - name: Rehearse schema upgrade, rollback and upgrade in a separate database
+        run: bash scripts/drill_migrations.sh
       - name: Bootstrap synthetic tenants and platform administrator
         run: |
           DENTAL_BOOTSTRAP_EMAIL=clinic-a@example.invalid dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-demo
           DENTAL_BOOTSTRAP_EMAIL=clinic-b@example.invalid dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-demo
-          dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-platform-admin
-      - name: Start API and execute HTTP isolation checks
-        run: |
-          dotnet run --project backend/Dental.Api --configuration Release --no-build > /tmp/dental-api.log 2>&1 &
-          echo $! > /tmp/dental-api.pid
-          for i in $(seq 1 35); do
-            if curl -fsS http://127.0.0.1:5000/health >/dev/null; then break; fi
-            sleep 2
+          for fixture in clinic-business-a clinic-business-b clinic-sync-a clinic-sync-b; do
+            DENTAL_BOOTSTRAP_EMAIL="$fixture@example.invalid" dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-demo
           done
-          if ! curl -fsS http://127.0.0.1:5000/health >/dev/null; then
-            cat /tmp/dental-api.log
-            exit 1
-          fi
-          python3 scripts/smoke_api.py
+          dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-platform-admin
+      - name: Execute HTTP isolation, device, business and upload checks
+        run: bash scripts/run_api_smoke.sh
+      - name: Verify production HTTPS and proxy boundaries
+        run: python3 scripts/smoke_transport.py
       - name: Execute direct PostgreSQL RLS tests
         run: python3 scripts/smoke_rls.py
       - uses: actions/setup-python@v5
@@ -111,7 +112,7 @@ jobs:
           python-version: '3.12'
       - name: Install pinned pgrls auditor
         run: python -m pip install --disable-pip-version-check "pgrls==0.57.1"
-      - name: Audit PostgreSQL RLS catalog and prove tenant isolation
+      - name: Collect supplemental PostgreSQL RLS analysis
         shell: bash
         run: |
           mkdir -p artifacts/pgrls
@@ -130,10 +131,22 @@ jobs:
           escalation_status=$?
           pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode reachability --format json --output artifacts/pgrls/view-reachability.json
           reachability_status=$?
-          printf 'pgrls exit codes: lint-sarif=%s lint-markdown=%s anon=%s cross-tenant=%s write=%s escalation=%s reachability=%s\\n' "$lint_sarif_status" "$lint_markdown_status" "$anon_status" "$cross_tenant_status" "$write_status" "$escalation_status" "$reachability_status"
+          printf 'pgrls exit codes: lint-sarif=%s lint-markdown=%s anon=%s cross-tenant=%s write=%s escalation=%s reachability=%s\n' "$lint_sarif_status" "$lint_markdown_status" "$anon_status" "$cross_tenant_status" "$write_status" "$escalation_status" "$reachability_status"
           if [ "$lint_sarif_status" -ne 0 ] || [ "$lint_markdown_status" -ne 0 ] || [ "$anon_status" -ne 0 ] || [ "$cross_tenant_status" -ne 0 ] || [ "$write_status" -ne 0 ] || [ "$escalation_status" -ne 0 ] || [ "$reachability_status" -ne 0 ]; then
             exit 1
           fi
+      - name: Summarize actual RLS analyzer coverage
+        run: |
+          python3 - <<'PYREPORT'
+          import json
+          from pathlib import Path
+          for name in ("anonymous-read", "cross-tenant", "write-isolation"):
+              result = json.loads(Path(f"artifacts/pgrls/{name}.json").read_text())
+              assert result["summary"]["tables"] == 23, (name, result["summary"])
+              assert result["summary"]["leak"] == 0, (name, result["summary"])
+              print(name, result["summary"])
+          print("UNVERIFIED results require separate direct SQL/HTTP evidence; zero exit is not a complete security proof.")
+          PYREPORT
       - name: Upload pgrls audit reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -143,10 +156,20 @@ jobs:
           if-no-files-found: warn
       - name: Reject unreviewed EF filter bypasses
         run: |
-          if grep -R -nE 'IgnoreQueryFilters\(|FromSqlRaw\(' backend/Dental.Api --include='*.cs'; then
+          if rg -n 'IgnoreQueryFilters\(|FromSqlRaw\(' backend/Dental.Api --glob '*.cs'; then
             echo "Unreviewed EF query-filter/raw-SQL bypass detected"
             exit 1
           fi
-      - name: API log on failure
-        if: failure()
-        run: cat /tmp/dental-api.log || true
+      - name: Upload synthetic API verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-smoke-evidence
+          path: |
+            artifacts/api-smoke/
+            artifacts/transport/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Remove disposable CI private keys
+        if: always()
+        run: rm -f "$DENTAL_OFFLINE_LEASE_RSA_PRIVATE_KEY_PATH" "$DENTAL_SYNC_RSA_PRIVATE_KEY_PATH"

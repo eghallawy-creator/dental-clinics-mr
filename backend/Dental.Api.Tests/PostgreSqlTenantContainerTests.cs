@@ -29,11 +29,18 @@ public sealed class PostgreSqlTenantContainerTests
     public async Task PostgreSqlPersistsOnlyOwnClinicPatientsAndRejectsForeignWrites()
     {
         // No real medical records or external database credentials.
-        await using var postgres = new PostgreSqlBuilder("postgres:17").Build();
-        await postgres.StartAsync();
+        // A pre-created, empty synthetic database allows the same PostgreSQL
+        // integration assertions on machines without a container runtime.
+        var nativeConnection = Environment.GetEnvironmentVariable("DENTAL_TEST_POSTGRES_CONNECTION");
+        if (!string.IsNullOrWhiteSpace(nativeConnection) &&
+            !new Npgsql.NpgsqlConnectionStringBuilder(nativeConnection).Database.StartsWith("dental_test_", StringComparison.Ordinal))
+            throw new InvalidOperationException("Native test database name must start with dental_test_.");
+        await using var postgres = string.IsNullOrWhiteSpace(nativeConnection)
+            ? new PostgreSqlBuilder("postgres:17").Build() : null;
+        if (postgres is not null) await postgres.StartAsync();
 
         var options = new DbContextOptionsBuilder<DentalDb>()
-            .UseNpgsql(postgres.GetConnectionString())
+            .UseNpgsql(nativeConnection ?? postgres!.GetConnectionString())
             .Options;
 
         var clinicA = Guid.NewGuid();
