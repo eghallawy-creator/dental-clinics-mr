@@ -72,8 +72,9 @@ reads the application database, patient directories, or real medical files. The 
 workflow runs the same drill with synthetic-only credentials.
 
 Restic's separate synthetic file drill verifies repository encryption, repository
-integrity, restore and byte-for-byte equality. CI installs pinned Restic 0.20.0 and
-verifies the release asset against the upstream SHA256SUMS file.
+integrity, restore and byte-for-byte equality. CI installs pinned Restic 0.20.0,
+verifies the SHA256SUMS signature using the pinned upstream signing-key fingerprint,
+then verifies the release asset against that authenticated checksum manifest.
 
 ## Production architecture requirements — not yet configured
 
