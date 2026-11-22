@@ -9,14 +9,13 @@ namespace Dental.Api;
 /// </summary>
 public static class RlsStartupGuard
 {
-    // Keep this registry limited to relations created by the current schema and migrations.
-    // Every clinic-owned table created by the applied migrations must be registered here.
     private static readonly string[] RequiredTables =
     [
         "Clinics", "PlatformAdmins", "PlatformAuditEvents",
         "Staff", "Patients", "Visits", "DentalChairs", "Appointments",
         "Invoices", "Payments", "Audit", "MedicalAlerts", "ToothFindings",
-        "TreatmentPlanItems", "LabCases", "SyntheticPatientImages", "MedicalFiles", "TrustedDevices", "SyncOperationReceipts"
+        "TreatmentPlanItems", "LabCases", "SyntheticPatientImages",
+        "TrustedDevices", "SyncOperationReceipts", "MedicalFiles"
     ];
 
     private static readonly string[] ApprovedDefinerFunctions =
@@ -71,9 +70,8 @@ public static class RlsStartupGuard
                        WHERE p.polrelid = c.oid
                          AND p.polcmd = '*'
                          AND p.polpermissive
-                         AND cardinality(p.polroles) = 2
+                         AND cardinality(p.polroles) = 1
                          AND 'dental_app'::regrole::oid = ANY (p.polroles)
-                         AND 'dental_migrator'::regrole::oid = ANY (p.polroles)
                          AND CASE c.relname
                              WHEN 'Clinics' THEN
                                  coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%dental_current_clinic_id%'
@@ -141,31 +139,6 @@ public static class RlsStartupGuard
                 "]; unsafe RLS/policy/ownership tables: [" + string.Join(", ", badTables) + "].");
         }
 
-        await using (var medicalFileForeignKeys = new NpgsqlCommand("""
-            SELECT count(*)
-            FROM pg_constraint
-            WHERE conrelid = 'public."MedicalFiles"'::regclass
-              AND contype = 'f'
-              AND convalidated
-              AND (
-                  (conname = 'FK_MedicalFiles_Clinics_ClinicId'
-                   AND confrelid = 'public."Clinics"'::regclass)
-                  OR
-                  (conname = 'FK_MedicalFiles_Patients_ClinicId_PatientId'
-                   AND confrelid = 'public."Patients"'::regclass)
-                  OR
-                  (conname = 'FK_MedicalFiles_Staff_ClinicId_UploadedById'
-                   AND confrelid = 'public."Staff"'::regclass)
-              )
-            """, connection))
-        {
-            var count = Convert.ToInt32(
-                await medicalFileForeignKeys.ExecuteScalarAsync(cancellationToken));
-            if (count != 3)
-                throw new InvalidOperationException(
-                    "MedicalFiles must have validated clinic, same-clinic patient and same-clinic uploader foreign keys.");
-        }
-
         await using (var unknownTenantTableCommand = new NpgsqlCommand("""
             SELECT string_agg(c.relname, ', ' ORDER BY c.relname)
             FROM pg_class c
@@ -187,6 +160,40 @@ public static class RlsStartupGuard
             if (!string.IsNullOrWhiteSpace(unknown))
                 throw new InvalidOperationException(
                     "RLS guard found clinic-owned tables missing from the protected-table registry: " + unknown);
+        }
+
+        await using (var medicalFileIntegrityCommand = new NpgsqlCommand("""
+            SELECT
+                (SELECT a.attnotnull
+                 FROM pg_attribute a
+                 WHERE a.attrelid = 'public."MedicalFiles"'::regclass
+                   AND a.attname = 'ClinicId'
+                   AND NOT a.attisdropped)
+                AND
+                (SELECT count(*) = 3
+                 FROM pg_constraint c
+                 WHERE c.conrelid = 'public."MedicalFiles"'::regclass
+                   AND c.contype = 'f'
+                   AND c.convalidated
+                   AND c.conname IN (
+                       'FK_MedicalFiles_Clinics_ClinicId',
+                       'FK_MedicalFiles_Patients_ClinicId_PatientId',
+                       'FK_MedicalFiles_Staff_ClinicId_UploadedById'))
+                AND
+                (SELECT count(*) = 4
+                 FROM pg_constraint c
+                 WHERE c.conrelid = 'public."MedicalFiles"'::regclass
+                   AND c.contype = 'c'
+                   AND c.convalidated
+                   AND c.conname IN (
+                       'CK_MedicalFiles_ByteLength',
+                       'CK_MedicalFiles_ContentType',
+                       'CK_MedicalFiles_ObjectKey',
+                       'CK_MedicalFiles_Sha256Hex'));
+            """, connection))
+        {
+            if ((bool?)await medicalFileIntegrityCommand.ExecuteScalarAsync(cancellationToken) != true)
+                throw new InvalidOperationException("MedicalFiles clinic ownership, foreign keys or file metadata constraints are incomplete.");
         }
 
         await using (var definerRole = new NpgsqlCommand("""
