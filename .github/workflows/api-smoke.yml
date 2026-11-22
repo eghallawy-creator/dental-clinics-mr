@@ -102,6 +102,7 @@ jobs:
             -e CLAMD_CONF_ReadTimeout=180 \
             -e CLAMD_CONF_MaxThreads=2 \
             -e CLAMD_CONF_MaxQueue=4 \
+            -e CLAMD_CONF_ConcurrentDatabaseReload=no \
             clamav/clamav:1.4.3
           for i in $(seq 1 90); do
             if timeout 2 bash -c '</dev/tcp/127.0.0.1/3310' 2>/dev/null; then exit 0; fi
