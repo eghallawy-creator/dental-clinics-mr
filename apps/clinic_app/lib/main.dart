@@ -196,7 +196,7 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
       await session.leaseManager.verifyStoredLease();
       final database = session.database.database;
       final p = await database.getAll(
-        'SELECT id, name, phone FROM patients ORDER BY name',
+        'SELECT id, name, phone, version FROM patients ORDER BY name',
       );
       final a = role == 'assistant' || role == 'accountant'
           ? <Map<String, dynamic>>[]
@@ -498,6 +498,98 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
         }
       } else {
         message('لم يتم الحفظ: ' + exception.toString());
+      }
+    } finally {
+      name.dispose();
+      phone.dispose();
+    }
+  }
+
+  Future<void> editPatient(Map<String, dynamic> patient) async {
+    final name = TextEditingController(text: patient['name']?.toString() ?? '');
+    final phone = TextEditingController(text: patient['phone']?.toString() ?? '');
+    try {
+      final result = await showDialog<Map<String, String>>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('تعديل بيانات المريض'),
+          content: SizedBox(
+            width: 390,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: name,
+                  maxLength: 120,
+                  decoration: const InputDecoration(labelText: 'اسم المريض'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: phone,
+                  maxLength: 40,
+                  decoration: const InputDecoration(labelText: 'رقم الهاتف'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, {
+                'name': name.text.trim(),
+                'phone': phone.text.trim(),
+              }),
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      );
+      if (result == null) return;
+      if (result['name']!.isEmpty || result['name']!.length > 120 ||
+          result['phone']!.length > 40) {
+        message('اسم المريض أو رقم الهاتف غير صالح.');
+        return;
+      }
+
+      try {
+        await api!.call(
+          'PUT',
+          '/api/v1/patients/' + patient['id'].toString(),
+          {
+            'version': patient['version'] is int ? patient['version'] : 1,
+            'name': result['name'],
+            'phone': result['phone'].isEmpty ? null : result['phone'],
+          },
+        );
+        message('تم تحديث بيانات المريض.');
+        await refresh();
+      } catch (exception) {
+        final safeOfflineFallback = exception is! DentalApiException ||
+            (exception is DentalApiException && exception.statusCode == 401);
+        final session = clinicalSession;
+        if (!safeOfflineFallback || session == null || !session.isDatabaseOpen) {
+          message('تعذر تحديث بيانات المريض: ' + exception.toString());
+          return;
+        }
+        final lease = await session.leaseManager.verifyStoredLease();
+        if (!lease.canWritePatients) {
+          message('التصريح المحلي لا يسمح بتعديل بيانات المرضى.');
+          return;
+        }
+        await session.database.database.execute(
+          'UPDATE patients SET name = ?, phone = ?, updated_at = ? WHERE id = ?',
+          [
+            result['name'],
+            result['phone'].isEmpty ? null : result['phone'],
+            DateTime.now().toUtc().toIso8601String(),
+            patient['id'].toString(),
+          ],
+        );
+        message('تم تعديل المريض محلياً بصورة مشفرة؛ ستتم مزامنة التعديل عند عودة الاتصال.');
+        await _refreshLocal();
       }
     } finally {
       name.dispose();
