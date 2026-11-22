@@ -43,7 +43,7 @@ public static class MedicalFileEndpoints
             return null;
         var normalized = raw.Replace('\\', '/');
         var name = normalized[(normalized.LastIndexOf('/') + 1)..].Trim();
-        name = new string(name.Where(c => !char.IsControl(c) && c is not '/' and not '\\').ToArray());
+        name = new string(name.Where(c => !char.IsControl(c) && c != '/' && c != '\\').ToArray());
         if (name.Length is < 1 or > 180 || name is "." or "..")
             return null;
         return name;
@@ -101,7 +101,7 @@ public static class MedicalFileEndpoints
                 context.RequestAborted))
                 return Results.NotFound();
 
-            if (!Guid.TryParse(context.Request.Headers["X-Operation-Id"], out var operationId) ||
+            if (!Guid.TryParse(context.Request.Headers["X-Operation-Id"].ToString(), out var operationId) ||
                 operationId == Guid.Empty)
                 return Results.BadRequest(new { error = "invalid_operation_id" });
 
