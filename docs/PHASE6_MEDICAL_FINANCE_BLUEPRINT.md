@@ -25,7 +25,7 @@ The implementation must preserve:
 
 1. Review PR #54 (CI Quality Gate) as the proposed single required check. It preserves backend, PostgreSQL, Flutter and Odontogram evidence, but it is not proof of passing tests: its latest run also failed before job steps because no hosted runner was assigned.
 2. Restore GitHub Actions runner allocation and obtain inspectable logs for all workflow families. Do not keep rerunning jobs while they fail before `Set up job`.
-3. Validate PR #43 and its security-hardening child PR #53. PR #53 adds append-only audit permissions and authentication regression tests; integrate it into the RLS branch only after all PostgreSQL, pgrls and API checks pass.
+3. Validate PR #43 and reconcile its security-hardening child PR #53 against the latest RLS head. PR #53 adds append-only audit permissions and authentication regression tests, but it is currently divergent (13 commits ahead / 42 behind) and marked dirty; do not merge it until the conflicts are resolved and all PostgreSQL, pgrls and API checks pass.
 4. Validate PR #31 and integrate the complete RLS stack into `main` only after explicit owner approval.
 5. Rebase/reconcile PR #51 and PR #52 onto the approved RLS baseline; preserve their treatment-to-invoice and appointment-queue behavior and resolve any `Models.cs` / `Program.cs` overlap.
 6. Reconcile the isolated prescription slice in PR #58 with the approved RLS baseline and PR #51/#52 before merging; PR #58 is currently stacked on PR #53, not on the treatment-billing/appointment-queue chain.
@@ -33,7 +33,7 @@ The implementation must preserve:
 
 ### Current implementation snapshot
 
-- PR #58 (draft): tenant-scoped prescription request creation, prescriber signing, cancellation, print-data projection, RLS migration/guard and synthetic API/RLS tests.
+- PR #58 (draft, stacked on PR #53): tenant-scoped prescription request creation, prescriber signing, cancellation, print-data projection, RLS migration/guard and synthetic API/RLS tests. It is not ready to merge while PR #53 is dirty and the runner-backed tests are unavailable.
 - PR #58 does **not** implement dispensing, patient consent, insurer prior authorization, internal approval queues, drug catalogue/interactions, Flutter prescription screens or a rendered prescription PDF.
 - Accounting/GL, cash sessions, bank reconciliation, suppliers, purchasing, inventory batches/valuation, finance reports and printable finance documents remain unimplemented.
 - PR #51 and #52 remain separate draft work. PR #53 and #54 are also drafts. The observed CI failures occurred before job steps ran, so they are not evidence of application test failures or passes.

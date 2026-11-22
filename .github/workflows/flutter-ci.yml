@@ -2,7 +2,7 @@ name: Flutter client tests
 on:
   pull_request:
   push:
-    branches: [main, "feat/**"]
+    branches: [main]
 permissions:
   contents: read
 jobs:
