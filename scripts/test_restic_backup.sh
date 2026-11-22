@@ -43,7 +43,6 @@ fi
 printf '%s\n' "${args[*]}" >> "$RESTIC_TEST_LOG"
 printf 'OPTIONS %s\n' "${options[*]}" >> "$RESTIC_TEST_LOG"
 MOCK
-MOCK
 chmod 0755 "$work/bin/restic"
 
 export PATH="$work/bin:$PATH"
