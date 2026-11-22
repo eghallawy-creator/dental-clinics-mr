@@ -404,7 +404,40 @@ class _DentalAppState extends State<DentalApp> {
       message('تم تسجيل المريض التجريبي');
       await refresh();
     } catch (exception) {
-      message('لم يتم الحفظ: ' + exception.toString());
+      final networkOrExpiredSession = exception is! DentalApiException ||
+          exception.statusCode == 401 || exception.statusCode >= 500;
+      final session = clinicalSession;
+      if (networkOrExpiredSession && session != null && session.isDatabaseOpen) {
+        try {
+          final lease = await session.leaseManager.verifyStoredLease();
+          if (!lease.canWritePatients) {
+            throw StateError('التصريح المحلي لا يسمح بإنشاء المرضى.');
+          }
+          final patientName = result['name']!.trim();
+          final phoneValue = result['phone']!.trim();
+          if (patientName.length > 120 || phoneValue.length > 40) {
+            throw ArgumentError('اسم المريض أو رقم الهاتف أطول من الحد المسموح.');
+          }
+          await session.database.database.execute(
+            'INSERT INTO patients (id, operation_id, name, phone, version, updated_at) '
+            'VALUES (?, ?, ?, ?, ?, ?)',
+            [
+              newOperationId(),
+              newOperationId(),
+              patientName,
+              phoneValue.isEmpty ? null : phoneValue,
+              1,
+              DateTime.now().toUtc().toIso8601String(),
+            ],
+          );
+          message('تم حفظ المريض محلياً بصورة مشفرة؛ ستتم مزامنته عند عودة الاتصال.');
+          await _refreshLocal();
+        } catch (offlineException) {
+          message('لم يتم الحفظ: ' + offlineException.toString());
+        }
+      } else {
+        message('لم يتم الحفظ: ' + exception.toString());
+      }
     } finally {
       name.dispose();
       phone.dispose();
