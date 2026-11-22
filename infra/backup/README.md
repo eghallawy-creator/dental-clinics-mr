@@ -130,3 +130,29 @@ remote restore before designating the bucket as the production repository.
 This template is not a configured production backup destination. The production
 S3 endpoint, bucket, credentials, retention/legal policy, and restore host must
 be supplied and tested by the deployment owner.
+
+
+## What the remote S3 drills prove — and do not prove
+
+The pgBackRest remote drill is intentionally separate from the local-only PITR drill.
+It creates a throwaway SeaweedFS bucket, writes encrypted full/differential/incremental
+backup sets to repo2, checks the remote repository, and restores a separate PostgreSQL
+volume specifically from repo2. The Restic remote drill writes to a unique synthetic
+prefix, runs a full data read check, restores the fixture, and compares bytes. Both
+scripts require explicit synthetic-only opt-in and do not delete remote objects.
+
+These CI labs are single-node ephemeral test services. They prove S3 protocol and
+client-side repository encryption compatibility for the pinned tools; they do not prove
+off-host disaster recovery, SeaweedFS multi-node durability, Object Lock/immutability,
+TLS certificate deployment, independent host failure recovery, production IAM scoping,
+or legal approval for health-data residency.
+
+## Scheduling and operational readiness
+
+pgBackRest has no built-in scheduler. Schedule full/differential/incremental backups
+for **each repository separately**, and monitor last-success time, WAL archive queue,
+free disk space, repository verification, and remote endpoint health. The repository
+contains operator scripts but does not yet install host systemd timers, alert webhooks,
+or an approved clinic RPO/RTO. Those depend on the production host, secret manager,
+retention/legal policy, and the operator/on-call destination. A clean-host restore and
+a real off-host target remain mandatory before production readiness.
