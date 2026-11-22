@@ -8,10 +8,11 @@ The Flutter client remains the single shared Android/iOS application. This QA pi
 - App display name: `عيادات الأسنان MR` on both platforms.
 - Flutter project: `apps/clinic_app`.
 - Fastlane version used by CI: `2.242.0` (MIT).
-- Maestro UI test flow: `.maestro/flows/clinic-app-smoke.yaml` (Apache-2.0 CLI; flow is project-owned YAML).
+- Maestro CLI: `2.12.1`, downloaded from the versioned upstream release and verified against its published SHA-256 manifest in CI (Apache-2.0).
+- Maestro UI test flow: `.maestro/flows/clinic-app-smoke.yaml` (project-owned YAML).
 - Flutter Action: `subosito/flutter-action`, pinned to commit `4cab68ce0f1c7c924f688bff4792e044f1aeb30c` (MIT).
 
-The workflow is triggered for relevant pull requests or manually with `workflow_dispatch`. It uploads the Android APK, iOS Simulator `.app`, and Maestro diagnostics as GitHub Actions artifacts for seven days.
+The workflow is triggered for relevant pull requests or manually with `workflow_dispatch`. It uploads the Android APK, iOS Simulator `.app`, and Maestro diagnostics as GitHub Actions artifacts for seven days. Maestro is version-pinned and checksum-verified; CI does not pipe an unpinned installer script into the shell.
 
 ## Local build commands
 
