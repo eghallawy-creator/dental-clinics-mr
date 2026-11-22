@@ -437,12 +437,17 @@ public static class FinanceLedgerEndpoints
                     g.Key.NormalBalance, DebitMru = g.Sum(x => x.line.DebitMru),
                     CreditMru = g.Sum(x => x.line.CreditMru) }
             ).OrderBy(x => x.Code).ToListAsync();
-            var revenue = rows.Where(x => x.AccountClass == 7).Sum(x => x.CreditMru - x.DebitMru);
-            var expenses = rows.Where(x => x.AccountClass == 6).Sum(x => x.DebitMru - x.CreditMru);
+            var balances = rows.Select(x => new
+            {
+                x.Id, x.Code, x.Name, x.AccountClass, x.NormalBalance, x.DebitMru, x.CreditMru,
+                BalanceMru = x.NormalBalance == "debit"
+                    ? x.DebitMru - x.CreditMru
+                    : x.CreditMru - x.DebitMru
+            }).ToList();
+            var revenue = balances.Where(x => x.AccountClass == 7).Sum(x => x.BalanceMru);
+            var expenses = balances.Where(x => x.AccountClass == 6).Sum(x => x.BalanceMru);
             return Results.Ok(new { From = from, To = to, Currency = "MRU",
-                Accounts = rows.Select(x => new { x.Id, x.Code, x.Name, x.AccountClass,
-                    x.DebitMru, x.CreditMru,
-                    BalanceMru = x.AccountClass == 6 ? x.DebitMru - x.CreditMru : x.CreditMru - x.DebitMru }),
+                Accounts = balances,
                 RevenueMru = revenue, ExpensesMru = expenses, NetResultMru = revenue - expenses });
         }).RequireAuthorization("finance");
 
