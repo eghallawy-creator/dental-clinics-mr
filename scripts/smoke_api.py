@@ -184,6 +184,7 @@ expect(400, code, "medical file content signature is validated")
 code, medical_list = call("GET", medical_path_a, a)
 expect(200, code, "clinic A lists its medical file metadata")
 assert len(medical_list) == 1 and medical_list[0]["id"] == medical_file_id
+assert medical_list[0]["originalFileName"] == "synthetic-xray.png"
 assert "objectKey" not in medical_list[0] and "storageKey" not in medical_list[0]
 code, medical_bytes, medical_response_headers = call_bytes(
     "GET", medical_path_a + "/" + medical_file_id, a)
