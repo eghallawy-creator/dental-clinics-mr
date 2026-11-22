@@ -1,4 +1,5 @@
 using System.Data;
+using System.Net;
 using System.Net.Mail;
 using System.Security.Claims;
 using System.Text;
@@ -10,6 +11,7 @@ using Finbuckle.MultiTenant.Extensions;
 using Finbuckle.MultiTenant.AspNetCore.Extensions;
 using Finbuckle.MultiTenant.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -19,6 +21,22 @@ var config=builder.Configuration;
 var connection=config.GetConnectionString("Default")??throw new InvalidOperationException("Set ConnectionStrings__Default");
 var secret=config["DENTAL_JWT_SECRET"]??throw new InvalidOperationException("Set DENTAL_JWT_SECRET");
 if(Encoding.UTF8.GetByteCount(secret)<32)throw new InvalidOperationException("JWT key too short");
+
+// Trust forwarded scheme/client headers only from explicitly configured reverse proxies.
+// Never clear KnownProxies/KnownNetworks or enable unrestricted forwarded headers.
+var trustedProxyAddresses = new List<IPAddress>();
+foreach (var value in (config["DENTAL_TRUSTED_PROXY_IPS"] ?? string.Empty)
+    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
+    if (!IPAddress.TryParse(value, out var address))
+        throw new InvalidOperationException("DENTAL_TRUSTED_PROXY_IPS must contain comma-separated literal IP addresses.");
+    trustedProxyAddresses.Add(address);
+}
+builder.Services.Configure<ForwardedHeadersOptions>(options => {
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = 1;
+    foreach (var address in trustedProxyAddresses)
+        options.KnownProxies.Add(address);
+});
 var dbOptions=new DbContextOptionsBuilder<DentalDb>().UseNpgsql(connection).Options;
 var systemTenant=new TenantInfo {Id="dental-system-directory",Identifier="dental-system-directory",Name="Directory/bootstrap context"};
 builder.Services.AddMultiTenant<TenantInfo>()
@@ -64,6 +82,9 @@ builder.Services.AddRateLimiter(o=>{
 });
 builder.Services.AddProblemDetails();
 var app=builder.Build();
+// Must run before HSTS, rate limiting and endpoint security checks so HTTPS
+// terminated at a trusted reverse proxy is recognized correctly.
+app.UseForwardedHeaders();
 if(!app.Environment.IsDevelopment())app.UseHsts();
 app.UseExceptionHandler();
 app.UseRateLimiter();
