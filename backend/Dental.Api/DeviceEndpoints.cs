@@ -33,7 +33,7 @@ public static class DeviceEndpoints
         principal.FindFirst(ClaimTypes.Role)?.Value ??
         principal.FindFirst("role")?.Value;
 
-    private static bool IsSecureTransport(HttpContext context)
+    internal static bool IsSecureTransport(HttpContext context)
     {
         if (context.Request.IsHttps) return true;
         var host = context.Request.Host.Host;
@@ -182,10 +182,14 @@ public static class DeviceEndpoints
 
         routes.MapPost("/api/v1/devices/offline-lease", async (
             OfflineLeaseRequest input,
+            HttpContext context,
             ClaimsPrincipal user,
             DentalDb db,
             IConfiguration configuration) =>
         {
+            if (!IsSecureTransport(context))
+                return Results.BadRequest(new { error = "offline_lease_requires_https" });
+
             if (input.DeviceId == Guid.Empty || string.IsNullOrWhiteSpace(input.Nonce) ||
                 string.IsNullOrWhiteSpace(input.Proof))
                 return Results.BadRequest(new { error = "invalid_offline_lease_request" });
