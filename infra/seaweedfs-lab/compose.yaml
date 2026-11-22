@@ -33,6 +33,13 @@ services:
 
   clamav:
     image: clamav/clamav:1.4.3
+    environment:
+      CLAMD_CONF_StreamMaxLength: 80M
+      CLAMD_CONF_MaxFileSize: 80M
+      CLAMD_CONF_MaxScanSize: 128M
+      CLAMD_CONF_ReadTimeout: 180
+      CLAMD_CONF_MaxThreads: 2
+      CLAMD_CONF_MaxQueue: 4
     ports:
       - "127.0.0.1:3310:3310"
     security_opt:
