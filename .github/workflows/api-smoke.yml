@@ -106,12 +106,14 @@ jobs:
           lint_sarif_status=$?
           pgrls lint --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --format markdown --output artifacts/pgrls/lint.md --fail-on error
           lint_markdown_status=$?
+          pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode anon --auth-function public.dental_current_clinic_id --format json --output artifacts/pgrls/anonymous-read.json
+          anon_status=$?
           pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode cross-tenant --auth-function public.dental_current_clinic_id --format json --output artifacts/pgrls/cross-tenant.json
           cross_tenant_status=$?
           pgrls verify --database-url "$DENTAL_SUPERUSER_DATABASE_URL" --config pgrls.toml --schemas public --mode write --auth-function public.dental_current_clinic_id --format json --output artifacts/pgrls/write-isolation.json
           write_status=$?
-          printf 'pgrls exit codes: lint-sarif=%s lint-markdown=%s cross-tenant=%s write=%s\n' "$lint_sarif_status" "$lint_markdown_status" "$cross_tenant_status" "$write_status"
-          if [ "$lint_sarif_status" -ne 0 ] || [ "$lint_markdown_status" -ne 0 ] || [ "$cross_tenant_status" -ne 0 ] || [ "$write_status" -ne 0 ]; then
+          printf 'pgrls exit codes: lint-sarif=%s lint-markdown=%s anon=%s cross-tenant=%s write=%s\\n' "$lint_sarif_status" "$lint_markdown_status" "$anon_status" "$cross_tenant_status" "$write_status"
+          if [ "$lint_sarif_status" -ne 0 ] || [ "$lint_markdown_status" -ne 0 ] || [ "$anon_status" -ne 0 ] || [ "$cross_tenant_status" -ne 0 ] || [ "$write_status" -ne 0 ]; then
             exit 1
           fi
       - name: Upload pgrls audit reports
