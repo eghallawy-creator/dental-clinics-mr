@@ -16,6 +16,7 @@ repo1-s3-bucket=REPLACE_WITH_PRECREATED_BUCKET
 repo1-s3-endpoint=REPLACE_WITH_S3_ENDPOINT_HOST
 repo1-s3-region=REPLACE_WITH_REGION
 repo1-s3-uri-style=path
+repo1-storage-verify-tls=y
 
 repo1-cipher-type=aes-256-cbc
 repo1-retention-full=4
