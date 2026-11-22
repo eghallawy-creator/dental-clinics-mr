@@ -146,6 +146,16 @@ WHERE conrelid = 'public."MedicationRequests"'::regclass
 assert medication_foreign_keys == "3", medication_foreign_keys
 print("PASS: prescriptions have validated same-clinic foreign keys to clinic, patient and prescriber")
 
+medication_privileges = run_psql(admin_url, """
+SELECT has_table_privilege('dental_app', 'public."MedicationRequests"', 'SELECT')::text || '|' ||
+       has_table_privilege('dental_app', 'public."MedicationRequests"', 'INSERT')::text || '|' ||
+       has_table_privilege('dental_app', 'public."MedicationRequests"', 'UPDATE')::text || '|' ||
+       has_table_privilege('dental_app', 'public."MedicationRequests"', 'DELETE')::text || '|' ||
+       has_table_privilege('dental_app', 'public."MedicationRequests"', 'TRUNCATE')::text
+""")
+assert medication_privileges == "true|true|true|false|false", medication_privileges
+print("PASS: runtime role can read/create/update prescriptions but cannot delete or truncate them")
+
 assert run_psql(app_url, 'SELECT count(*) FROM public."Patients"') == "0"
 assert run_psql(app_url, 'SELECT count(*) FROM public."MedicationRequests"') == "0"
 assert run_psql(app_url, 'SELECT count(*) FROM public."Clinics"') == "0"

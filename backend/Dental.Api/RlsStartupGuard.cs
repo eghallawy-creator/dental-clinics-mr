@@ -270,6 +270,21 @@ public static class RlsStartupGuard
                     "MedicationRequests must have validated restrictive foreign keys to Clinics, Patients and Staff in the same clinic.");
         }
 
+        await using (var medicationPermissions = new NpgsqlCommand("""
+            SELECT has_table_privilege(current_user, 'public."MedicationRequests"', 'SELECT')
+               AND has_table_privilege(current_user, 'public."MedicationRequests"', 'INSERT')
+               AND has_table_privilege(current_user, 'public."MedicationRequests"', 'UPDATE')
+               AND NOT has_table_privilege(current_user, 'public."MedicationRequests"', 'DELETE')
+               AND NOT has_table_privilege(current_user, 'public."MedicationRequests"', 'TRUNCATE')
+            """, connection))
+        {
+            var allowed = Convert.ToBoolean(
+                await medicationPermissions.ExecuteScalarAsync(cancellationToken));
+            if (!allowed)
+                throw new InvalidOperationException(
+                    "dental_app must have only SELECT/INSERT/UPDATE on MedicationRequests; DELETE/TRUNCATE are forbidden.");
+        }
+
         await using (var unknownTenantTableCommand = new NpgsqlCommand("""
             SELECT string_agg(c.relname, ', ' ORDER BY c.relname)
             FROM pg_class c
