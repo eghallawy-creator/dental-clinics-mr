@@ -217,3 +217,45 @@ python3 -m unittest discover -s tests -v
 No workflow edit, alternative runner label, or reinstall of dependencies
 can be asserted to cure an account-side billing block. Do not publish the
 private medical repository to obtain free hosted minutes.
+
+
+## Follow-up verification and diagnostic-test hardening — 2026-11-22
+
+The latest observed CI Quality Gate run on PR #54 is
+[45083803522](https://github.com/eghallawy-creator/dental-clinics-mr/actions/runs/45083803522), on head
+`ca6d8ba9b4c27feea75f41f10c487d29294b84f8`. The GitHub Actions Jobs API
+returned five completed failures:
+
+| Job | Job ID | Runner ID | Executed steps |
+|---|---:|---:|---:|
+| Backend | 137397693401 | 0 | 0 |
+| Flutter | 137397693623 | 0 | 0 |
+| Odontogram | 137397693655 | 0 | 0 |
+| PostgreSQL | 137397693681 | 0 | 0 |
+| ci-gate | 137397706138 | 0 | 0 |
+
+Every job had an empty runner name and runner group ID 0. Downloading each
+job log returned Azure Blob `BlobNotFound`; the run's artifact list was
+empty. Therefore none of the four test suites, the summary generator, or
+the artifact-upload steps ran. The workflow's failure status is not a
+test verdict.
+
+The offline diagnostic tests were strengthened to cover:
+- a real assigned-runner test failure versus a pre-runner failure;
+- successful and queued jobs;
+- two-page job pagination (100 synthetic jobs plus a second page);
+- exclusion of arbitrary secret-like fields from the report; and
+- rejection of malformed repository names and non-positive run IDs.
+
+**Local verification:** all 7 synthetic unit tests passed under Python 3.13
+in an isolated temporary directory using the script and test source fetched
+from this PR. This is a local unit-test result only; it does not replace a
+real GitHub Actions run.
+
+No switch to `self-hosted` was made: no self-hosted runner has been
+registered for this repository, so changing the label would leave jobs
+queued rather than fix hosted-runner eligibility. The remaining unblock
+is still the owner-visible failed-job annotation plus account Actions
+usage/budget/payment controls and repository Actions policy. Keep this PR
+Draft and do not merge until a real runner is assigned and all four suites
+produce successful test evidence.
