@@ -198,6 +198,11 @@ The optional `scripts/restic_backup.sh` multi-path wrapper is reserved for other
 explicitly allow-listed host paths. It does not replace this medical export
 contract and must not be used to bypass the manifest gate for patient files.
 
+Do not enable `dental-restic-backup.timer` for medical objects until the S3 exporter
+and database-aware manifest generator are deployed and a real export passes this
+validator. Before that point, a failed timer is the intended fail-closed behavior,
+not evidence that medical files are being protected.
+
 For a coherent database-plus-files recovery point, use the earlier of (a) the
 latest time covered by confirmed remote WAL and (b) the snapshot start time of the
 latest fully completed object export. A daily object export permits an attachment
