@@ -127,18 +127,36 @@ public sealed class SeaweedS3ObjectStore(
         }
     }
 
+    public async Task PromoteAsync(Guid clinicId, Guid fileId, CancellationToken cancellationToken)
+    {
+        var source = BuildKey(clinicId, fileId, quarantined: true);
+        var destination = BuildKey(clinicId, fileId, quarantined: false);
+        await client.CopyObjectAsync(new CopyObjectRequest
+        {
+            SourceBucket = _options.Bucket,
+            SourceKey = source,
+            DestinationBucket = _options.Bucket,
+            DestinationKey = destination,
+            MetadataDirective = S3MetadataDirective.COPY
+        }, cancellationToken);
+        await client.DeleteObjectAsync(_options.Bucket, source, cancellationToken);
+    }
+
     public async Task DeleteAsync(Guid clinicId, Guid fileId,
         CancellationToken cancellationToken)
     {
-        await client.DeleteObjectAsync(_options.Bucket, BuildKey(clinicId, fileId),
+        await client.DeleteObjectAsync(_options.Bucket, BuildKey(clinicId, fileId, quarantined: true),
+            cancellationToken);
+        await client.DeleteObjectAsync(_options.Bucket, BuildKey(clinicId, fileId, quarantined: false),
             cancellationToken);
     }
 
-    private static string BuildKey(Guid clinicId, Guid fileId)
+    private static string BuildKey(Guid clinicId, Guid fileId, bool quarantined)
     {
         if (clinicId == Guid.Empty || fileId == Guid.Empty)
             throw new ArgumentException("Clinic and file identifiers must be non-empty UUIDs.");
-        return $"clinics/{clinicId:D}/objects/{fileId:D}";
+        var prefix = quarantined ? "quarantine" : "objects";
+        return $"{prefix}/clinics/{clinicId:D}/{fileId:D}";
     }
 }
 
