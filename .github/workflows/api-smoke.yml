@@ -49,6 +49,17 @@ jobs:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://127.0.0.1:5000
       DENTAL_TEST_BASE: http://127.0.0.1:5000
+      # Synthetic-only SeaweedFS test secrets. Never reuse outside disposable CI.
+      DENTAL_S3_ACCESS_KEY: dental-ci-access
+      DENTAL_S3_SECRET_KEY: dental-ci-secret-for-tests-only
+      DENTAL_S3_SSE_KEK: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      DENTAL_S3_SSE_KEK_PASSPHRASE: synthetic-ci-kek-passphrase-never-use-in-production
+      MedicalStorage__Enabled: 'true'
+      MedicalStorage__Endpoint: http://127.0.0.1:8333
+      MedicalStorage__Region: us-east-1
+      MedicalStorage__Bucket: dental-synthetic-lab
+      MedicalStorage__AccessKey: dental-ci-access
+      MedicalStorage__SecretKey: dental-ci-secret-for-tests-only
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -72,6 +83,32 @@ jobs:
         run: |
           psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
             -f infra/migrations/20261121_postgres_rls_tenant_isolation.sql
+      - name: Apply additive MedicalFiles RLS policy
+        env:
+          PGPASSWORD: ${{ env.DENTAL_DB_MIGRATOR_PASSWORD }}
+        run: |
+          psql -h "$PGHOST" -U dental_migrator -d "$POSTGRES_DB" -X -v ON_ERROR_STOP=1 \
+            -f infra/migrations/20261122_medical_files_rls.sql
+      - name: Start encrypted SeaweedFS S3 for synthetic API tests
+        run: |
+          docker run -d --name dental-seaweedfs \
+            --tmpfs /data:rw,size=1g \
+            -p 127.0.0.1:8333:8333 \
+            -e AWS_ACCESS_KEY_ID="$DENTAL_S3_ACCESS_KEY" \
+            -e AWS_SECRET_ACCESS_KEY="$DENTAL_S3_SECRET_KEY" \
+            -e S3_BUCKET=dental-synthetic-lab \
+            -e WEED_S3_SSE_KEK="$DENTAL_S3_SSE_KEK" \
+            -e WEED_S3_SSE_KEK_PASSPHRASE="$DENTAL_S3_SSE_KEK_PASSPHRASE" \
+            chrislusf/seaweedfs:4.54 mini -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0 \
+              -s3.port=8333 -s3.port.iceberg=0 -s3.port.lance=0 -s3.iam=false \
+              -s3.encryptVolumeData=true -admin.ui=false -webdav=false -master.telemetry=false
+          for i in $(seq 1 45); do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8333/ || true)
+            if [ "$code" != "000" ]; then exit 0; fi
+            sleep 2
+          done
+          docker logs dental-seaweedfs
+          exit 1
       - name: Bootstrap synthetic tenants and platform administrator
         run: |
           DENTAL_BOOTSTRAP_EMAIL=clinic-a@example.invalid dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-demo
@@ -98,6 +135,11 @@ jobs:
             echo "Unreviewed EF query-filter/raw-SQL bypass detected"
             exit 1
           fi
-      - name: API log on failure
+      - name: API and SeaweedFS logs on failure
         if: failure()
-        run: cat /tmp/dental-api.log || true
+        run: |
+          cat /tmp/dental-api.log || true
+          docker logs dental-seaweedfs || true
+      - name: Stop SeaweedFS
+        if: always()
+        run: docker rm -f dental-seaweedfs || true
