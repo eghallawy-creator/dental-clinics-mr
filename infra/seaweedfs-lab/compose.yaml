@@ -12,7 +12,7 @@ services:
       - -s3.port=8333
       - -s3.port.iceberg=0
       - -s3.port.lance=0
-      - -s3.iam=false
+      - -s3.iam.readOnly=true
       - -s3.encryptVolumeData=true
       - -admin.ui=false
       - -webdav=false
