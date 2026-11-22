@@ -3,6 +3,7 @@ using System.Net.Mail;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Dental.Api;
 
@@ -16,7 +17,7 @@ public static class StaffEndpoints
 
     public static IEndpointRouteBuilder MapStaffRoutes(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/api/v1/staff", async (ClaimsPrincipal principal, DentalDb db) =>
+        endpoints.MapGet("staff", async (ClaimsPrincipal principal, DentalDb db) =>
         {
             var tenant = Security.Clinic(principal);
             var staff = await db.Staff.AsNoTracking()
@@ -27,7 +28,7 @@ public static class StaffEndpoints
             return Results.Ok(staff);
         }).RequireAuthorization(policy => policy.RequireRole(Roles.Owner));
 
-        endpoints.MapPost("/api/v1/staff", async (
+        endpoints.MapPost("staff", async (
             CreateStaffRequest input,
             ClaimsPrincipal principal,
             DentalDb db,
@@ -47,7 +48,6 @@ public static class StaffEndpoints
 
             // SERIALIZABLE prevents two simultaneous requests from overshooting
             // the clinic's user limit (one request may receive a retryable conflict).
-            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
             var clinic = await db.Clinics.SingleOrDefaultAsync(c => c.Id == tenant);
             if (clinic == null) return Results.NotFound();
             var activeCount = await db.Staff.CountAsync(u => u.TenantId==tenant.ToString("D") && u.Active);
@@ -66,13 +66,25 @@ public static class StaffEndpoints
             user.PasswordHash = hasher.HashPassword(user, input.Password);
             db.Staff.Add(user);
             Security.Audit(db, principal, "staff.created", "staff", user.Id);
-            await db.SaveChangesAsync();
-            await tx.CommitAsync();
+            try
+            {
+                await db.SaveChangesAsync();
+            }
+            catch (DbUpdateException exception) when (
+                exception.InnerException is PostgresException postgres &&
+                postgres.SqlState == "23505" &&
+                postgres.ConstraintName == "IX_Staff_EmailNormalized")
+            {
+                // Email is globally unique for unambiguous login, while RLS intentionally
+                // hides other clinics' Staff rows from this endpoint's duplicate pre-check.
+                return Results.Conflict(new { error = "email_already_used" });
+            }
 
             return Results.Created("/api/v1/staff", new { user.Id, user.Name, user.Role });
-        }).RequireAuthorization(policy => policy.RequireRole(Roles.Owner));
+        }).RequireAuthorization(policy => policy.RequireRole(Roles.Owner))
+          .WithMetadata(new TenantTransactionMetadata(IsolationLevel.Serializable));
 
-        endpoints.MapPost("/api/v1/staff/{id:guid}/deactivate", async (
+        endpoints.MapPost("staff/{id:guid}/deactivate", async (
             Guid id, ClaimsPrincipal principal, DentalDb db) =>
         {
             var clinic=Security.Clinic(principal);

@@ -70,7 +70,7 @@ public static class SyntheticImageEndpoints
 
     public static IEndpointRouteBuilder MapSyntheticImages(this IEndpointRouteBuilder routes)
     {
-        const string patientPath = "/api/v1/demo/patients/{patientId:guid}/images";
+        const string patientPath = "demo/patients/{patientId:guid}/images";
 
         routes.MapGet(patientPath, async (
             Guid patientId, ClaimsPrincipal user, DentalDb db,

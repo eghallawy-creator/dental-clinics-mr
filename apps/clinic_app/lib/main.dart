@@ -29,6 +29,7 @@ class DentalApp extends StatefulWidget {
 class _DentalAppState extends State<DentalApp> {
   final messenger = GlobalKey<ScaffoldMessengerState>();
   final appNavigator = GlobalKey<NavigatorState>();
+  BuildContext get uiContext => appNavigator.currentContext ?? context;
   final address = TextEditingController(text: const String.fromEnvironment(
     'API_BASE_URL', defaultValue: 'http://127.0.0.1:5000',
   ));
@@ -41,6 +42,8 @@ class _DentalAppState extends State<DentalApp> {
   bool loading = false;
   bool platformLogin = false;
   int selected = 0;
+  Locale locale = const Locale('ar');
+  String l(String arabic, String french) => locale.languageCode == 'fr' ? french : arabic;
   List<Map<String, dynamic>> patients = [];
   List<Map<String, dynamic>> appointments = [];
   List<Map<String, dynamic>> invoices = [];
@@ -164,7 +167,7 @@ class _DentalAppState extends State<DentalApp> {
     final name = TextEditingController();
     final phone = TextEditingController();
     final result = await showDialog<Map<String, String>>(
-      context: context,
+      context: uiContext,
       builder: (context) => AlertDialog(
         title: const Text('تسجيل مريض'),
         content: SizedBox(width: 390, child: Column(
@@ -209,7 +212,7 @@ class _DentalAppState extends State<DentalApp> {
           : await api!.list('/api/v1/patients/' + patient['id'].toString() + '/visits');
       if (!mounted) return;
       await showModalBottomSheet<void>(
-        context: context,
+        context: uiContext,
         showDragHandle: true,
         isScrollControlled: true,
         builder: (context) => SafeArea(child: SizedBox(
@@ -304,7 +307,7 @@ class _DentalAppState extends State<DentalApp> {
     final tooth = TextEditingController();
     final note = TextEditingController();
     final result = await showDialog<Map<String, String>>(
-      context: context,
+      context: uiContext,
       builder: (context) => AlertDialog(
         title: const Text('تسجيل جلسة أسنان'),
         content: SizedBox(width: 390, child: Column(
@@ -350,7 +353,7 @@ class _DentalAppState extends State<DentalApp> {
       return;
     }
     try {
-      final ok = await ClinicWorkflowDialogs.appointment(context, api!, patients);
+      final ok = await ClinicWorkflowDialogs.appointment(uiContext, api!, patients);
       if (ok) { message('تم حفظ الموعد'); await refresh(); }
     } catch (exception) {
       message('تعذر تحميل موارد الحجز: ' + exception.toString());
@@ -362,7 +365,7 @@ class _DentalAppState extends State<DentalApp> {
     final controller = TextEditingController();
     try {
       final name = await showDialog<String>(
-        context: context,
+        context: uiContext,
         builder: (dialogContext) => AlertDialog(
           title: const Text('إضافة كرسي علاج للعيادة'),
           content: TextField(
@@ -397,7 +400,7 @@ class _DentalAppState extends State<DentalApp> {
         message('لا يوجد مرضى مسجلون في العيادة.');
         return;
       }
-      final ok = await ClinicWorkflowDialogs.invoice(context, api!, options);
+      final ok = await ClinicWorkflowDialogs.invoice(uiContext, api!, options);
       if (ok) { message('تم حفظ الفاتورة'); await refresh(); }
     } catch (_) {
       message('تعذر تحميل قائمة مرضى العيادة للمحاسبة.');
@@ -406,7 +409,7 @@ class _DentalAppState extends State<DentalApp> {
 
   Future<void> recordPayment(Map<String, dynamic> invoice) async {
     if (api == null) return;
-    final ok = await ClinicWorkflowDialogs.payment(context, api!, invoice);
+    final ok = await ClinicWorkflowDialogs.payment(uiContext, api!, invoice);
     if (ok) { message('تم تسجيل الدفعة'); await refresh(); }
   }
 
@@ -424,33 +427,42 @@ class _DentalAppState extends State<DentalApp> {
         child: Card(child: Padding(padding: const EdgeInsets.all(28), child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            DropdownButton<String>(
+              key: const ValueKey('language-selector'),
+              value: locale.languageCode,
+              items: const [
+                DropdownMenuItem(value: 'ar', child: Text('العربية')),
+                DropdownMenuItem(value: 'fr', child: Text('Français')),
+              ],
+              onChanged: (value) { if (value != null) setState(() => locale = Locale(value)); },
+            ),
             const CircleAvatar(radius: 34, child: Icon(Icons.medical_services_outlined, size: 34)),
             const SizedBox(height: 16),
-            Text('منصة عيادات الأسنان', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
+            Text(l('منصة عيادات الأسنان', 'Plateforme des cliniques dentaires'), textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: 8),
-            const Text('موريتانيا • تطبيق تجريبي للكمبيوتر والهاتف'),
+            Text(l('موريتانيا • تطبيق تجريبي للكمبيوتر والهاتف', 'Mauritanie • Prototype ordinateur et mobile')),
             const SizedBox(height: 16),
-            const Text('⚠️ يمنع إدخال بيانات مرضى حقيقية في هذه النسخة.', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF9A4A00))),
+            Text(l('⚠️ يمنع إدخال بيانات مرضى حقيقية في هذه النسخة.', '⚠️ Aucune donnée réelle de patient dans cette version.'), textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF9A4A00))),
             const SizedBox(height: 22),
-            TextField(controller: address, decoration: const InputDecoration(labelText: 'عنوان الخادم')),
+            TextField(controller: address, decoration: InputDecoration(labelText: l('عنوان الخادم', 'Adresse du serveur'))),
             const SizedBox(height: 12),
-            TextField(controller: email, decoration: const InputDecoration(labelText: 'البريد الإلكتروني')),
+            TextField(controller: email, decoration: InputDecoration(labelText: l('البريد الإلكتروني', 'Adresse e-mail'))),
             const SizedBox(height: 12),
-            TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور')),
+            TextField(controller: password, obscureText: true, decoration: InputDecoration(labelText: l('كلمة المرور', 'Mot de passe'))),
             const SizedBox(height: 8),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               value: platformLogin,
               onChanged: loading ? null : (value) => setState(() { platformLogin = value; error = null; }),
-              title: const Text('الدخول كمدير المنصة'),
-              subtitle: const Text('إدارة العيادات فقط — دون الوصول إلى ملفات المرضى'),
+              title: Text(l('الدخول كمدير المنصة', 'Connexion administrateur de la plateforme')),
+              subtitle: Text(l('إدارة العيادات فقط — دون الوصول إلى ملفات المرضى', 'Gestion des cliniques uniquement, sans accès aux dossiers des patients')),
             ),
             const SizedBox(height: 8),
             if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
             SizedBox(width: double.infinity, child: FilledButton.icon(
               onPressed: loading ? null : login,
               icon: const Icon(Icons.login),
-              label: Text(loading ? 'اتصال...' : 'تسجيل الدخول'),
+              label: Text(loading ? l('اتصال...', 'Connexion…') : l('تسجيل الدخول', 'Se connecter')),
             )),
             const SizedBox(height: 10),
             Builder(builder: (routeContext) => OutlinedButton.icon(
@@ -458,7 +470,7 @@ class _DentalAppState extends State<DentalApp> {
               onPressed: () => Navigator.of(routeContext).push(MaterialPageRoute(
                 builder: (_) => const OfflineDemoPage(),
               )),
-              label: const Text('تجربة التخزين دون إنترنت — بيانات FAKE'),
+              label: Text(l('تجربة التخزين دون إنترنت — بيانات FAKE', 'Essai de stockage hors ligne — données FAKE')),
             )),
           ],
         ))),
@@ -518,7 +530,7 @@ class _DentalAppState extends State<DentalApp> {
   Future<void> cancelAppointment(Map<String, dynamic> item) async {
     if (api == null || item['status'] == 'cancelled') return;
     final confirmed = await showDialog<bool>(
-      context: context,
+      context: uiContext,
       builder: (dialogContext) => AlertDialog(
         title: const Text('إلغاء موعد تجريبي'),
         content: const Text('هل تريد إلغاء الموعد؟ يمكنك حجز نفس الفترة بعد الإلغاء.'),
@@ -546,7 +558,7 @@ class _DentalAppState extends State<DentalApp> {
     if (api == null) return;
     if (action == 'check-out') {
       final approved = await showDialog<bool>(
-        context: context,
+        context: uiContext,
         builder: (dialogContext) => AlertDialog(
           title: const Text('إنهاء الموعد'),
           content: const Text('هل انتهى الموعد؟ يجب توثيق الجلسة الطبية بصورة مستقلة في ملف المريض.'),
@@ -579,7 +591,7 @@ class _DentalAppState extends State<DentalApp> {
       if (!mounted) return;
       final payments = (details['payments'] as List<dynamic>?) ?? <dynamic>[];
       await showDialog<void>(
-        context: context,
+        context: uiContext,
         builder: (dialogContext) => AlertDialog(
           title: const Text('تفاصيل الفاتورة التجريبية'),
           content: SizedBox(
@@ -705,7 +717,7 @@ class _DentalAppState extends State<DentalApp> {
       return Scaffold(
         appBar: AppBar(
           title: const Text('إدارة المنصة — مدير النظام'),
-          actions: [IconButton(onPressed: logout, tooltip: 'خروج', icon: const Icon(Icons.logout))],
+          actions: [IconButton(onPressed: logout, tooltip: l('خروج', 'Déconnexion'), icon: const Icon(Icons.logout))],
         ),
         body: Column(children: [
           Container(
@@ -719,8 +731,8 @@ class _DentalAppState extends State<DentalApp> {
       );
     }
     final clinical = role == 'owner' || role == 'dentist' || role == 'assistant';
-    final names = ['الرئيسية', 'المرضى', 'المواعيد', 'الفواتير',
-      if (clinical) 'المختبر'];
+    final names = [l('الرئيسية', 'Accueil'), l('المرضى', 'Patients'), l('المواعيد', 'Rendez-vous'), l('الفواتير', 'Factures'),
+      if (clinical) l('المختبر', 'Laboratoire')];
     final symbols = [Icons.dashboard_outlined, Icons.people_outline,
       Icons.calendar_month_outlined, Icons.receipt_outlined,
       if (clinical) Icons.science_outlined];
@@ -729,18 +741,18 @@ class _DentalAppState extends State<DentalApp> {
       if (clinical) LabCasesPage(api: api!, patients: patients, role: role)];
     return Scaffold(
       appBar: AppBar(
-        title: const Text('عيادات الأسنان MR'),
+        title: Text(l('عيادات الأسنان MR', 'Cliniques dentaires MR')),
         actions: [
           if (role == 'owner')
             Builder(builder: (navContext) => IconButton(
-              tooltip: 'إدارة حسابات العيادة',
+              tooltip: l('إدارة حسابات العيادة', 'Gestion des comptes de la clinique'),
               icon: const Icon(Icons.manage_accounts_outlined),
               onPressed: () => Navigator.of(navContext).push(MaterialPageRoute(
                 builder: (_) => ClinicStaffPage(api: api!),
               )),
             )),
-          IconButton(onPressed: refresh, tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
-          IconButton(onPressed: logout, tooltip: 'خروج', icon: const Icon(Icons.logout)),
+          IconButton(onPressed: refresh, tooltip: l('تحديث', 'Actualiser'), icon: const Icon(Icons.refresh)),
+          IconButton(onPressed: logout, tooltip: l('خروج', 'Déconnexion'), icon: const Icon(Icons.logout)),
         ],
       ),
       body: Column(children: [
@@ -748,7 +760,7 @@ class _DentalAppState extends State<DentalApp> {
           color: const Color(0xFFFFF3DD),
           padding: const EdgeInsets.all(10),
           width: double.infinity,
-          child: const Text('نسخة هندسية فقط — تتطلب اتصالًا بالخادم — لا تستخدم ملفات مرضى حقيقية', style: TextStyle(fontSize: 12)),
+          child: Text(l('نسخة هندسية فقط — تتطلب اتصالًا بالخادم — لا تستخدم ملفات مرضى حقيقية', 'Prototype technique — connexion au serveur requise — aucun dossier réel de patient'), style: TextStyle(fontSize: 12)),
         ),
         Expanded(child: Row(children: [
           if (wide) NavigationRail(
@@ -779,7 +791,7 @@ class _DentalAppState extends State<DentalApp> {
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
-    title: 'منصة عيادات الأسنان',
+    title: l('منصة عيادات الأسنان', 'Plateforme des cliniques dentaires'),
     scaffoldMessengerKey: messenger,
     navigatorKey: appNavigator,
     theme: ThemeData(
@@ -788,9 +800,9 @@ class _DentalAppState extends State<DentalApp> {
       scaffoldBackgroundColor: const Color(0xFFF6F8FA),
       inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder()),
     ),
-    home: Directionality(
-      textDirection: TextDirection.rtl,
-      child: api == null ? loginPage() : homePage(),
-    ),
+    locale: locale,
+    supportedLocales: const [Locale('ar'), Locale('fr')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    home: api == null ? loginPage() : homePage(),
   );
 }

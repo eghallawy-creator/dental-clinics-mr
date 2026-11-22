@@ -1,0 +1,103 @@
+name: pgBackRest synthetic backup and PITR restore
+
+on:
+  pull_request:
+    paths:
+      - "infra/backup/**"
+      - "infra/compose.yaml"
+      - "scripts/drill_pgbackrest_synthetic.sh"
+      - "scripts/drill_pgbackrest_s3_synthetic.sh"
+      - "scripts/drill_consistent_backup.sh"
+      - "scripts/*backup*.sh"
+      - ".github/workflows/pgbackrest-synthetic.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  consistent-database-files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify opt-in guard and shell syntax
+        run: |
+          bash -n scripts/drill_consistent_backup.sh infra/backup/drill/run.sh
+          if DENTAL_BACKUP_DRILL_CONFIRM= bash scripts/drill_consistent_backup.sh; then
+            exit 1
+          fi
+      - name: Restore the paired encrypted DB and file snapshots and verify hashes
+        env:
+          DENTAL_BACKUP_DRILL_CONFIRM: SYNTHETIC_ONLY
+        run: |
+          set -euo pipefail
+          bash scripts/drill_consistent_backup.sh | tee "${RUNNER_TEMP}/consistent-backup-evidence.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: consistent-database-files-evidence
+          path: ${{ runner.temp }}/consistent-backup-evidence.log
+          retention-days: 14
+
+  pgbackrest-synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DENTAL_DB_PASSWORD: "Synthetic-CI-Database-Password-Only"
+      PGBACKREST_REPO1_CIPHER_PASS: "Synthetic-CI-pgBackRest-Local-Encryption-Passphrase-Only-0123456789"
+      PGBACKREST_S3_BUCKET: dental-backup-synthetic
+      PGBACKREST_S3_ENDPOINT: seaweedfs
+      PGBACKREST_S3_PORT: "8333"
+      PGBACKREST_S3_REGION: us-east-1
+      PGBACKREST_S3_VERIFY_TLS: "n"
+      PGBACKREST_S3_ACCESS_KEY: synthetic-backup-access-key
+      PGBACKREST_S3_SECRET_KEY: synthetic-backup-secret-key-only
+      PGBACKREST_S3_CIPHER_PASS: "Synthetic-CI-pgBackRest-Remote-Encryption-Passphrase-Only-0123456789"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check script syntax and opt-in safety guard
+        run: |
+          bash -n scripts/drill_pgbackrest_synthetic.sh
+          bash -n scripts/drill_pgbackrest_s3_synthetic.sh
+          bash -n scripts/pgbackrest_backup.sh
+          bash -n scripts/backup_alert.sh scripts/restic_backup.sh scripts/restic_backup_offsite.sh
+          if DENTAL_BACKUP_DRILL_CONFIRM= bash scripts/drill_pgbackrest_synthetic.sh 2>/dev/null; then
+            echo "ERROR: synthetic backup drill bypassed its opt-in safety guard"
+            exit 1
+          fi
+          if DENTAL_BACKUP_S3_LAB_CONFIRM= bash scripts/drill_pgbackrest_s3_synthetic.sh 2>/dev/null; then
+            echo "ERROR: remote S3 drill bypassed its opt-in safety guard"
+            exit 1
+          fi
+
+      - name: Run encrypted full-backup and PITR restore drill with fake rows only
+        env:
+          DENTAL_BACKUP_DRILL_CONFIRM: SYNTHETIC_ONLY
+          DENTAL_BACKUP_DRILL_REPORT: ${{ runner.temp }}/pgbackrest-drill-result.json
+        run: bash scripts/drill_pgbackrest_synthetic.sh
+
+      - name: Run encrypted remote SeaweedFS S3 backup and PITR restore with fake rows only
+        env:
+          DENTAL_BACKUP_S3_LAB_CONFIRM: SYNTHETIC_ONLY
+          DENTAL_BACKUP_S3_DRILL_REPORT: ${{ runner.temp }}/pgbackrest-s3-drill-result.json
+        run: bash scripts/drill_pgbackrest_s3_synthetic.sh
+
+      - name: Upload machine-readable remote S3 PITR evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pgbackrest-s3-pitr-evidence
+          path: ${{ runner.temp }}/pgbackrest-s3-drill-result.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload machine-readable local PITR evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pgbackrest-pitr-evidence
+          path: ${{ runner.temp }}/pgbackrest-drill-result.json
+          if-no-files-found: ignore
+          retention-days: 14

@@ -2,6 +2,7 @@ using Dental.Api;
 using Finbuckle.MultiTenant.Abstractions;
 using Finbuckle.MultiTenant.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Xunit;
 
 namespace Dental.Api.Tests;
@@ -13,13 +14,6 @@ public sealed class FinbuckleTenantIsolationTests
 
     private static DentalDb OpenTenant(DbContextOptions<DentalDb> options, Guid id) =>
         MultiTenantDbContext.Create<DentalDb, TenantInfo>(Tenant(id), options);
-
-    private static TenantInfo DirectoryTenant() => new()
-    {
-        Id = "dental-test-directory",
-        Identifier = "dental-test-directory",
-        Name = "Synthetic test directory"
-    };
 
     private static DbContextOptions<DentalDb> NewOptions() =>
         new DbContextOptionsBuilder<DentalDb>()
@@ -77,7 +71,7 @@ public sealed class FinbuckleTenantIsolationTests
     }
 
     [Fact]
-    public void TrackingStampsTenantIdAndRejectsCrossClinicWrites()
+    public void CompositeKeysRequireAnExplicitTenantAndRejectCrossClinicWrites()
     {
         var options = NewOptions();
         var clinicA = Guid.NewGuid();
@@ -86,12 +80,19 @@ public sealed class FinbuckleTenantIsolationTests
         using (var a = OpenTenant(options, clinicA))
         {
             var patient = new Patient {
-                OperationId = Guid.NewGuid(), Name = "FAKE-AUTO-STAMP"
+                ClinicId = clinicA, OperationId = Guid.NewGuid(), Name = "FAKE-EXPLICIT-TENANT"
             };
             a.Patients.Add(patient);
             a.SaveChanges();
             Assert.Equal(clinicA.ToString("D"), patient.TenantId);
         }
+
+        // A tenant is part of the database identity. New rows must declare it before
+        // EF attaches them; omitting it fails closed before any SQL is generated.
+        using (var missing = OpenTenant(options, clinicA))
+            Assert.Throws<InvalidOperationException>(() => missing.Patients.Add(new Patient {
+                OperationId = Guid.NewGuid(), Name = "FAKE-MISSING-TENANT"
+            }));
 
         using (var a = OpenTenant(options, clinicA))
         {
@@ -108,23 +109,23 @@ public sealed class FinbuckleTenantIsolationTests
     }
 
     [Fact]
-    public async Task ClinicTenantStoreResolvesOnlyExistingDirectoryRows()
+    public async Task ClinicTenantStoreRejectsMalformedIdentifiersAndResolvesReservedPlatformTenant()
     {
-        var options = NewOptions();
-        var existingId = Guid.NewGuid();
-        using (var seed = MultiTenantDbContext.Create<DentalDb,TenantInfo>(DirectoryTenant(), options))
-        {
-            seed.Clinics.Add(new Clinic { Id = existingId, Name = "Synthetic Store Tenant" });
-            await seed.SaveChangesAsync();
-        }
+        // The InMemory provider cannot execute PostgreSQL SET LOCAL or transactions.
+        // Existing-clinic resolution is exercised by the PostgreSQL-backed API smoke
+        // workflow, which logs into two real synthetic clinic tenants.
+        var store = new ClinicTenantStore(
+            NewOptions(),
+            new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["DENTAL_RLS_HMAC_KEY"] = new string('a', 64)
+                }).Build());
 
-        var store = new ClinicTenantStore(options);
-        var found = await store.GetByIdentifierAsync(existingId.ToString("D"));
-        Assert.NotNull(found);
-        Assert.Equal(existingId.ToString("D"), found.Id);
-
-        var missing = await store.GetByIdentifierAsync(Guid.NewGuid().ToString("D"));
-        Assert.Null(missing);
         Assert.Null(await store.GetByIdentifierAsync("not-a-guid"));
+        var platform = await store.GetByIdentifierAsync(Security.PlatformTenantId);
+        Assert.NotNull(platform);
+        Assert.Equal(Security.PlatformTenantId, platform.Id);
+        Assert.Equal(Security.PlatformTenantId, platform.Identifier);
     }
 }

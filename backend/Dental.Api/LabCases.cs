@@ -33,7 +33,7 @@ public static class LabCases
     public static IEndpointRouteBuilder MapLabCases(this IEndpointRouteBuilder routes)
     {
         // No filter can widen the clinic boundary.
-        routes.MapGet("/api/v1/lab-cases", async (
+        routes.MapGet("lab-cases", async (
             ClaimsPrincipal user, DentalDb db, string? status) =>
         {
             if (status != null && !LabCaseRules.IsStatus(status))
@@ -53,7 +53,7 @@ public static class LabCases
             return Results.Ok(rows);
         }).RequireAuthorization("medical");
 
-        routes.MapGet("/api/v1/patients/{patientId:guid}/lab-cases", async (
+        routes.MapGet("patients/{patientId:guid}/lab-cases", async (
             Guid patientId, ClaimsPrincipal user, DentalDb db) =>
         {
             var clinic = Security.Clinic(user);
@@ -72,7 +72,7 @@ public static class LabCases
             return Results.Ok(rows);
         }).RequireAuthorization("medical");
 
-        routes.MapPost("/api/v1/patients/{patientId:guid}/lab-cases", async (
+        routes.MapPost("patients/{patientId:guid}/lab-cases", async (
             Guid patientId, CreateLabCase input, ClaimsPrincipal user, DentalDb db) =>
         {
             if (!LabCaseRules.ValidCreate(input))
@@ -112,7 +112,7 @@ public static class LabCases
                 new { item.Id, item.Status, item.Version, repeated = false });
         }).RequireAuthorization("medical_write");
 
-        routes.MapPut("/api/v1/lab-cases/{id:guid}/status", async (
+        routes.MapPut("lab-cases/{id:guid}/status", async (
             Guid id, UpdateLabCaseStatus input, ClaimsPrincipal user, DentalDb db) =>
         {
             if (input.Version < 1 || !LabCaseRules.IsStatus(input.Status))

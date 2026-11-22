@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'api_origin.dart';
 
 /// Narrow interface keeps the session vault testable without a platform channel.
 abstract interface class SecureKeyValueStore {
@@ -41,6 +44,7 @@ class DentalSessionStore {
     SecureKeyValueStore storage = const FlutterSecureKeyValueStore(),
   }) : _storage = storage;
 
+  static const _sessionKey = 'dental_clinic_mr.session.bound.v2';
   static const _tokenKey = 'dental_clinic_mr.session.access_token.v1';
   static const _apiBaseUrlKey = 'dental_clinic_mr.session.api_base_url.v1';
 
@@ -50,47 +54,47 @@ class DentalSessionStore {
     required String apiBaseUrl,
     required String accessToken,
   }) async {
-    final normalizedUrl = apiBaseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
-    if (accessToken.trim().isEmpty) {
-      throw ArgumentError.value(accessToken, 'accessToken', 'Must not be empty');
-    }
-    if (!_isAllowedApiBaseUrl(normalizedUrl)) {
-      throw ArgumentError.value(
-        apiBaseUrl,
-        'apiBaseUrl',
-        'HTTPS is required except for localhost loopback development URLs',
-      );
-    }
-
-    await _storage.write(_tokenKey, accessToken);
-    await _storage.write(_apiBaseUrlKey, normalizedUrl);
+    final normalizedUrl = normalizeApiBaseUrl(apiBaseUrl);
+    if (accessToken.trim().isEmpty)
+      throw ArgumentError('An access token is required.');
+    // One secure-storage entry prevents a partial update from pairing a token
+    // with a different server origin. Legacy split entries are never restored.
+    await _storage.write(
+      _sessionKey,
+      jsonEncode({'apiBaseUrl': normalizedUrl, 'accessToken': accessToken}),
+    );
   }
 
   Future<DentalSession?> read() async {
-    final token = await _storage.read(_tokenKey);
-    final apiBaseUrl = await _storage.read(_apiBaseUrlKey);
-    if (token == null || token.isEmpty || !_isAllowedApiBaseUrl(apiBaseUrl)) {
-      await clear();
-      return null;
+    final encoded = await _storage.read(_sessionKey);
+    if (encoded != null) {
+      try {
+        final entry = jsonDecode(encoded);
+        if (entry is Map &&
+            entry['apiBaseUrl'] is String &&
+            entry['accessToken'] is String &&
+            (entry['accessToken'] as String).trim().isNotEmpty) {
+          return DentalSession(
+            apiBaseUrl: normalizeApiBaseUrl(entry['apiBaseUrl'] as String),
+            accessToken: entry['accessToken'] as String,
+          );
+        }
+      } on FormatException {
+        // Corrupt state is discarded, never interpreted as credentials.
+      } on ArgumentError {
+        // A saved insecure origin is not an authenticated session.
+      }
     }
-    return DentalSession(apiBaseUrl: apiBaseUrl!, accessToken: token);
+    await clear();
+    return null;
   }
 
   Future<void> clear() async {
-    await _storage.delete(_tokenKey);
-    await _storage.delete(_apiBaseUrlKey);
-  }
-
-  static bool _isAllowedApiBaseUrl(String? value) {
-    if (value == null || value.isEmpty) return false;
-    final uri = Uri.tryParse(value);
-    if (uri == null || !uri.hasAuthority || uri.userInfo.isNotEmpty ||
-        uri.query.isNotEmpty || uri.fragment.isNotEmpty) {
-      return false;
-    }
-    if (uri.scheme == 'https') return true;
-    final host = uri.host.toLowerCase();
-    return uri.scheme == 'http' &&
-        (host == 'localhost' || host == '127.0.0.1' || host == '::1');
+    // Attempt every deletion even if one provider operation fails.
+    await Future.wait([
+      _storage.delete(_sessionKey),
+      _storage.delete(_tokenKey),
+      _storage.delete(_apiBaseUrlKey),
+    ]);
   }
 }

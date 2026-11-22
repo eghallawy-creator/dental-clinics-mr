@@ -1,0 +1,10 @@
+[lint]
+fail_on = "error"
+
+[lint.rules.SEC001]
+# This stores the database-side HMAC key and is deliberately inaccessible to dental_app.
+allowlist = ["public.DentalRlsSecrets", "public.__EFMigrationsHistory"]
+
+[lint.rules.SEC021]
+# The application's tenant discriminator is named ClinicId in the EF/PostgreSQL schema.
+identity_columns = ["ClinicId"]

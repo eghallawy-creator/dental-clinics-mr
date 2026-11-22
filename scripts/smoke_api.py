@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
 """Black-box API smoke test with synthetic data only (no external packages)."""
+import base64
+import hashlib
+import hmac
 import json
+import secrets
+import time
 import os
 import uuid
+from datetime import datetime, timedelta, timezone
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -46,6 +52,76 @@ expect(401, call("POST", "/api/v1/auth/login", data={
 a = login("clinic-a@example.invalid")
 b = login("clinic-b@example.invalid")
 assert call("GET", "/api/v1/me", a)[1]["clinicId"] != call("GET", "/api/v1/me", b)[1]["clinicId"]
+# Device registry/lease checks use fresh random synthetic keys, never real devices.
+def b64url(value):
+    return base64.urlsafe_b64encode(value).decode().rstrip("=")
+
+owner_me = call("GET", "/api/v1/me", a)[1]
+device_id = str(uuid.uuid4())
+device_secret = secrets.token_bytes(32)
+registration = {"deviceId": device_id, "deviceName": "SYNTHETIC DEVICE",
+                "deviceSecret": b64url(device_secret)}
+expect(400, call("POST", "/api/v1/devices/register", a, {
+    **registration, "deviceSecret": "invalid",
+})[0], "invalid device proof key rejected")
+expect(201, call("POST", "/api/v1/devices/register", a, registration)[0], "register device in clinic A")
+expect(200, call("POST", "/api/v1/devices/register", a, registration)[0], "same device registration retry")
+expect(409, call("POST", "/api/v1/devices/register", a, {
+    **registration, "deviceSecret": b64url(secrets.token_bytes(32)),
+})[0], "device proof key cannot be replaced by retry")
+expect(404, call("POST", "/api/v1/devices/" + device_id + "/revoke", b)[0], "clinic B cannot revoke clinic A device")
+
+def lease_proof(issued_at, secret=device_secret):
+    nonce = b64url(secrets.token_bytes(24))
+    message = ("dental-offline-lease-request-v1\n" + owner_me["clinicId"] + "\n" +
+               owner_me["id"] + "\n" + device_id + "\n" + str(issued_at) + "\n" + nonce)
+    return {"deviceId": device_id, "issuedAt": issued_at, "nonce": nonce,
+            "proof": b64url(hmac.new(secret, message.encode(), hashlib.sha256).digest())}
+
+proof_time = int(time.time())
+proof = lease_proof(proof_time)
+status, lease = call("POST", "/api/v1/devices/offline-lease", a, proof)
+expect(200, status, "active registered device receives offline lease")
+parts = lease["leaseToken"].split(".")
+header = json.loads(base64.urlsafe_b64decode(parts[0] + "=" * (-len(parts[0]) % 4)))
+claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+assert header["alg"] == "RS256" and header["kid"] != device_id
+assert claims["device_id"] == device_id and claims["clinic_id"] == owner_me["clinicId"]
+assert claims["exp"] - claims["iat"] == 12 * 60 * 60
+expect(409, call("POST", "/api/v1/devices/offline-lease", a, proof)[0], "offline renewal proof replay rejected")
+expect(403, call("POST", "/api/v1/devices/offline-lease", a,
+                 lease_proof(proof_time + 1, secrets.token_bytes(32)))[0], "invalid device renewal HMAC rejected")
+
+# Registration count is serializable: concurrent attempts cannot exceed five.
+def register_extra(_):
+    return call("POST", "/api/v1/devices/register", a, {
+        "deviceId": str(uuid.uuid4()), "deviceName": "SYNTHETIC EXTRA DEVICE",
+        "deviceSecret": b64url(secrets.token_bytes(32)),
+    })[0]
+with ThreadPoolExecutor(max_workers=5) as pool:
+    registration_codes = list(pool.map(register_extra, range(5)))
+assert set(registration_codes) <= {201, 409}, registration_codes
+for _ in range(5):
+    if register_extra(None) == 409:
+        break
+status, devices = call("GET", "/api/v1/devices", a)
+expect(200, status, "owner reads metadata-only device registry")
+assert len([d for d in devices if d["active"]]) == 5
+assert all(set(d) == {"deviceId", "userId", "deviceName", "active", "createdAt", "lastSeenAt", "revokedAt"} for d in devices)
+expect(409, register_extra(None), "sixth active device rejected")
+expect(200, call("POST", "/api/v1/devices/" + device_id + "/revoke", a)[0], "owner revokes device")
+expect(200, call("POST", "/api/v1/devices/" + device_id + "/revoke", a)[0], "device revocation retry is idempotent")
+expect(409, call("POST", "/api/v1/devices/register", a, registration)[0], "revoked device cannot silently re-enroll")
+expect(403, call("POST", "/api/v1/devices/offline-lease", a,
+                 lease_proof(proof_time + 2))[0], "revoked device cannot renew lease")
+assert call("GET", "/api/v1/devices", b)[1] == []
+
+expect(409, call("POST", "/api/v1/staff", b, {
+    "name": "Cross-clinic duplicate email",
+    "email": "clinic-a@example.invalid",
+    "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"],
+    "role": "assistant",
+})[0], "global staff email uniqueness returns conflict without exposing cross-clinic Staff rows")
 
 op_id = str(uuid.uuid4())
 data = {"operationId": op_id, "name": "Synthetic Patient A", "phone": "0000"}
@@ -615,7 +691,8 @@ clinic_b_id = call("GET", "/api/v1/me", b)[1]["clinicId"]
 items = directory["items"]
 assert {clinic_a_id, clinic_b_id}.issubset({item["id"] for item in items})
 expected_fields = {"id", "name", "status", "createdAt", "maxUsers",
-                   "suspendedAt", "suspensionReason", "version", "activeStaffCount"}
+                   "suspendedAt", "suspensionReason", "version", "activeStaffCount",
+                   "subscription"}
 assert all(set(item.keys()) == expected_fields for item in items)
 assert all("patient" not in key.lower() and "clinical" not in key.lower()
            for item in items for key in item)
@@ -662,5 +739,145 @@ expect(200, call("GET", "/api/v1/patients", a)[0],
 expect(409, call("POST", "/api/v1/platform/clinics/" + clinic_a_id + "/reactivate",
                  platform, {"reason": "Duplicate reactivation"})[0],
        "duplicate clinic reactivation rejected")
+
+# Subscription control plane: create a plan, provision a clinic + owner, assign
+# a manual MRU subscription, preserve snapshots, and cancel without deleting users.
+expect(403, call("GET", "/api/v1/platform/plans", a)[0],
+       "clinic owner cannot read platform plans")
+expect(401, call("GET", "/api/v1/platform/plans")[0],
+       "anonymous plan catalogue access denied")
+
+code, plan = call("POST", "/api/v1/platform/plans", platform, {
+    "code": "ci-starter",
+    "name": "CI Starter",
+    "description": "Synthetic integration-test plan",
+    "monthlyPriceMru": 250.00,
+    "maxUsers": 5,
+})
+expect(201, code, "platform creates MRU subscription plan")
+plan_id = plan["id"]
+assert plan["currency"] == "MRU" and plan["monthlyPriceMru"] == 250
+
+owner_password = "ProvisionedOwnerPassword_123"
+code, provisioned = call("POST", "/api/v1/platform/clinics", platform, {
+    "name": "Synthetic Provisioned Clinic",
+    "ownerName": "Synthetic Clinic Owner",
+    "ownerEmail": "provisioned-owner@example.invalid",
+    "ownerPassword": owner_password,
+})
+expect(201, code, "platform creates clinic and initial owner atomically")
+new_clinic_id = provisioned["id"]
+assert provisioned["maxUsers"] == 1
+assert "ownerPassword" not in provisioned
+expect(409, call("POST", "/api/v1/platform/clinics", platform, {
+    "name": "Duplicate Email Clinic",
+    "ownerName": "Duplicate Owner",
+    "ownerEmail": "provisioned-owner@example.invalid",
+    "ownerPassword": owner_password,
+})[0], "clinic provisioning rejects globally reused owner email")
+code, provisioned_login = call("POST", "/api/v1/auth/login", data={
+    "email": "provisioned-owner@example.invalid",
+    "password": owner_password,
+})
+expect(200, code, "new clinic owner can sign in")
+provisioned_token = provisioned_login["accessToken"]
+assert call("GET", "/api/v1/me", provisioned_token)[1]["clinicId"] == new_clinic_id
+
+trial_start = datetime.now(timezone.utc)
+trial_end = trial_start + timedelta(days=14)
+subscription_end_before_trial = trial_start + timedelta(days=7)
+expect(400, call("PUT", "/api/v1/platform/clinics/" + new_clinic_id + "/subscription",
+    platform, {
+        "planId": plan_id,
+        "status": "trial",
+        "startsAt": trial_start.isoformat(),
+        "trialEndsAt": trial_end.isoformat(),
+        "endsAt": subscription_end_before_trial.isoformat(),
+    })[0], "subscription end cannot precede the trial end")
+
+code, assigned = call("PUT", "/api/v1/platform/clinics/" + new_clinic_id + "/subscription",
+    platform, {
+        "planId": plan_id,
+        "status": "active",
+        "startsAt": "2026-11-22T00:00:00Z",
+    })
+expect(201, code, "platform assigns active plan to clinic")
+subscription_id = assigned["id"]
+code, repeated_assignment = call("PUT", "/api/v1/platform/clinics/" + new_clinic_id + "/subscription",
+    platform, {"planId": plan_id, "status": "active", "startsAt": "2026-11-22T00:00:00Z"})
+expect(200, code, "subscription PUT retry preserves current assignment")
+assert repeated_assignment["id"] == subscription_id and repeated_assignment["repeated"] is True
+
+assert assigned["monthlyPriceMru"] == 250 and assigned["maxUsers"] == 5
+code, provisioned_directory = call("GET", "/api/v1/platform/clinics?status=all&limit=100", platform)
+expect(200, code, "platform directory shows current plan metadata")
+new_clinic_row = next(item for item in provisioned_directory["items"] if item["id"] == new_clinic_id)
+assert new_clinic_row["subscription"]["planCode"] == "ci-starter"
+assert new_clinic_row["maxUsers"] == 5
+code, subscription_list = call("GET", "/api/v1/platform/subscriptions?limit=100", platform)
+expect(200, code, "platform lists subscription assignments")
+assert any(item["id"] == subscription_id and item["isCurrent"] for item in subscription_list["items"])
+
+# Plan edits affect new assignments; existing subscription keeps its price/seat snapshot.
+code, updated_plan = call("PUT", "/api/v1/platform/plans/" + plan_id, platform, {
+    "name": "CI Starter Updated",
+    "description": "Updated synthetic plan",
+    "monthlyPriceMru": 300.00,
+    "maxUsers": 8,
+    "active": True,
+})
+expect(200, code, "platform updates plan catalogue")
+assert updated_plan["monthlyPriceMru"] == 300 and updated_plan["maxUsers"] == 8
+code, subscription_list = call("GET", "/api/v1/platform/subscriptions?limit=100", platform)
+expect(200, code, "subscription history remains readable after plan edit")
+snapshot = next(item for item in subscription_list["items"] if item["id"] == subscription_id)
+assert snapshot["monthlyPriceMru"] == 250 and snapshot["maxUsers"] == 5
+
+# Fill the plan's five account seats, then cancel: existing accounts remain active,
+# but the owner-only fallback prevents adding any further account.
+for index, role in enumerate(["dentist", "assistant", "reception", "accountant"]):
+    expect(201, call("POST", "/api/v1/staff", provisioned_token, {
+        "name": "Provisioned Staff " + str(index),
+        "email": "provisioned-staff-" + str(index) + "@example.invalid",
+        "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"],
+        "role": role,
+    })[0], "new plan allows provisioned staff " + role)
+expect(409, call("POST", "/api/v1/staff", provisioned_token, {
+    "name": "Over Limit", "email": "provisioned-sixth@example.invalid",
+    "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"], "role": "assistant",
+})[0], "subscription account limit enforced")
+assert len(call("GET", "/api/v1/staff", provisioned_token)[1]) == 5
+
+code, cancelled = call("POST", "/api/v1/platform/subscriptions/" + subscription_id + "/cancel",
+    platform, {"reason": "Synthetic cancellation test"})
+expect(200, code, "platform cancels current subscription")
+assert cancelled["status"] == "cancelled" and cancelled["maxUsers"] == 1
+assert len(call("GET", "/api/v1/staff", provisioned_token)[1]) == 5
+expect(409, call("POST", "/api/v1/staff", provisioned_token, {
+    "name": "After Cancellation", "email": "provisioned-after-cancel@example.invalid",
+    "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"], "role": "assistant",
+})[0], "cancelled subscription prevents adding new accounts without deleting existing users")
+code, cancelled_rows = call("GET", "/api/v1/platform/subscriptions?status=cancelled", platform)
+expect(200, code, "platform filters cancelled subscription history")
+assert any(item["id"] == subscription_id and not item["isCurrent"] for item in cancelled_rows["items"])
+
+# A deactivated plan remains in history but cannot be assigned again.
+code, inactive_plan = call("PUT", "/api/v1/platform/plans/" + plan_id, platform, {
+    "name": "CI Starter Updated",
+    "description": "No new assignments",
+    "monthlyPriceMru": 300.00,
+    "maxUsers": 8,
+    "active": False,
+})
+expect(200, code, "platform deactivates plan")
+expect(400, call("PUT", "/api/v1/platform/clinics/" + new_clinic_id + "/subscription",
+    platform, {"planId": plan_id, "status": "active"})[0],
+    "inactive plan cannot be assigned")
+
+code, provisioned_audit = call("GET", "/api/v1/platform/audit?limit=100", platform)
+expect(200, code, "platform audit includes provisioning and billing metadata")
+actions = {event["action"] for event in provisioned_audit["items"]}
+assert {"clinic.created", "plan.created", "plan.updated",
+        "subscription.assigned", "subscription.cancelled"}.issubset(actions)
 
 print("All synthetic API smoke tests passed.")
