@@ -29,7 +29,8 @@ def production_api_url!
   host = uri.host.to_s.downcase
   loopback = host == "localhost" || host.end_with?(".localhost")
   begin
-    loopback ||= IPAddr.new(host).loopback?
+    ip = IPAddr.new(host)
+    loopback ||= ip.loopback? || ip.private?
   rescue IPAddr::InvalidAddressError
     # Host is a DNS name rather than an IP address.
   end
@@ -46,6 +47,8 @@ end
 def ensure_flutter_lockfile!
   lockfile = File.join(APP_ROOT, "pubspec.lock")
   UI.user_error!("apps/clinic_app/pubspec.lock is required for release builds; generate, review and commit it first.") unless File.file?(lockfile)
+  ruby_lockfile = File.expand_path("../Gemfile.lock", __dir__)
+  UI.user_error!("Gemfile.lock is required for reproducible release tooling; generate, review and commit it first.") unless File.file?(ruby_lockfile)
 end
 
 def ensure_native_scaffold!(platform)
@@ -120,7 +123,11 @@ platform :android do
     ensure
       FileUtils.rm_f(keystore_path)
       FileUtils.rm_f(File.join(APP_ROOT, "android/key.properties"))
-      previous_keystore_path.nil? ? ENV.delete("ANDROID_KEYSTORE_PATH") : ENV["ANDROID_KEYSTORE_PATH"] = previous_keystore_path
+      if previous_keystore_path.nil?
+        ENV.delete("ANDROID_KEYSTORE_PATH")
+      else
+        ENV["ANDROID_KEYSTORE_PATH"] = previous_keystore_path
+      end
     end
   end
 end
