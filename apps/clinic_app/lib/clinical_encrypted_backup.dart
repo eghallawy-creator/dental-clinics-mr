@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 
+import 'clinical_offline_database.dart';
+
 /// Chunked authenticated backup envelope for an already-encrypted sqlite3mc
 /// clinical database. The backup is encrypted again with a domain-separated
 /// key derived from the database key; the key itself is never stored in the file.
@@ -90,7 +92,7 @@ class ClinicalEncryptedBackup {
   }
 
   static Future<void> create({
-    required String databasePath,
+    required ClinicalOfflineDatabase database,
     required String backupPath,
     required String databaseKey,
     required String clinicId,
@@ -101,8 +103,12 @@ class ClinicalEncryptedBackup {
         chunkSize > _maximumChunkSize) {
       throw ArgumentError('Invalid clinic ID or backup chunk size.');
     }
+    if (database.isOpen) {
+      throw StateError('Close the clinical database before creating a backup.');
+    }
 
-    final sourceFile = File(databasePath);
+    final sourceFile = File(database.path);
+    final databasePath = database.path;
     if (!await sourceFile.exists()) {
       throw StateError('Clinical database file does not exist.');
     }
