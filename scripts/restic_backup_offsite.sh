@@ -3,6 +3,7 @@
 # Never point this script at a live PostgreSQL data directory.
 set -euo pipefail
 umask 077
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 fail() { printf 'ERROR: %s\n' "$1" >&2; exit 1; }
 
@@ -13,11 +14,11 @@ fail() { printf 'ERROR: %s\n' "$1" >&2; exit 1; }
 : "${AWS_SECRET_ACCESS_KEY:?Set an S3 backup identity}"
 : "${AWS_DEFAULT_REGION:?Set AWS_DEFAULT_REGION}"
 
-python3 - "$RESTIC_REPOSITORY" <<'PY'
+python3 - "$RESTIC_REPOSITORY" "$SCRIPT_DIR/validate_offsite_s3_host.py" <<'PY'
 import re, sys
 from pathlib import Path
 from urllib.parse import urlsplit
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(sys.argv[2]).resolve().parent))
 from validate_offsite_s3_host import validate_host
 
 repository = sys.argv[1]
