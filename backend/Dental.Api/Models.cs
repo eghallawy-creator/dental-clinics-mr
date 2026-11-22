@@ -521,50 +521,8 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         {
             t.HasCheckConstraint("CK_TrustedDevices_DeviceId", "\"DeviceId\" <> '00000000-0000-0000-0000-000000000000'::uuid");
             t.HasCheckConstraint("CK_TrustedDevices_DeviceName", "char_length(btrim(\"DeviceName\")) BETWEEN 1 AND 100");
-            t.HasCheckConstraint("CK_TrustedDevices_SecretKeyVersion", "\"SecretKeyVersion\" ~ '^v[1-9][0-9]{0,14}
-        b.Entity<MedicalAlert>().HasIndex(x=>new{x.TenantId,x.PatientId,x.Status});
-        b.Entity<MedicalAlert>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
-        b.Entity<MedicalAlert>().Property(x=>x.Category).HasMaxLength(32).IsRequired();
-        b.Entity<MedicalAlert>().Property(x=>x.Name).HasMaxLength(200).IsRequired();
-        b.Entity<MedicalAlert>().Property(x=>x.Details).HasMaxLength(1200);
-        b.Entity<MedicalAlert>().Property(x=>x.Severity).HasMaxLength(16).IsRequired();
-        b.Entity<MedicalAlert>().Property(x=>x.Status).HasMaxLength(16).IsRequired();
-        b.Entity<MedicalAlert>().Property(x=>x.Version).IsConcurrencyToken();
-        b.Entity<ToothFinding>().HasKey(x=>x.Id);
-        b.Entity<ToothFinding>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
-        b.Entity<ToothFinding>().HasIndex(x=>new{x.TenantId,x.PatientId,x.ToothFdi,x.RecordedAt});
-        b.Entity<ToothFinding>().Property(x=>x.Surface).HasMaxLength(16);
-        b.Entity<ToothFinding>().Property(x=>x.Condition).HasMaxLength(32);
-        b.Entity<ToothFinding>().Property(x=>x.Note).HasMaxLength(1000);
-        b.Entity<TreatmentPlanItem>().HasKey(x=>x.Id);
-        b.Entity<TreatmentPlanItem>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
-        b.Entity<TreatmentPlanItem>().HasIndex(x=>new{x.TenantId,x.PatientId,x.CreatedAt});
-        b.Entity<TreatmentPlanItem>().Property(x=>x.ProcedureName).HasMaxLength(240);
-        b.Entity<TreatmentPlanItem>().Property(x=>x.FeeMru).HasPrecision(18,2);
-        b.Entity<TreatmentPlanItem>().Property(x=>x.Status).HasMaxLength(24);
-        b.Entity<TreatmentPlanItem>().Property(x=>x.Version).IsConcurrencyToken();
-        b.Entity<LabCase>().HasKey(x=>x.Id);
-        b.Entity<LabCase>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
-        b.Entity<LabCase>().HasIndex(x=>new{x.TenantId,x.PatientId,x.CreatedAt});
-        b.Entity<LabCase>().HasIndex(x=>new{x.TenantId,x.Status,x.DueAt});
-        b.Entity<LabCase>().Property(x=>x.LabName).HasMaxLength(160).IsRequired();
-        b.Entity<LabCase>().Property(x=>x.CaseType).HasMaxLength(120).IsRequired();
-        b.Entity<LabCase>().Property(x=>x.Shade).HasMaxLength(40);
-        b.Entity<LabCase>().Property(x=>x.Note).HasMaxLength(1000);
-        b.Entity<LabCase>().Property(x=>x.FeeMru).HasPrecision(18,2);
-        b.Entity<LabCase>().Property(x=>x.Status).HasMaxLength(16).IsRequired();
-        b.Entity<LabCase>().Property(x=>x.Version).IsConcurrencyToken();
-        b.Entity<SyntheticPatientImage>().HasKey(x=>x.Id);
-        b.Entity<SyntheticPatientImage>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
-        b.Entity<SyntheticPatientImage>().HasIndex(x=>new{x.TenantId,x.PatientId,x.CreatedAt});
-        b.Entity<SyntheticPatientImage>().Property(x=>x.Caption).HasMaxLength(120);
-        b.Entity<SyntheticPatientImage>().Property(x=>x.MimeType).HasMaxLength(20);
-        b.Entity<SyntheticPatientImage>().Property(x=>x.Sha256Hex).HasMaxLength(64).IsRequired();
-        b.Entity<AuditEvent>().HasKey(x=>x.Id);
-        b.Entity<AuditEvent>().HasIndex(x=>new{x.TenantId,x.Timestamp});
-    }
-}
-");
+            t.HasCheckConstraint("CK_TrustedDevices_SecretKeyVersion",
+                "char_length(\"SecretKeyVersion\") BETWEEN 2 AND 16 AND left(\"SecretKeyVersion\", 1) = 'v' AND substring(\"SecretKeyVersion\" from 2) ~ '^[1-9][0-9]{0,14}' AND regexp_replace(substring(\"SecretKeyVersion\" from 2), '[0-9]', '', 'g') = ''");
             t.HasCheckConstraint("CK_TrustedDevices_SecretEnvelope", "octet_length(\"SecretNonce\") = 12 AND octet_length(\"SecretCiphertext\") = 32 AND octet_length(\"SecretTag\") = 16");
             t.HasCheckConstraint("CK_TrustedDevices_Version", "\"Version\" >= 1 AND \"LastLeaseIssuedAtUnixSeconds\" >= 0");
             t.HasCheckConstraint("CK_TrustedDevices_ActiveRevocation", "(\"Active\" AND \"RevokedAt\" IS NULL) OR (NOT \"Active\" AND \"RevokedAt\" IS NOT NULL)");
@@ -576,50 +534,8 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<SyncOperationReceipt>().ToTable(t =>
         {
             t.HasCheckConstraint("CK_SyncOperationReceipts_OperationId", "\"ClientOperationId\" > 0");
-            t.HasCheckConstraint("CK_SyncOperationReceipts_PayloadSha256", "\"PayloadSha256\" ~ '^[0-9A-F]{64}
-        b.Entity<MedicalAlert>().HasIndex(x=>new{x.TenantId,x.PatientId,x.Status});
-        b.Entity<MedicalAlert>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
-        b.Entity<MedicalAlert>().Property(x=>x.Category).HasMaxLength(32).IsRequired();
-        b.Entity<MedicalAlert>().Property(x=>x.Name).HasMaxLength(200).IsRequired();
-        b.Entity<MedicalAlert>().Property(x=>x.Details).HasMaxLength(1200);
-        b.Entity<MedicalAlert>().Property(x=>x.Severity).HasMaxLength(16).IsRequired();
-        b.Entity<MedicalAlert>().Property(x=>x.Status).HasMaxLength(16).IsRequired();
-        b.Entity<MedicalAlert>().Property(x=>x.Version).IsConcurrencyToken();
-        b.Entity<ToothFinding>().HasKey(x=>x.Id);
-        b.Entity<ToothFinding>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
-        b.Entity<ToothFinding>().HasIndex(x=>new{x.TenantId,x.PatientId,x.ToothFdi,x.RecordedAt});
-        b.Entity<ToothFinding>().Property(x=>x.Surface).HasMaxLength(16);
-        b.Entity<ToothFinding>().Property(x=>x.Condition).HasMaxLength(32);
-        b.Entity<ToothFinding>().Property(x=>x.Note).HasMaxLength(1000);
-        b.Entity<TreatmentPlanItem>().HasKey(x=>x.Id);
-        b.Entity<TreatmentPlanItem>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
-        b.Entity<TreatmentPlanItem>().HasIndex(x=>new{x.TenantId,x.PatientId,x.CreatedAt});
-        b.Entity<TreatmentPlanItem>().Property(x=>x.ProcedureName).HasMaxLength(240);
-        b.Entity<TreatmentPlanItem>().Property(x=>x.FeeMru).HasPrecision(18,2);
-        b.Entity<TreatmentPlanItem>().Property(x=>x.Status).HasMaxLength(24);
-        b.Entity<TreatmentPlanItem>().Property(x=>x.Version).IsConcurrencyToken();
-        b.Entity<LabCase>().HasKey(x=>x.Id);
-        b.Entity<LabCase>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
-        b.Entity<LabCase>().HasIndex(x=>new{x.TenantId,x.PatientId,x.CreatedAt});
-        b.Entity<LabCase>().HasIndex(x=>new{x.TenantId,x.Status,x.DueAt});
-        b.Entity<LabCase>().Property(x=>x.LabName).HasMaxLength(160).IsRequired();
-        b.Entity<LabCase>().Property(x=>x.CaseType).HasMaxLength(120).IsRequired();
-        b.Entity<LabCase>().Property(x=>x.Shade).HasMaxLength(40);
-        b.Entity<LabCase>().Property(x=>x.Note).HasMaxLength(1000);
-        b.Entity<LabCase>().Property(x=>x.FeeMru).HasPrecision(18,2);
-        b.Entity<LabCase>().Property(x=>x.Status).HasMaxLength(16).IsRequired();
-        b.Entity<LabCase>().Property(x=>x.Version).IsConcurrencyToken();
-        b.Entity<SyntheticPatientImage>().HasKey(x=>x.Id);
-        b.Entity<SyntheticPatientImage>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
-        b.Entity<SyntheticPatientImage>().HasIndex(x=>new{x.TenantId,x.PatientId,x.CreatedAt});
-        b.Entity<SyntheticPatientImage>().Property(x=>x.Caption).HasMaxLength(120);
-        b.Entity<SyntheticPatientImage>().Property(x=>x.MimeType).HasMaxLength(20);
-        b.Entity<SyntheticPatientImage>().Property(x=>x.Sha256Hex).HasMaxLength(64).IsRequired();
-        b.Entity<AuditEvent>().HasKey(x=>x.Id);
-        b.Entity<AuditEvent>().HasIndex(x=>new{x.TenantId,x.Timestamp});
-    }
-}
-");
+            t.HasCheckConstraint("CK_SyncOperationReceipts_PayloadSha256",
+                "char_length(\"PayloadSha256\") = 64 AND regexp_replace(\"PayloadSha256\", '[0-9A-F]', '', 'g') = ''");
         });
         b.Entity<MedicalAlert>().HasKey(x=>x.Id);
         b.Entity<MedicalAlert>().HasIndex(x=>new{x.TenantId,x.PatientId,x.Status});
