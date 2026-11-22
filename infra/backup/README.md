@@ -242,8 +242,13 @@ grow; monitor the WAL spool, `pg_wal`, free disk and remote health.
 5. Create `/etc/dental-backup/restic-password` with a separate randomly generated
    Restic password and mode 0600. In `restic.env`, set `DENTAL_BACKUP_SOURCE_DIR`
    to a completed, mounted clinical-file export directory and set the remote S3
-   repository/credentials. The systemd timer uses `restic_backup_offsite.sh`; do not
-   point it at PostgreSQL's live data directory. For a multi-path setup instead, use
+   repository/credentials. Initialize the off-site repository once, explicitly:
+
+       sudo bash -c 'set -a; . /etc/dental-backup/restic.env; set +a; DENTAL_RESTIC_INIT_CONFIRM=I_UNDERSTAND /opt/dental-clinics-mr/scripts/restic_init_offsite.sh'
+
+   Then run `scripts/restic_backup_offsite.sh` once and confirm a snapshot before
+   enabling timers. The systemd timer uses that off-site wrapper; do not point it at
+   PostgreSQL's live data directory. For a multi-path setup instead, use
    `restic.env.example`, copy `restic-paths.example` to `restic-paths.txt`, and
    change the service ExecStart to `scripts/restic_backup.sh`.
 6. Install the unit and timer files, then enable the timers only after a successful
