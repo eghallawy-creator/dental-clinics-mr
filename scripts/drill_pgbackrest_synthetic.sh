@@ -26,6 +26,7 @@ project="dental-pgbackrest-drill-$(date -u +%s)-$$"
 restore_volume="${project}_restore_pgdata"
 restore_container="${project}-restore"
 repo_volume="${project}_dental_pgbackrest"
+spool_volume="${project}_dental_pgbackrest_spool"
 image="dental-postgres-pgbackrest:2.60.1"
 config_file="$repo_root/infra/backup/pgbackrest.conf.example"
 
@@ -58,6 +59,34 @@ if [[ "$ready" != "1" ]]; then
   printf '%s\n' 'PostgreSQL did not become ready for the synthetic backup drill.' >&2
   exit 1
 fi
+
+# Prove the asynchronous WAL spool is a named volume and survives container recreation.
+postgres_container="$("${compose[@]}" ps -q postgres)"
+mounted_spool="$(docker inspect "$postgres_container" --format '{{range .Mounts}}{{if eq .Destination "/var/spool/pgbackrest"}}{{.Name}}{{end}}{{end}}')"
+[[ "$mounted_spool" == "$spool_volume" ]] || {
+  printf 'Expected durable WAL spool volume %s, found %s\\n' "$spool_volume" "$mounted_spool" >&2
+  exit 1
+}
+"${compose[@]}" exec -T -u postgres postgres touch /var/spool/pgbackrest/.dental-spool-persistence-check
+"${compose[@]}" up --detach --force-recreate postgres
+ready=0
+for _ in $(seq 1 60); do
+  if "${compose[@]}" exec -T postgres pg_isready -U dental_dev -d dental_demo >/dev/null 2>&1; then
+    ready=1
+    break
+  fi
+  sleep 2
+done
+if [[ "$ready" != "1" ]]; then
+  "${compose[@]}" logs postgres >&2 || true
+  printf '%s\\n' 'PostgreSQL did not recover after the spool persistence recreation test.' >&2
+  exit 1
+fi
+"${compose[@]}" exec -T -u postgres postgres test -f /var/spool/pgbackrest/.dental-spool-persistence-check || {
+  printf '%s\\n' 'WAL spool contents did not survive PostgreSQL container recreation.' >&2
+  exit 1
+}
+"${compose[@]}" exec -T -u postgres postgres rm -f /var/spool/pgbackrest/.dental-spool-persistence-check
 
 # Simulate an already-initialized database volume whose initdb scripts will
 # not run again. Remove the local pgBackRest role, then prove the initializer
