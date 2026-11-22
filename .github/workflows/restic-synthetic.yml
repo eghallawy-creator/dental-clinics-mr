@@ -32,6 +32,15 @@ jobs:
           base="https://github.com/restic/restic/releases/download/v${version}"
           curl -fsSLo "/tmp/${asset}" "${base}/${asset}"
           curl -fsSLo /tmp/SHA256SUMS "${base}/SHA256SUMS"
+          curl -fsSLo /tmp/SHA256SUMS.asc "${base}/SHA256SUMS.asc"
+          curl -fsSLo /tmp/restic-signing-key.asc https://restic.net/gpg-key-alex.asc
+
+          # Pin the upstream signing-key fingerprint before trusting the signed checksum file.
+          gpg --batch --import /tmp/restic-signing-key.asc
+          fingerprint="$(gpg --batch --with-colons --fingerprint 91A6868BD3F7A907 | awk -F: '$1 == "fpr" { print $10; exit }')"
+          test "$fingerprint" = "CF8F18F2844575973F79D4E191A6868BD3F7A907"
+          gpg --batch --verify /tmp/SHA256SUMS.asc /tmp/SHA256SUMS
+
           cd /tmp
           checksum_line="$(grep -F "${asset}" SHA256SUMS)"
           printf '%s\n' "$checksum_line" | sha256sum --check --strict -
