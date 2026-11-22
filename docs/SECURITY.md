@@ -49,8 +49,9 @@ the allowlist of executable SECURITY DEFINER functions. It refuses to serve
 traffic if these checks drift.
 
 CI additionally runs the pinned pgrls auditor against the disposable PostgreSQL
-17 database. It lints the live catalog and runs Z3 cross-tenant SELECT and
-write proofs using `public.dental_current_clinic_id` as the project auth helper.
+17 database. It lints the live catalog and runs Z3 anonymous-read, cross-tenant
+SELECT/write and view-reachability proofs using
+`public.dental_current_clinic_id` as the project auth helper.
 The direct HMAC-aware PostgreSQL smoke tests remain authoritative for the
 application's custom transaction context.
 
