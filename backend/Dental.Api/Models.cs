@@ -280,6 +280,26 @@ public sealed class SyntheticPatientImage {
     public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
 }
 
+public sealed class MedicalFile {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    [JsonIgnore]
+    public string? TenantId {get;set;}
+    [NotMapped]
+    public Guid ClinicId {
+        get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
+        set=>TenantId=value==Guid.Empty?string.Empty:value.ToString("D");
+    }
+    public Guid PatientId {get;set;}
+    public Guid UploadedById {get;set;}
+    public Guid OperationId {get;set;}
+    [JsonIgnore]
+    public string ObjectKey {get;set;}="";
+    public string OriginalFileName {get;set;}="";
+    public string ContentType {get;set;}="";
+    public string Sha256Hex {get;set;}="";
+    public long ByteLength {get;set;}
+    public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
+}
 public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAccessor, DbContextOptions<DentalDb> options):MultiTenantDbContext(multiTenantContextAccessor,options) {
     private static readonly ValueConverter<string, Guid> ClinicIdValueConverter = new(
         value => Guid.Parse(value), value => value.ToString("D"));
@@ -291,6 +311,7 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
     public DbSet<Visit> Visits=>Set<Visit>();
     public DbSet<LabCase> LabCases=>Set<LabCase>();
     public DbSet<SyntheticPatientImage> SyntheticPatientImages=>Set<SyntheticPatientImage>();
+    public DbSet<MedicalFile> MedicalFiles=>Set<MedicalFile>();
     public DbSet<Appointment> Appointments=>Set<Appointment>();
     public DbSet<DentalChair> DentalChairs=>Set<DentalChair>();
     public DbSet<Invoice> Invoices=>Set<Invoice>();
@@ -349,6 +370,8 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<LabCase>().IsMultiTenant();
         b.Entity<SyntheticPatientImage>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
         b.Entity<SyntheticPatientImage>().IsMultiTenant();
+        b.Entity<MedicalFile>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
+        b.Entity<MedicalFile>().IsMultiTenant();
         b.Entity<StaffUser>().HasKey(x=>x.Id);
         b.Entity<StaffUser>().HasIndex(x=>x.EmailNormalized).IsUnique();
         b.Entity<StaffUser>().HasIndex(x=>new{x.TenantId,x.Role});
@@ -417,6 +440,17 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<SyntheticPatientImage>().Property(x=>x.Caption).HasMaxLength(120);
         b.Entity<SyntheticPatientImage>().Property(x=>x.MimeType).HasMaxLength(20);
         b.Entity<SyntheticPatientImage>().Property(x=>x.Sha256Hex).HasMaxLength(64).IsRequired();
+        b.Entity<MedicalFile>().HasKey(x=>x.Id);
+        b.Entity<MedicalFile>().Property(x=>x.ObjectKey).HasMaxLength(200).IsRequired();
+        b.Entity<MedicalFile>().Property(x=>x.OriginalFileName).HasMaxLength(180).IsRequired();
+        b.Entity<MedicalFile>().Property(x=>x.ContentType).HasMaxLength(80).IsRequired();
+        b.Entity<MedicalFile>().Property(x=>x.Sha256Hex).HasMaxLength(64).IsRequired();
+        b.Entity<MedicalFile>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique()
+            .HasDatabaseName("UX_MedicalFiles_ClinicId_OperationId");
+        b.Entity<MedicalFile>().HasIndex(x=>new{x.TenantId,x.PatientId,x.CreatedAt})
+            .HasDatabaseName("IX_MedicalFiles_ClinicId_PatientId_CreatedAt");
+        b.Entity<MedicalFile>().HasIndex(x=>x.ObjectKey).IsUnique()
+            .HasDatabaseName("UX_MedicalFiles_ObjectKey");
         b.Entity<AuditEvent>().HasKey(x=>x.Id);
         b.Entity<AuditEvent>().HasIndex(x=>new{x.TenantId,x.Timestamp});
     }
