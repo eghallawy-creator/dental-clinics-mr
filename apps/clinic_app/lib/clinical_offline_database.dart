@@ -231,13 +231,12 @@ class ClinicalOfflineDatabase {
 
   Future<void> close() async {
     final db = _database;
+    if (db == null) return;
+    await db.disconnect();
+    await db.execute('PRAGMA wal_checkpoint(TRUNCATE)');
+    await db.close();
     _database = null;
     _deviceKeys = null;
-    if (db != null) {
-      await db.disconnect();
-      await db.execute('PRAGMA wal_checkpoint(TRUNCATE)');
-      await db.close();
-    }
   }
 
   Future<int> pendingUploadCount() async =>
