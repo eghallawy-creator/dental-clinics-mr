@@ -1,31 +1,93 @@
 #!/usr/bin/env python3
-"""Reject obvious accidental clinical-data replication in the optional demo stack.
-This static check is NOT a substitute for an actual security audit."""
+"""Static safety checks for the isolated RS256/JWKS PowerSync runtime lab.
+
+This is not a substitute for executing the pinned PowerSync Service against the
+synthetic PostgreSQL database and the real Dental API.
+"""
 from pathlib import Path
 import re
 
-root = Path(__file__).resolve().parents[1]
-lab = root / "infra" / "powersync-lab"
-rules = (lab / "powersync.yaml").read_text(encoding="utf-8")
-compose = (lab / "compose.yaml").read_text(encoding="utf-8")
-sql = (lab / "init.sql").read_text(encoding="utf-8")
-flutter = (root / "apps/clinic_app/lib/powersync_lab.dart").read_text(encoding="utf-8")
+ROOT = Path(__file__).resolve().parents[1]
+LAB = ROOT / "infra" / "powersync-lab"
+RULES = LAB / "powersync.yaml"
+EXPECTED_QUERY = (
+    "SELECT id, fake_name, fake_phone, created_at FROM fake_patients "
+    "WHERE clinic_id = auth.parameter('clinic_id') "
+    "AND auth.parameter('scope') = 'clinic_sync:read' "
+    "AND auth.parameter('device_id') IS NOT NULL "
+    "AND auth.parameter('role') IN ('owner', 'dentist', 'assistant', 'reception')"
+)
 
-queries = re.findall(r"(?m)^\s*-\s*(SELECT\s+[^\n]+)", rules, flags=re.I)
-assert queries, "missing explicit PowerSync source queries"
-for query in queries:
-    assert re.search(r"\bFROM\s+fake_events\b", query, flags=re.I), query
-    assert not re.search(r"\bJOIN\b", query, flags=re.I), query
-    for forbidden in ("patient", "clinic", "invoice", "visit", "appointment",
-                      "treatment", "medical", "lab_case", "staff", "payment"):
-        assert forbidden not in query.lower(), "protected content in query: " + forbidden
-assert "powersync_fake" in compose and "dental_demo" not in compose
-assert "127.0.0.1:8088:80" in compose, "PowerSync container port must match the official image"
-assert "journeyapps/powersync-service:1.29.1" in compose, "pin the reviewed service release"
-assert "journeyapps/powersync-service:latest" not in compose, "do not use a mutable image tag"
-assert "internal: true" in compose
-assert "PS_LAB_JWT_SECRET" in rules and "DENTAL_JWT_SECRET" not in rules
-assert "CREATE TABLE IF NOT EXISTS public.fake_events" in sql
-assert "Table.localOnly('fake_events'" in flutter, "clinical sync connection must remain disabled"
-assert "profiles: [powersync-lab]" in compose
-print("PASS: PowerSync service lab is opt-in and limited to FAKE events")
+
+def validate_query(query: str) -> None:
+    assert " ".join(query.strip().split()) == EXPECTED_QUERY, (
+        "Unapproved or unscoped PowerSync query: " + query
+    )
+
+
+def check() -> None:
+    rules = RULES.read_text(encoding="utf-8")
+    compose = (LAB / "compose.yaml").read_text(encoding="utf-8")
+    sql = (LAB / "init.sql").read_text(encoding="utf-8")
+    env = (LAB / ".env.example").read_text(encoding="utf-8")
+    token_service = (ROOT / "backend/Dental.Api/PowerSyncTokenService.cs").read_text(encoding="utf-8")
+    token_endpoint = (ROOT / "backend/Dental.Api/PowerSyncTokenEndpoints.cs").read_text(encoding="utf-8")
+    devices = (ROOT / "backend/Dental.Api/DeviceEndpoints.cs").read_text(encoding="utf-8")
+    connector = (ROOT / "apps/clinic_app/lib/dental_powersync_connector.dart").read_text(encoding="utf-8")
+    setup = (ROOT / "scripts/prepare_powersync_e2e.py").read_text(encoding="utf-8")
+
+    queries = re.findall(r"(?m)^\s*-\s*(SELECT\s+[^\n]+)", rules, flags=re.I)
+    assert len(queries) == 1, "Expected exactly one explicit synthetic patient stream"
+    validate_query(queries[0])
+    assert "edition: 3" in rules
+    assert "jwks_uri: http://jwks-synthetic/jwks.json" in rules
+    assert 'audience: ["dental-powersync"]' in rules
+    assert "supabase:" not in rules and "PS_LAB_JWT_SECRET" not in rules
+
+    for claim in (
+        'new Claim("clinic_id",',
+        'new Claim("device_id",',
+        'new Claim("role", role)',
+        'new Claim("scope", "clinic_sync:read")',
+        '["scope"] = "clinic_sync:read"',
+        '["device_id"] = deviceId.ToString("D")',
+    ):
+        assert claim in token_service, "Missing API JWT contract: " + claim
+    assert "SecurityAlgorithms.RsaSha256" in token_service
+    assert "TokenLifetimeSeconds = 300" in token_service
+
+    assert 'input.DeviceId == Guid.Empty' in token_endpoint
+    assert "db.TrustedDevices.AsNoTracking()" in token_endpoint
+    assert "x.DeviceId == input.DeviceId && x.Active" in token_endpoint
+    assert "DeviceEndpoints.IsSecureTransport(context)" in token_endpoint
+    assert "{'deviceId': deviceId}" in connector or "'deviceId': deviceId" in connector
+    assert "response['deviceId'] != deviceId" in connector
+
+    assert "DeviceSecretProtector.Protect" in devices
+    assert "device_secret_requires_https" not in devices
+    assert "IsSecureTransport(context)" in devices
+
+    assert "journeyapps/powersync-service:1.29.1" in compose
+    assert "journeyapps/powersync-service:latest" not in compose
+    assert "jwks-synthetic:" in compose and "nginx:alpine" in compose
+    assert "./jwks.json:/usr/share/nginx/html/jwks.json:ro" in compose
+    assert "mongo-rs-init:" in compose and "--replSet" in compose
+    assert "service_completed_successfully" in compose
+    assert "profiles: [powersync-lab]" in compose
+    assert "127.0.0.1:8088:80" in compose
+    assert "internal: true" in compose
+    assert "PS_LAB_JWT_SECRET" not in compose and "DENTAL_JWT_SECRET" not in compose
+    assert "PS_LAB_JWT_SECRET" not in env and "DENTAL_JWT_SECRET" not in env
+
+    assert "CREATE TABLE IF NOT EXISTS public.fake_patients" in sql
+    assert "clinic_id UUID NOT NULL" in sql
+    assert "fake_name TEXT NOT NULL CHECK (fake_name LIKE 'FAKE-%')" in sql
+    assert "INSERT INTO public.fake_patients" not in sql
+    assert "fake_events" not in sql
+    assert "/api/v1/sync/jwks" in setup
+    assert "jwks.json" in setup and "PowerSync" in setup
+    print("PASS: synthetic PowerSync lab uses RS256/JWKS and signed clinic/scope/device/role filters")
+
+
+if __name__ == "__main__":
+    check()
