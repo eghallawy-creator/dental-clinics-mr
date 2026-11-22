@@ -262,7 +262,7 @@ public static class PowerSyncSyncUploadEndpoints
                 input.IssuedAt > nowUnixSeconds + 120 ||
                 !VerifyDeviceProof(activeDevice, clinicId, actorId, clientId, input, configuration))
                 return Results.Json(new { error = "device_proof_invalid" },
-                    statusCode: StatusCodes.Status401Unauthorized);
+                    statusCode: StatusCodes.Status403Forbidden);
 
             var conflicts = new List<object>();
             var results = new List<object>();
