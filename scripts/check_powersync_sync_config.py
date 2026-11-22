@@ -28,7 +28,7 @@ if len(streams) != 12:
 SCHEMA = Path(__file__).resolve().parents[1] / "apps/clinic_app/lib/clinical_offline_database.dart"
 schema_text = SCHEMA.read_text(encoding="utf-8")
 table_matches = list(re.finditer(
-    r"ps\\.Table(?:\\.localOnly)?\\(\\s*'([a-z][a-z0-9_]*)'",
+    r"ps\.Table(?:\.localOnly)?\(\s*'([a-z][a-z0-9_]*)'",
     schema_text,
 ))
 local_tables = {}
@@ -38,7 +38,7 @@ for index, match in enumerate(table_matches):
     end = table_matches[index + 1].start() if index + 1 < len(table_matches) else len(schema_text)
     table_block = schema_text[match.start():end]
     columns = {"id"} | set(re.findall(
-        r"ps\\.Column\\.(?:text|integer)\\('([a-z][a-z0-9_]*)'\\)",
+        r"ps\.Column\.(?:text|integer)\('([a-z][a-z0-9_]*)'\\)",
         table_block,
     ))
     local_tables[table_name] = columns
@@ -92,7 +92,7 @@ for name, block in streams.items():
     query = block.split("query: |", 1)[1]
     select_part = query.split("FROM", 1)[0]
     selected_columns = {"id"} | set(re.findall(
-        r"\\bAS\\s+([a-z][a-z0-9_]*)",
+        r"\bAS\s+([a-z][a-z0-9_]*)",
         select_part,
         re.IGNORECASE,
     ))
