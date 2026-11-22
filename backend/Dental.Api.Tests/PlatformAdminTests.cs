@@ -29,9 +29,12 @@ public sealed class PlatformAdminTests
     {
         Assert.True(PlatformAdminEndpoints.ValidPlanCode("starter"));
         Assert.True(PlatformAdminEndpoints.ValidPlanCode("clinic-pro"));
+        Assert.True(PlatformAdminEndpoints.ValidPlanCode("clinic-pro-2"));
         Assert.False(PlatformAdminEndpoints.ValidPlanCode("Starter"));
         Assert.False(PlatformAdminEndpoints.ValidPlanCode("x"));
         Assert.False(PlatformAdminEndpoints.ValidPlanCode("starter plan"));
+        Assert.False(PlatformAdminEndpoints.ValidPlanCode("starter-"));
+        Assert.False(PlatformAdminEndpoints.ValidPlanCode("starter--pro"));
 
         Assert.True(PlatformAdminEndpoints.ValidPlan("Starter", "Small clinic", 250.00m, 5));
         Assert.True(PlatformAdminEndpoints.ValidPlan("Free", null, 0m, 1));
