@@ -107,6 +107,8 @@ public static class PowerSyncSyncUploadEndpoints
         {
             if (!DeviceEndpoints.IsSecureTransport(context))
                 return Results.BadRequest(new { error = "sync_upload_requires_https" });
+            context.Response.Headers.CacheControl = "no-store, no-cache, max-age=0";
+            context.Response.Headers.Pragma = "no-cache";
 
             if (input is null ||
                 !Guid.TryParse(input.ClientId, out var clientId) ||
