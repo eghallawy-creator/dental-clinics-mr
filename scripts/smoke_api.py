@@ -254,7 +254,7 @@ expect(404, call_bytes("POST", medical_path_a, b, synthetic_png_bytes, "image/pn
 })[0], "clinic B cannot upload to clinic A patient")
 # Resumable tus upload: split the payload, resume from the server offset,
 # finalize only after ClamAV, then verify tenant isolation and idempotency.
-clinic_a_id = call("GET", "/api/v1/me", a)[1]["clinicId"]
+clinic_a_id = jwt_claims(a)["clinic_id"]
 actor_a_id = jwt_claims(a)["sub"]
 tus_base = "/api/v1/patients/" + patient_a + "/medical-file-uploads"
 tus_operation = str(uuid.uuid4())
