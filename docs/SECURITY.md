@@ -12,6 +12,16 @@ plus PostgreSQL row-level security as the database boundary. The ordered RLS bou
 - `20261122_powersync_device_security.sql` for tenant-scoped trusted devices and append-only sync receipts.
 - `20261122_audit_append_only.sql` for append-only clinical audit, platform audit and sync receipt permissions.
 
+Apply the SQL files only after the EF schema bootstrap has created the referenced
+tables and the PostgreSQL role bootstrap has created the three database roles.
+Run them with the dedicated `dental_migrator` connection, never with
+`dental_app`. The final hardening migration is applied with:
+
+```bash
+psql "$DENTAL_MIGRATOR_DATABASE_URL" -X -v ON_ERROR_STOP=1 \
+  -f infra/migrations/20261122_audit_append_only.sql
+```
+
 - Each protected table uses `ENABLE ROW LEVEL SECURITY` and
   `FORCE ROW LEVEL SECURITY`.
 - Each table has a PERMISSIVE policy granted only to `dental_app` and the
