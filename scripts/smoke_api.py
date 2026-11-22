@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Black-box API smoke test with synthetic data only (no external packages)."""
+import base64
 import json
 import os
 import uuid
@@ -389,6 +390,100 @@ expect(409, call("POST", "/api/v1/staff", a, {
     "role": "assistant",
 })[0], "reject sixth active clinic account")
 assert len(call("GET", "/api/v1/staff", a)[1]) == 5
+
+# PowerSync device enrollment, tenant scoping, RS256 JWT and revocation.
+def jwt_part(value):
+    return json.loads(base64.urlsafe_b64decode(value + "=" * (-len(value) % 4)))
+
+owner_a_id = call("GET", "/api/v1/me", a)[1]["id"]
+clinic_a_id = call("GET", "/api/v1/me", a)[1]["clinicId"]
+clinic_b_id = call("GET", "/api/v1/me", b)[1]["clinicId"]
+device_a = str(uuid.uuid4())
+code, registered = call("POST", "/api/v1/sync/devices", a, {
+    "deviceId": device_a, "deviceName": "FAKE CI owner device",
+})
+expect(201, code, "owner registers synthetic sync device")
+assert registered["deviceId"] == device_a and registered["registered"]
+expect(200, call("POST", "/api/v1/sync/devices", a, {
+    "deviceId": device_a, "deviceName": "FAKE CI owner device",
+})[0], "device registration retry is idempotent")
+code, owner_devices = call("GET", "/api/v1/sync/devices", a)
+expect(200, code, "owner lists clinic sync devices")
+assert any(item["deviceId"] == device_a for item in owner_devices)
+expect(200, call("GET", "/api/v1/sync/devices/" + device_a, a)[0],
+       "owner reads enrolled device metadata")
+
+code, jwks = call("GET", "/api/v1/sync/jwks")
+expect(200, code, "public PowerSync JWKS is available without login")
+assert len(jwks["keys"]) == 1
+public_key = jwks["keys"][0]
+assert public_key["kty"] == "RSA" and public_key["alg"] == "RS256"
+assert public_key["kid"] == os.environ["DENTAL_SYNC_KEY_ID"]
+assert "n" in public_key and "e" in public_key and "d" not in public_key
+
+code, token_result = call("POST", "/api/v1/sync/token", a, {"deviceId": device_a})
+expect(200, code, "enrolled owner device receives PowerSync token")
+sync_token = token_result["token"]
+token_header, token_claims, token_signature = sync_token.split(".")
+header = jwt_part(token_header)
+claims = jwt_part(token_claims)
+assert header["alg"] == "RS256" and header["kid"] == public_key["kid"]
+assert claims["sub"] == owner_a_id
+assert claims["clinic_id"] == clinic_a_id
+assert claims["device_id"] == device_a
+assert claims["role"] == "owner" and claims["scope"] == "sync"
+assert claims["iss"] == os.environ["DENTAL_SYNC_ISSUER"]
+assert claims["aud"] == os.environ["DENTAL_SYNC_AUDIENCE"]
+assert claims["exp"] - claims["iat"] == 300
+assert token_result["endpoint"] == os.environ["DENTAL_POWERSYNC_ENDPOINT"]
+assert token_result["expiresInSeconds"] == 300
+
+expect(409, call("POST", "/api/v1/sync/devices", b, {
+    "deviceId": device_a, "deviceName": "FAKE cross clinic attempt",
+})[0], "another clinic cannot claim an existing device ID")
+expect(404, call("GET", "/api/v1/sync/devices/" + device_a, b)[0],
+       "other clinic cannot inspect device metadata")
+expect(403, call("POST", "/api/v1/sync/token", b, {"deviceId": device_a})[0],
+       "other clinic cannot obtain token for clinic A device")
+assert call("GET", "/api/v1/sync/devices", b)[1] == []
+
+# A staff member sees/revokes only their own device; the clinic owner can revoke it.
+dentist = login("staff-0@example.invalid")
+dentist_id = call("GET", "/api/v1/me", dentist)[1]["id"]
+device_dentist = str(uuid.uuid4())
+expect(201, call("POST", "/api/v1/sync/devices", dentist, {
+    "deviceId": device_dentist, "deviceName": "FAKE CI dentist device",
+})[0], "dentist registers own device")
+code, dentist_devices = call("GET", "/api/v1/sync/devices", dentist)
+expect(200, code, "dentist lists only own enrolled devices")
+assert len(dentist_devices) == 1 and dentist_devices[0]["deviceId"] == device_dentist
+expect(403, call("DELETE", "/api/v1/sync/devices/" + device_a, dentist)[0],
+       "dentist cannot revoke another staff member's device")
+code, all_owner_devices = call("GET", "/api/v1/sync/devices", a)
+expect(200, code, "clinic owner sees staff devices")
+assert {device_a, device_dentist}.issubset({item["deviceId"] for item in all_owner_devices})
+expect(200, call("DELETE", "/api/v1/sync/devices/" + device_dentist, a)[0],
+       "clinic owner revokes dentist device")
+expect(403, call("POST", "/api/v1/sync/token", dentist, {
+    "deviceId": device_dentist,
+})[0], "revoked device cannot obtain a new PowerSync token")
+expect(200, call("DELETE", "/api/v1/sync/devices/" + device_dentist, dentist)[0],
+       "device owner can repeat revocation safely")
+
+expect(200, call("DELETE", "/api/v1/sync/devices/" + device_a, a)[0],
+       "owner revokes own device")
+expect(403, call("POST", "/api/v1/sync/token", a, {"deviceId": device_a})[0],
+       "revoked owner device cannot obtain a new token")
+expect(409, call("POST", "/api/v1/sync/devices", a, {
+    "deviceId": device_a, "deviceName": "FAKE re-enrollment after revoke",
+})[0], "revoked device UUID cannot silently re-enroll")
+code, sync_audit = call("GET", "/api/v1/audit/events?limit=100", a)
+expect(200, code, "owner can audit device enrollment and revocation")
+assert any(event["action"] == "sync_device.registered" and
+           event["subjectId"] == device_a for event in sync_audit)
+assert any(event["action"] == "sync_device.revoked" and
+           event["subjectId"] == device_a for event in sync_audit)
+
 
 # Scheduling resources: enforce dentist + dental-chair availability per clinic.
 code, chair_a = call("POST", "/api/v1/scheduling/chairs", a,
