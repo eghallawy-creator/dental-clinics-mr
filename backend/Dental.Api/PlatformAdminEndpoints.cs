@@ -384,6 +384,13 @@ public static class PlatformAdminEndpoints
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT set_config('app.clinic_signature', {platformSignature}, true)", ct);
 
+        var actorId = Security.Actor(principal);
+        // Revalidate the operator in the provisioning transaction: this DbContext is
+        // deliberately separate from the request filter's transaction.
+        if (!await db.PlatformAdmins.AsNoTracking()
+                .AnyAsync(x => x.Id == actorId && x.Active, ct))
+            return Results.Unauthorized();
+
         var email = input.OwnerEmail.Trim().ToUpperInvariant();
         if (await LoginLookup.StaffEmailExistsAsync(db, email, ct) ||
             await db.PlatformAdmins.AnyAsync(x => x.EmailNormalized == email, ct))
@@ -410,7 +417,7 @@ public static class PlatformAdminEndpoints
         db.Staff.Add(owner);
         db.PlatformAuditEvents.Add(new PlatformAuditEvent
         {
-            ActorId = Security.Actor(principal), ClinicId = clinicId,
+            ActorId = actorId, ClinicId = clinicId,
             Action = "clinic.created", Reason = $"Clinic created; owner account {owner.Id} provisioned.",
             Timestamp = now
         });
