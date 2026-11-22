@@ -1,88 +1,62 @@
 # Dental Clinics MR — منصة إدارة عيادات الأسنان
 
-**Status: engineering prototype. DO NOT USE REAL PATIENT DATA.**
+**Engineering prototype. Synthetic data only. No clinical or public release approval.**
 
-Planned dental practice management platform for Mauritania: ~200 clinics, five staff accounts/clinic, patient records, appointments, dental visits, accounting, future secure device sync and consent-based inter-clinic record exchange.
+.NET 10 / PostgreSQL 17 API, Flutter clinic application, and React FDI odontogram for a proposed dental-clinic platform in Mauritania. Arabic and French are supported in the login/navigation shell; module-wide translation remains incomplete. Currency is MRU and tooth numbering is FDI.
 
-## Structure
-- backend/Dental.Api: .NET 10 + PostgreSQL, JWT authentication, tenant-scoped APIs and role policies.
-- apps/clinic_app: Flutter demo for Windows/Android/iOS (requires generating native scaffolds).
-- infra/compose.yaml: local PostgreSQL demo.
-- docs/: architecture, security and development roadmap.
+## Integrated review scope
 
-## Run backend locally using synthetic data only
-1. Install .NET SDK 10 and Docker.
-2. Copy .env.example to .env and replace every placeholder with random, unique credentials.
-3. Run: docker compose --env-file .env -f infra/compose.yaml up -d
-4. Export all environment variables from .env into your shell (compose does NOT export them for dotnet).
-5. Run: dotnet run --project backend/Dental.Api -- --bootstrap-demo
-6. For a synthetic platform operator, set DENTAL_PLATFORM_ADMIN_EMAIL and a unique 16+ character DENTAL_PLATFORM_ADMIN_PASSWORD, then run: dotnet run --project backend/Dental.Api -- --bootstrap-platform-admin
-7. Clinic staff use POST /api/v1/auth/login; the platform operator uses POST /api/v1/platform/auth/login. Include Authorization: Bearer <token> for protected endpoints.
-8. See docs/API.md and docs/KULVAR_PLATFORM_ADMIN_ADAPTATION.md for API routes and security boundaries.
+This integration combines the existing reviewed-feature branches with repairs and executable verification. It does not merge or deploy `main`.
 
-## Limitations
-This is NOT a production EHR. Demo bootstrap and automatic schema creation are Development-only. Production EF migrations, all-user provisioning, five-account enforcement, MFA, device revocation, encrypted offline clinical storage, end-to-end sync, consent, robust accounting, real backup drills, data-retention rules and security review are NOT complete. Never put real patient identities or clinical files here. Inter-clinic sharing is intentionally disabled. No public deployment is configured.
+- Signed tenant context, Finbuckle filters, PostgreSQL FORCE RLS, composite clinic foreign keys, restricted runtime role and startup drift checks.
+- Separate platform control plane for clinic metadata, staff counts, plans and subscriptions; no platform access to medical records.
+- EF Core schema/security migrations and an explicit migration-only command using separate credentials.
+- Trusted-device registration/revocation, versioned encrypted device secrets, server-signed RS256 offline authorization and short-lived PowerSync credentials.
+- Transactional patient-directory upload lane with operation receipts and version conflicts. Other clinical uploads and a verified running replication service remain unfinished.
+- Online clinical/booking/staff workflows, queue/waitlist, treatment invoicing, receipts, append-only refunds and a clinic-scoped cash-movement report. This is not complete accounting or inventory management.
+- Optional private S3/SeaweedFS medical-file API with mandatory fail-closed ClamAV scanning. Resumable tus uploads remain unimplemented.
+- pgBackRest/Restic backup tooling and a reproducible encrypted, consistent database-plus-file restore drill using generated fixtures.
+- Mobile QA/Fastlane templates and physical-device scripts. Actual devices, signing and store releases require external execution and accounts.
 
+See [completion and verification status](docs/COMPLETION_STATUS_AR_FR.md) for the evidence and unresolved work for all requested tasks.
 
-## Flutter desktop/mobile prototype
+## Repository
 
-The new Flutter project lives at `apps/clinic_app`. The current UI includes Arabic login, dashboard, patient list, patient registration, dental-visit notes, appointment list and invoice list. It is **online-only**; offline encrypted medical storage is not implemented.
+- `backend/Dental.Api`: API, authorization, business endpoints and migrations.
+- `backend/Dental.Api.Tests`: unit and PostgreSQL integration tests.
+- `apps/clinic_app`: Flutter online UI; encrypted local storage/sync components are experimental and are not an approved offline medical application.
+- `apps/odontogram_web`: MIT React Advanced Odontogram demo.
+- `infra`: disposable PostgreSQL, role provisioning, RLS, optional storage/sync labs and backups.
+- `scripts`: synthetic API/isolation/business/sync and backup verification.
 
-Development setup (with the API running on a reachable test-only network):
-1. Install Flutter stable and the Android/Windows/iOS platform toolchains appropriate for your machine.
-2. In `apps/clinic_app`, run `flutter pub get` and `flutter test`.
-3. Generate platform scaffolds with `flutter create . --platforms=android,ios,windows` (requires appropriate host SDKs).
-4. Launch using `flutter run --dart-define=API_BASE_URL=http://127.0.0.1:5000` on the same development computer. For a physical phone, use a secured reachable test API URL; do not put sensitive data over HTTP or expose the demo server publicly.
+## Synthetic local setup
 
-## Automated checks
+1. Install .NET SDK 10, PostgreSQL client tools and Docker (or a local PostgreSQL 17 test instance).
+2. Copy `.env.example` to `.env`, replace placeholders with unique random values, and export the variables for the shell that runs .NET. Compose does not export variables into your shell.
+3. Start the disposable database: `docker compose --env-file .env -f infra/compose.yaml up -d`.
+4. Follow [migration/role provisioning order](infra/migrations/README.md): create the EF schema baseline, provision the separate database-held HMAC key, then apply security migrations. Runtime startup fails when RLS is absent or unsafe.
+5. Bootstrap only generated demo clinics in Development using `--bootstrap-demo`, and optionally `--bootstrap-platform-admin`. Production identity provisioning and MFA are not complete.
+6. Run `dotnet run --project backend/Dental.Api`. The API runtime uses only `ConnectionStrings__Default` (`dental_app`); privileged migration/root credentials must not be in a deployed API.
+7. `/health` is liveness; `/health/ready` checks runtime PostgreSQL connectivity and returns 503 on dependency failure without connection details.
 
-- `.github/workflows/backend-ci.yml`: .NET 10 build.
-- `.github/workflows/flutter-ci.yml`: Flutter static analysis and widget/unit tests.
-- `.github/workflows/api-smoke.yml`: synthetic PostgreSQL integration tests for two clinics, record isolation, financial idempotency, conflict detection, and five-user limit.
+Migration-only example: `dotnet run --project backend/Dental.Api -- --migrate-db`. The command requires `ConnectionStrings__Migrator`, runs before API/JWT setup, and exits without starting a server. Read the migration runbook before using a target or rollback flag. Never apply an empty-database baseline blindly to an existing `EnsureCreated` database.
 
-See `docs/API.md`, `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, and `docs/ROADMAP.md`.
+Clinic login: `POST /api/v1/auth/login`. Platform login: `POST /api/v1/platform/auth/login`. See [API documentation](docs/API.md). HTTPS and distinct keys are required for device/storage/sync features; missing optional service configuration fails closed.
 
-### Release rule
+## Verification
 
-This branch is proposed as a draft PR for review; it is not a public launch. No merge to `main` or clinical deployment until explicit owner approval and security/legal sign-off.
+- `dotnet test backend/Dental.Api.Tests -c Release --filter 'Category!=Docker'`.
+- `dotnet test backend/Dental.Api.Tests -c Release --filter 'Category=Docker'` requires Docker.
+- PostgreSQL API/RLS/migration suites: [.github/workflows/api-smoke.yml](.github/workflows/api-smoke.yml) and [CI verification](docs/CI_VERIFICATION.md).
+- Flutter: `flutter pub get`, `flutter analyze --fatal-infos`, `flutter test` in `apps/clinic_app`.
+- [Mobile release requirements](docs/MOBILE_RELEASE_READINESS.md) and [backup tooling](infra/backup/README.md).
 
-## OpenDentist-inspired lab workflow and PowerSync service sandbox (review only)
+GitHub Actions currently has an account billing/spending runner blocker. Checked-in jobs and passing local tests cannot remove that account-level block; a successful hosted run must still be observed after it is resolved.
 
-A new **synthetic-only** laboratory tracking module (Arabic Flutter + tenant-scoped .NET API)
-is available on the stacked review branch, with lab-case validation, workflow states,
-and cross-clinic/idempotency smoke checks. The user-provided OpenDentist MIT source
-was reviewed for functionality; its Cloudflare/D1 server was **not copied**.
+## Release requirements
 
-An optional PowerSync Service sandbox is in `infra/powersync-lab/`, with an
-isolated FAKE PostgreSQL database, MongoDB and loopback-only endpoint.
-**The real Flutter app is not remotely synchronized**. See
-`docs/OPENDENTIST_POWERSYNC_INTEGRATION.md` for licensing, exact APIs and
-remaining medical privacy restrictions. No clinical use or deployment is approved.
+No real patient records, public deployment or merge to `main` until the relevant security, clinical, privacy and owner approvals have actual evidence. Independent penetration testing, physical Android/iOS tests, verified production recovery and operating procedures remain necessary. Cross-clinic medical sharing stays disabled.
 
-## Real OSS integrations / إضافات برمجية فعلية
-
-**Added on stacked draft PR #13 (feature branch only, not main):**
-
-- Flutter dental FDI chart with clinic-scoped PostgreSQL findings and treatment plans:
-  `apps/clinic_app/lib/odontogram_page.dart` and `backend/Dental.Api/ClinicalModules.cs`.
-- Runnable Arabic React Advanced Odontogram using the real MIT npm library:
-  `apps/odontogram_web/src/main.tsx` (start using `npm install && npm run dev`).
-- Drift + drift_flutter SQLite offline sandbox, including a persistence/reopen test:
-  `apps/clinic_app/lib/offline_demo_db.dart` and its test. **Generated FAKE records only**, not encrypted medical records.
-- Firely .NET SDK FHIR R4 serialized patient preview for own-clinic development data:
-  `backend/Dental.Api/FhirPreviewEndpoints.cs`, not inter-clinic sharing.
-- See `docs/OSS_INTEGRATION.md` and `THIRD_PARTY_NOTICES.md` for exact implementation status and license conditions.
-
-All of these components remain research/development modules, NOT a clinical deployment. The application does not yet meet the offline encrypted health-data or consent-based exchange requirements.
-
-
-## Essential workflow additions (current stacked feature branch)
-- Flutter appointment booking, new MRU invoices and partial payments: apps/clinic_app/lib/clinic_workflows.dart.
-- API operation UUID retries for bookings/invoices/payments, with mismatched retries rejected to avoid accidental duplicates.
-- Accountant-only patient picker returns patient names and IDs without clinical notes.
-- Staff account deactivation takes effect on the next authenticated online request.
-- PowerSync Dart SDK integrated in apps/clinic_app/lib/powersync_lab.dart as local-only generated FAKE records. The production sync server is NOT connected.
-- See docs/ESSENTIAL_PRIORITIES.md for roadmap and release blockers.
-
-## Platform control plane — review branch
-A separate platform-admin role can list clinic metadata, inspect aggregate active-account counts, suspend/reactivate clinics with a reason, and review platform audit events. It cannot access patient, visit, diagnosis, radiograph or invoice records. The current Flutter prototype includes a separate platform-admin login mode and clinic-control screen. Provisioning is Development-only; the schema SQL is a draft and production migrations/security review remain required. See `docs/KULVAR_PLATFORM_ADMIN_ADAPTATION.md`.
+- [Mauritania privacy review packet](docs/MAURITANIA_PRIVACY_REVIEW.md): official APD references and unresolved legal/hosting decisions; not legal approval.
+- [Arabic/French pilot acceptance protocol](docs/PILOT_ACCEPTANCE_AR_FR.md): ready to execute with dentists; not signed acceptance.
+- [Third-party licenses and notices](THIRD_PARTY_NOTICES.md).

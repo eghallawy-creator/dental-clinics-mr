@@ -1,5 +1,7 @@
 using System.Data;
 using System.Net.Mail;
+using System.Net;
+using Microsoft.AspNetCore.HttpOverrides;
 using System.Security.Claims;
 using System.Text;
 using System.Threading.RateLimiting;
@@ -16,6 +18,7 @@ using Microsoft.IdentityModel.Tokens;
 
 var builder=WebApplication.CreateBuilder(args);
 var config=builder.Configuration;
+if (await MigrationCommand.TryRunAsync(args, config)) return;
 var connection=config.GetConnectionString("Default")??throw new InvalidOperationException("Set ConnectionStrings__Default");
 var secret=config["DENTAL_JWT_SECRET"]??throw new InvalidOperationException("Set DENTAL_JWT_SECRET");
 if(Encoding.UTF8.GetByteCount(secret)<32)throw new InvalidOperationException("JWT key too short");
@@ -39,6 +42,19 @@ builder.Services.AddDbContext<DentalDb>(o=>{
     o.AddInterceptors(new TenantCommandGuardInterceptor());
 });
 builder.Services.AddScoped<ClinicRlsTransactionFilter>();
+builder.Services.AddSingleton<IMedicalObjectStore>(sp =>
+    MedicalObjectStoreFactory.Create(config, builder.Environment));
+builder.Services.AddOptions<MedicalFileScannerOptions>()
+    .Bind(config.GetSection("MedicalFileScanner"))
+    .Validate(options => !string.IsNullOrWhiteSpace(options.Host) && options.Port is >= 1 and <= 65535 &&
+        options.ConnectTimeoutSeconds is >= 1 and <= 60 && options.ScanTimeoutSeconds is >= 1 and <= 600,
+        "Medical file scanner endpoint and timeouts are invalid")
+    .ValidateOnStart();
+builder.Services.AddSingleton<IMedicalFileScanner, ClamAvMedicalFileScanner>();
+if (OfflineLeaseSigningService.IsConfigured(config))
+    builder.Services.AddSingleton(new OfflineLeaseSigningService(config));
+if (PowerSyncTokenService.IsConfigured(config))
+    builder.Services.AddSingleton<PowerSyncTokenService>();
 builder.Services.AddSingleton<IPasswordHasher<StaffUser>,PasswordHasher<StaffUser>>();
 builder.Services.AddSingleton<IPasswordHasher<PlatformAdmin>,PasswordHasher<PlatformAdmin>>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o=>{
@@ -49,6 +65,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         ValidateIssuerSigningKey=true,
         IssuerSigningKey=new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret)),
         ValidateLifetime=true,ClockSkew=TimeSpan.FromSeconds(30),
+        ValidAlgorithms=[SecurityAlgorithms.HmacSha256],
         RoleClaimType=ClaimTypes.Role,NameClaimType="sub"};
 });
 builder.Services.AddAuthorization(o=>{
@@ -59,21 +76,54 @@ builder.Services.AddAuthorization(o=>{
     o.AddPolicy("booking",p=>p.RequireRole(Roles.Owner,Roles.Dentist,Roles.Reception));
     o.AddPolicy("billing",p=>p.RequireRole(Roles.Owner,Roles.Accountant,Roles.Reception));
     o.AddPolicy("platform_admin",p=>p.RequireRole(Roles.PlatformAdmin));
+    o.AddPolicy("clinic_staff",p=>p.RequireRole(Roles.Owner,Roles.Dentist,Roles.Assistant,Roles.Reception,Roles.Accountant));
+    o.AddPolicy("clinic_owner",p=>p.RequireRole(Roles.Owner));
 });
 builder.Services.AddRateLimiter(o=>{
     o.RejectionStatusCode=429;
+    o.AddPolicy("sync-token",ctx=>RateLimitPartition.GetFixedWindowLimiter(
+        ctx.User.FindFirst("sub")?.Value??ctx.Connection.RemoteIpAddress?.ToString()??"unknown",
+        _=>new FixedWindowRateLimiterOptions{PermitLimit=20,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));
     o.AddPolicy("login",ctx=>RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString()??"unknown",
         _=>new FixedWindowRateLimiterOptions{PermitLimit=8,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));
 });
+var trustedProxyAddresses = (config["DENTAL_TRUSTED_PROXY_IPS"] ?? "")
+    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+    .Select(value => IPAddress.TryParse(value, out var address) &&
+        !address.Equals(IPAddress.Any) && !address.Equals(IPAddress.IPv6Any)
+        ? address : throw new InvalidOperationException("DENTAL_TRUSTED_PROXY_IPS must contain explicit proxy IP addresses"))
+    .ToArray();
+if (trustedProxyAddresses.Length > 0)
+    builder.Services.Configure<ForwardedHeadersOptions>(options => {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        options.ForwardLimit = 1;
+        options.KnownProxies.Clear();
+        options.KnownIPNetworks.Clear();
+        foreach (var address in trustedProxyAddresses) options.KnownProxies.Add(address);
+    });
 builder.Services.AddProblemDetails();
 var app=builder.Build();
+_ = app.Services.GetRequiredService<IMedicalObjectStore>();
+if (trustedProxyAddresses.Length > 0) app.UseForwardedHeaders();
 if(!app.Environment.IsDevelopment())app.UseHsts();
+app.Use(async (context, next) => {
+    if (context.Request.Path.StartsWithSegments("/api/v1")) {
+        context.Response.Headers.CacheControl = "no-store, no-cache, max-age=0";
+        context.Response.Headers.Pragma = "no-cache";
+        if (!app.Environment.IsDevelopment() && !context.Request.IsHttps) {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            await context.Response.WriteAsJsonAsync(new { error = "https_required" });
+            return;
+        }
+    }
+    await next();
+});
 app.UseExceptionHandler();
-app.UseRateLimiter();
 // Resolve the clinic only from the signed JWT claim; never from a client-supplied header/path.
 app.UseMultiTenant();
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 if(args.Contains("--ensure-demo-schema")){
     if(!app.Environment.IsDevelopment()||config["DENTAL_DEMO_SCHEMA"]!="true")
@@ -137,7 +187,8 @@ if(args.Contains("--bootstrap-demo")){
 if(args.Contains("--bootstrap-platform-admin")){
     if(!app.Environment.IsDevelopment()||config["DENTAL_DEMO_SCHEMA"]!="true")
         throw new InvalidOperationException("Platform-admin bootstrap is Development-only");
-    var options=appDbOptions;
+    var options=bootstrapDbOptions??throw new InvalidOperationException(
+        "Set ConnectionStrings__Migrator for one-time Development platform-admin provisioning");
     var email=config["DENTAL_PLATFORM_ADMIN_EMAIL"]?.Trim().ToUpperInvariant();
     var password=config["DENTAL_PLATFORM_ADMIN_PASSWORD"];
     var displayName=config["DENTAL_PLATFORM_ADMIN_NAME"]?.Trim();
@@ -170,6 +221,7 @@ if(args.Contains("--bootstrap-platform-admin")){
     await tx.CommitAsync();
     return;
 }
+app.MapReadiness();
 app.MapGet("/health",()=>Results.Ok(new{status="ok",release="prototype"}));
 var api=app.MapGroup("/api/v1").AddEndpointFilter<ClinicRlsTransactionFilter>();
 api.MapPost("/auth/login",async(Login input,DentalDb db,IPasswordHasher<StaffUser> hasher,IConfiguration cfg)=>{
@@ -366,76 +418,20 @@ api.MapPost("/appointments/{id:guid}/cancel",async(
     return Results.Ok(new{appointment.Id,appointment.Status,appointment.Version,repeated=false});
 }).RequireAuthorization("booking");
 
-// Billing-only patient picker: names+IDs without visits, allergies, clinical notes or x-rays.
-api.MapGet("/billing/patient-options",async(ClaimsPrincipal user,DentalDb db)=>{
-    var clinic=Security.Clinic(user);
-    var result=await db.Patients.AsNoTracking().Where(p=>p.TenantId==clinic.ToString("D"))
-        .OrderBy(p=>p.Name).Take(100).Select(p=>new{p.Id,p.Name}).ToListAsync();
-    Security.Audit(db,user,"billing.patient_options.read","patient_directory",clinic);
-    await db.SaveChangesAsync();
-    return Results.Ok(result);
-}).RequireAuthorization("billing");
-
-api.MapGet("/invoices",async(ClaimsPrincipal user,DentalDb db)=>{
-    var clinic=Security.Clinic(user);
-    return Results.Ok(await db.Invoices.AsNoTracking().Where(i=>i.TenantId==clinic.ToString("D")).Take(100)
-        .Select(i=>new{i.Id,i.PatientId,i.TotalMru,i.Description,
-            PaidMru=db.Payments.Where(p=>p.TenantId==clinic.ToString("D")&&p.InvoiceId==i.Id).Sum(p=>(decimal?)p.AmountMru)??0m})
-        .ToListAsync());
-}).RequireAuthorization("billing");
-api.MapPost("/invoices",async(CreateInvoice input,ClaimsPrincipal user,DentalDb db)=>{
-    var clinic=Security.Clinic(user);
-    if(input.OperationId==Guid.Empty || !Validation.Amount(input.TotalMru) ||
-        input.Description?.Length>500)return Results.BadRequest(new{error="invalid_invoice"});
-    if(!await db.Patients.AnyAsync(p=>p.TenantId==clinic.ToString("D")&&p.Id==input.PatientId))
-        return Results.NotFound();
-    var description=input.Description?.Trim()??"";
-    var previous=await db.Invoices.AsNoTracking().FirstOrDefaultAsync(
-        i=>i.TenantId==clinic.ToString("D")&&i.OperationId==input.OperationId);
-    if(previous!=null){
-        if(previous.PatientId!=input.PatientId || previous.TotalMru!=input.TotalMru ||
-            previous.Description!=description)
-            return Results.Conflict(new{error="operation_payload_mismatch"});
-        return Results.Ok(new{previous.Id,previous.TotalMru,repeated=true});
-    }
-    var invoice=new Invoice{ClinicId=clinic,PatientId=input.PatientId,
-        OperationId=input.OperationId,TotalMru=input.TotalMru,Description=description};
-    db.Invoices.Add(invoice);
-    Security.Audit(db,user,"invoice.created","invoice",invoice.Id);
-    await db.SaveChangesAsync();
-    return Results.Created("/api/v1/invoices",new{invoice.Id,invoice.TotalMru,repeated=false});
-}).RequireAuthorization("billing");
-
-api.MapPost("/payments",async(CreatePayment input,ClaimsPrincipal user,DentalDb db)=>{
-    var clinic=Security.Clinic(user);
-    if(input.OperationId==Guid.Empty||!Validation.Amount(input.AmountMru)||
-       !new[]{"cash","bankily","masrvi","bank_transfer"}.Contains(input.Method))return Results.BadRequest();
-    // The route-group filter supplies SERIALIZABLE isolation and RLS context.
-    var repeat=await db.Payments.AsNoTracking().FirstOrDefaultAsync(p=>p.TenantId==clinic.ToString("D")&&p.OperationId==input.OperationId);
-    if(repeat!=null){
-        if(repeat.InvoiceId!=input.InvoiceId || repeat.AmountMru!=input.AmountMru ||
-            repeat.Method!=input.Method)
-            return Results.Conflict(new{error="operation_payload_mismatch"});
-        
-        return Results.Ok(new{repeat.Id,repeated=true});
-    }
-    var invoice=await db.Invoices.AsNoTracking().FirstOrDefaultAsync(i=>i.TenantId==clinic.ToString("D")&&i.Id==input.InvoiceId);
-    if(invoice==null)return Results.NotFound();
-    var paid=await db.Payments.Where(p=>p.TenantId==clinic.ToString("D")&&p.InvoiceId==invoice.Id).SumAsync(p=>(decimal?)p.AmountMru)??0m;
-    if(paid+input.AmountMru>invoice.TotalMru)return Results.Conflict(new{error="overpayment"});
-    var payment=new Payment{ClinicId=clinic,InvoiceId=invoice.Id,OperationId=input.OperationId,
-        AmountMru=input.AmountMru,Method=input.Method};
-    db.Payments.Add(payment);Security.Audit(db,user,"payment.created","payment",payment.Id);
-    await db.SaveChangesAsync();
-    return Results.Created("/api/v1/invoices",new{payment.Id,repeated=false});
-}).RequireAuthorization("billing").WithMetadata(new TenantTransactionMetadata(IsolationLevel.Serializable));
-
 api.MapStaffRoutes();
 api.MapSchedulingResources();
 api.MapAppointmentWorkflow();
 api.MapBillingDetails();
+api.MapBillingPayments();
+api.MapTreatmentBilling();
+api.MapAppointmentWaitlist();
+api.MapBillingLedger();
+api.MapDeviceEndpoints();
+api.MapPowerSyncTokenEndpoints();
+api.MapPowerSyncSyncUpload();
 api.MapLabCases();
 api.MapSyntheticImages();
+api.MapMedicalFiles();
 api.MapClinicalModules();
 api.MapAuditEvents();
 api.MapMedicalAlerts();
