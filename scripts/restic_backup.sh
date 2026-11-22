@@ -27,8 +27,8 @@ fi
 paths=()
 while IFS= read -r line || [[ -n "$line" ]]; do
   line="${line%%#*}"
-  line="${line#" ${line%%[![:space:]]*}"}"
-  line="${line%" ${line##*[![:space:]]}"}"
+  line="${line#"${line%%[![:space:]]*}"}"
+  line="${line%"${line##*[![:space:]]}"}"
   [[ -z "$line" ]] && continue
   [[ "$line" == /* && "$line" != "/" ]] || {
     printf 'Refusing non-absolute or root backup path: %s\n' "$line" >&2
