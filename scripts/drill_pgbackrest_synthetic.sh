@@ -59,8 +59,13 @@ if [[ "$ready" != "1" ]]; then
   exit 1
 fi
 
-"${compose[@]}" exec -T -u postgres postgres pgbackrest --stanza=dental stanza-create
-"${compose[@]}" exec -T -u postgres postgres pgbackrest --stanza=dental check
+# Simulate an already-initialized database volume whose initdb scripts will
+# not run again. Remove the local pgBackRest role, then prove the initializer
+# safely recreates it using the existing dental_dev administrator.
+"${compose[@]}" exec -T -u postgres postgres bash -c \
+  'PGPASSWORD="${POSTGRES_PASSWORD:?}" exec psql -h 127.0.0.1 -U dental_dev -d postgres -v ON_ERROR_STOP=1 -c "DROP ROLE postgres"'
+DENTAL_BACKUP_S3=0 COMPOSE_PROJECT_NAME="$project" \
+  bash "$repo_root/scripts/pgbackrest_init.sh"
 
 "${compose[@]}" exec -T postgres psql -U postgres -d dental_demo -v ON_ERROR_STOP=1 \
   -c "CREATE TABLE backup_drill_marker (marker text PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT clock_timestamp())"
