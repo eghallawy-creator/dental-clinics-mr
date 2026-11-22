@@ -114,6 +114,7 @@ jobs:
               echo "::error::Android emulator was not available to Flutter integration_test."
               exit 1
             fi
+            cd apps/clinic_app
             flutter test integration_test/device_smoke_test.dart -d "$DEVICE_ID"
       - name: Upload Android QA APK
         if: always()
@@ -198,6 +199,7 @@ jobs:
           maestro test .maestro/flows/clinic-app-smoke.yaml
 
       - name: Run Flutter secure-storage integration test on iOS Simulator
+        working-directory: apps/clinic_app
         run: flutter test integration_test/device_smoke_test.dart -d "$IOS_SIMULATOR_ID"
       - name: Upload iOS Simulator app
         if: always()
