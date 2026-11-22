@@ -284,6 +284,12 @@ public static class MedicalTusUploadEndpoints
                 await DeleteTusFileBestEffortAsync(tusStore, uploadId, logger);
                 return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
             }
+            if (!MedicalFileEndpoints.IsCompatibleFileName(fileName, detectedType))
+            {
+                await stream.DisposeAsync();
+                await DeleteTusFileBestEffortAsync(tusStore, uploadId, logger);
+                return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+            }
 
             var suppliedType = metadata.ContentType.Trim().ToLowerInvariant();
             var dicomOctetStream = detectedType == "application/dicom" &&
