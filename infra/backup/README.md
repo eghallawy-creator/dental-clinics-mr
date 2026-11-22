@@ -177,10 +177,11 @@ The required staging layout is:
 ```
 
 The manifest must include `schema_version=1`, `status=complete`, `snapshot_id`,
-`source_bucket`, `source_prefix=medical-files/`, export start/completion UTC
-timestamps, `database_verification` (database snapshot ID, verified UTC timestamp,
-rows checked and rows matched), and an object array with key/path/byte_length/
-uppercase SHA-256. The backup wrapper invokes
+`source_bucket` (which must equal `DENTAL_MEDICAL_SOURCE_BUCKET`),
+`source_prefix=medical-files/`, export start/completion UTC timestamps,
+`database_verification` (database snapshot ID, verified UTC timestamp, rows
+checked and rows matched), and an object array with key/path/byte_length/uppercase
+SHA-256. The backup wrapper invokes
 `scripts/validate_restic_source.py --kind medical-export`; it rejects missing or
 mismatched completion markers, unexpected files, symlinks, non-private permissions,
 row-count mismatches, byte-length mismatches and SHA-256 mismatches before it calls
