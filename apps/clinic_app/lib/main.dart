@@ -18,6 +18,7 @@ import 'lab_cases_page.dart';
 import 'synthetic_images_page.dart';
 import 'sync_conflicts_page.dart';
 import 'platform_admin_page.dart';
+import 'trusted_devices_page.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -1199,6 +1200,20 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
                 builder: (_) => ClinicStaffPage(api: api!),
               )),
             )),
+          if (role == 'owner' && api != null)
+            IconButton(
+              tooltip: 'إدارة الأجهزة',
+              icon: const Icon(Icons.devices_other_outlined),
+              onPressed: () {
+                final session = clinicalSession;
+                Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => TrustedDevicesPage(
+                    api: api!,
+                    currentDeviceId: session?.leaseManager.deviceId,
+                  ),
+                ));
+              },
+            ),
           if (clinicalSession?.isDatabaseOpen ?? false)
             IconButton(
               tooltip: 'تعارضات المزامنة',
