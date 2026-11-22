@@ -93,6 +93,18 @@ class ClinicalDeviceKeyVault {
       ? keyIdName
       : 'dental-mr.clinical.v1.$scope.key-id';
 
+  String get _deviceIdKey => scope == 'default'
+      ? deviceIdName
+      : 'dental-mr.clinical.v1.$scope.device-id';
+
+  String get _deviceSecretKey => scope == 'default'
+      ? deviceSecretName
+      : 'dental-mr.clinical.v1.$scope.device-secret';
+
+  String get _offlineLeaseKey => scope == 'default'
+      ? offlineLeaseName
+      : 'dental-mr.clinical.v1.$scope.offline-lease';
+
   static String _validateScope(String value) {
     const allowed = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-';
     if (value.isEmpty || value.length > 80 ||
@@ -202,30 +214,30 @@ class ClinicalDeviceKeyVault {
       keyId = storedKeyId;
     }
 
-    var deviceId = await store.read(deviceIdName);
-    var deviceSecret = await store.read(deviceSecretName);
+    var deviceId = await store.read(_deviceIdKey);
+    var deviceSecret = await store.read(_deviceSecretKey);
     if (deviceId != null && !_isUuid(deviceId)) {
       throw StateError('Clinical device identity is invalid or corrupted.');
     }
 
     if (deviceId == null || deviceId.isEmpty ||
         deviceSecret == null || deviceSecret.isEmpty) {
-      await store.delete(deviceSecretName);
-      await store.delete(offlineLeaseName);
+      await store.delete(_deviceSecretKey);
+      await store.delete(_offlineLeaseKey);
       final newDeviceId = _newUuid();
       final secretBytes = _randomBytes(keyLengthBytes);
       final newSecret = base64UrlEncode(secretBytes).replaceAll('=', '');
       secretBytes.fillRange(0, secretBytes.length, 0);
       try {
-        await store.write(deviceIdName, newDeviceId);
-        await store.write(deviceSecretName, newSecret);
-        if (await store.read(deviceIdName) != newDeviceId ||
-            await store.read(deviceSecretName) != newSecret) {
+        await store.write(_deviceIdKey, newDeviceId);
+        await store.write(_deviceSecretKey, newSecret);
+        if (await store.read(_deviceIdKey) != newDeviceId ||
+            await store.read(_deviceSecretKey) != newSecret) {
           throw StateError('Clinical device identity persistence failed.');
         }
       } catch (_) {
-        await store.delete(deviceIdName);
-        await store.delete(deviceSecretName);
+        await store.delete(_deviceIdKey);
+        await store.delete(_deviceSecretKey);
         rethrow;
       }
       deviceId = newDeviceId;
@@ -249,8 +261,8 @@ class ClinicalDeviceKeyVault {
   Future<String> loadOrCreateDeviceSecret() async {
     final databaseKey = await store.read(_databaseKeyName);
     final keyId = await store.read(_keyIdName);
-    final deviceId = await store.read(deviceIdName);
-    final secret = await store.read(deviceSecretName);
+    final deviceId = await store.read(_deviceIdKey);
+    final secret = await store.read(_deviceSecretKey);
     if (databaseKey == null || keyId == null || keyId.isEmpty ||
         deviceId == null || !_isUuid(deviceId) ||
         secret == null || secret.isEmpty) {
@@ -267,9 +279,9 @@ class ClinicalDeviceKeyVault {
   /// Rotates only the installation identity after a server-side device
   /// reservation/revocation conflict. The scoped database key is preserved.
   Future<ClinicalDeviceKeys> rotateDeviceIdentity() async {
-    await store.delete(deviceIdName);
-    await store.delete(deviceSecretName);
-    await store.delete(offlineLeaseName);
+    await store.delete(_deviceIdKey);
+    await store.delete(_deviceSecretKey);
+    await store.delete(_offlineLeaseKey);
     return loadOrCreate(databaseFileExists: true);
   }
 
@@ -277,15 +289,15 @@ class ClinicalDeviceKeyVault {
     if (token.isEmpty || token.length > 8192) {
       throw ArgumentError.value(token.length, 'token.length', 'Invalid offline lease size.');
     }
-    await store.write(offlineLeaseName, token);
-    if (await store.read(offlineLeaseName) != token) {
+    await store.write(_offlineLeaseKey, token);
+    if (await store.read(_offlineLeaseKey) != token) {
       throw StateError('Offline lease could not be persisted in secure storage.');
     }
   }
 
-  Future<String?> readOfflineLease() => store.read(offlineLeaseName);
+  Future<String?> readOfflineLease() => store.read(_offlineLeaseKey);
 
-  Future<void> clearOfflineLease() => store.delete(offlineLeaseName);
+  Future<void> clearOfflineLease() => store.delete(_offlineLeaseKey);
 
   Future<ClinicalKeyRecoveryMaterial> createRecoveryMaterial() async {
     final encodedKey = await store.read(_databaseKeyName);
@@ -391,25 +403,25 @@ class ClinicalDeviceKeyVault {
     final deviceSecret = base64UrlEncode(secretBytes).replaceAll('=', '');
     secretBytes.fillRange(0, secretBytes.length, 0);
 
-    await store.delete(offlineLeaseName);
+    await store.delete(_offlineLeaseKey);
     try {
       await store.write(_databaseKeyName, encodedKey);
       await store.write(_keyIdName, keyId);
-      await store.write(deviceIdName, deviceId);
-      await store.write(deviceSecretName, deviceSecret);
+      await store.write(_deviceIdKey, deviceId);
+      await store.write(_deviceSecretKey, deviceSecret);
 
       if (await store.read(_databaseKeyName) != encodedKey ||
           await store.read(_keyIdName) != keyId ||
-          await store.read(deviceIdName) != deviceId ||
-          await store.read(deviceSecretName) != deviceSecret) {
+          await store.read(_deviceIdKey) != deviceId ||
+          await store.read(_deviceSecretKey) != deviceSecret) {
         throw StateError('Recovered clinical key could not be persisted safely.');
       }
     } catch (_) {
       await store.delete(_databaseKeyName);
       await store.delete(_keyIdName);
-      await store.delete(deviceIdName);
-      await store.delete(deviceSecretName);
-      await store.delete(offlineLeaseName);
+      await store.delete(_deviceIdKey);
+      await store.delete(_deviceSecretKey);
+      await store.delete(_offlineLeaseKey);
       rethrow;
     }
   }
