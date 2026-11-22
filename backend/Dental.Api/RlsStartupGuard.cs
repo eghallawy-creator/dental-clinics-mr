@@ -186,6 +186,29 @@ public static class RlsStartupGuard
                 "]; unsafe RLS/policy/ownership tables: [" + string.Join(", ", badTables) + "].");
         }
 
+        await using (var dangerousPrivilegeCommand = new NpgsqlCommand("""
+            SELECT count(*)
+            FROM unnest(@tables) AS protected(table_name)
+            WHERE has_table_privilege(
+                      current_user, format('public.%I', table_name), 'TRUNCATE')
+               OR has_table_privilege(
+                      current_user, format('public.%I', table_name), 'REFERENCES')
+               OR has_any_column_privilege(
+                      current_user, format('public.%I', table_name), 'REFERENCES')
+               OR has_table_privilege(
+                      current_user, format('public.%I', table_name), 'TRIGGER')
+               OR has_table_privilege(
+                      current_user, format('public.%I', table_name), 'MAINTAIN')
+            """, connection))
+        {
+            dangerousPrivilegeCommand.Parameters.AddWithValue("tables", RequiredTables);
+            var unsafeCount = Convert.ToInt32(
+                await dangerousPrivilegeCommand.ExecuteScalarAsync(cancellationToken));
+            if (unsafeCount != 0)
+                throw new InvalidOperationException(
+                    "RLS privilege guard failed: dental_app must not have TRUNCATE, REFERENCES, TRIGGER or MAINTAIN on protected relations.");
+        }
+
         await using (var appendOnlyCommand = new NpgsqlCommand("""
             SELECT count(*)
             FROM (VALUES
@@ -273,12 +296,20 @@ public static class RlsStartupGuard
                AND NOT rolreplication
                AND rolbypassrls
                AND NOT rolinherit
+               AND NOT has_schema_privilege('dental_auth_definer', 'public', 'CREATE')
+               AND NOT has_database_privilege('dental_auth_definer', current_database(), 'CREATE')
                AND NOT EXISTS (
                    SELECT 1
                    FROM pg_roles candidate
                    WHERE candidate.rolname <> 'dental_auth_definer'
                      AND pg_has_role('dental_auth_definer', candidate.oid, 'MEMBER')
                )
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM pg_roles member_role
+                    WHERE member_role.rolname NOT IN ('dental_auth_definer', 'dental_migrator')
+                      AND pg_has_role(member_role.oid, 'dental_auth_definer', 'MEMBER')
+                )
             FROM pg_roles
             WHERE rolname = 'dental_auth_definer'
             """, connection))
@@ -297,6 +328,11 @@ public static class RlsStartupGuard
                AND NOT r.rolreplication
                AND r.rolcanlogin
                AND NOT r.rolinherit
+               AND NOT has_database_privilege('dental_migrator', current_database(), 'CREATE')
+               AND NOT pg_has_role(
+                   'dental_migrator',
+                   (SELECT datdba FROM pg_database WHERE datname = current_database()),
+                   'MEMBER')
                AND pg_has_role('dental_migrator', 'dental_auth_definer', 'SET')
                AND NOT pg_has_role('dental_migrator', 'dental_auth_definer', 'USAGE')
                AND NOT EXISTS (
