@@ -37,6 +37,56 @@ def expect(code, actual, label):
     assert code == actual, f"{label}: expected {code}, got {actual}"
     print("PASS:", label)
 
+def _canonical_value(value):
+    if isinstance(value, dict):
+        return {key: _canonical_value(value[key]) for key in sorted(value)}
+    if isinstance(value, list):
+        return [_canonical_value(item) for item in value]
+    return value
+
+def _operation_payload_hash(operation):
+    canonical = {
+        "OperationId": operation["operationId"],
+        "Op": operation["op"],
+        "Table": operation["table"],
+        "Id": operation["id"],
+        "Data": _canonical_value(operation.get("data")),
+        "PreviousValues": _canonical_value(operation.get("previousValues")),
+    }
+    raw = json.dumps(canonical, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest().upper()
+
+def signed_sync_batch(identity, client_id, device_id, device_secret, operations):
+    issued_at = int(time.time())
+    nonce = base64.urlsafe_b64encode(os.urandom(24)).decode("ascii").rstrip("=")
+    operation_hashes = [_operation_payload_hash(operation) for operation in operations]
+    batch_hash = hashlib.sha256("\\n".join(operation_hashes).encode("utf-8")).hexdigest().upper()
+    message = "\\n".join((
+        "dental-sync-upload-v1",
+        str(uuid.UUID(identity["clinicId"])),
+        str(uuid.UUID(identity["id"])),
+        str(uuid.UUID(device_id)),
+        str(uuid.UUID(client_id)),
+        str(issued_at),
+        nonce,
+        batch_hash,
+    ))
+    secret_bytes = base64.urlsafe_b64decode(
+        device_secret + "=" * (-len(device_secret) % 4)
+    )
+    proof = base64.urlsafe_b64encode(
+        hmac.new(secret_bytes, message.encode("utf-8"), hashlib.sha256).digest()
+    ).decode("ascii").rstrip("=")
+    return {
+        "clientId": client_id,
+        "deviceId": device_id,
+        "issuedAt": issued_at,
+        "nonce": nonce,
+        "batchHash": batch_hash,
+        "proof": proof,
+        "operations": operations,
+    }
+
 def login(email):
     status, result = call("POST", "/api/v1/auth/login", data={
         "email": email, "password": os.environ["DENTAL_BOOTSTRAP_PASSWORD"],
@@ -270,7 +320,7 @@ offline_put = {
     },
     "previousValues": None,
 }
-sync_batch = {"clientId": offline_client_id, "deviceId": device_id, "operations": [offline_put]}
+sync_batch = signed_sync_batch(me_a, offline_client_id, device_id, device_secret, [offline_put])
 code, uploaded = call("POST", "/api/v1/sync/upload", a, sync_batch)
 expect(200, code, "PowerSync offline patient upload committed")
 assert uploaded["acceptedCount"] == 1
@@ -280,10 +330,10 @@ expect(200, call("POST", "/api/v1/sync/upload", a, sync_batch)[0],
        "PowerSync upload replay is idempotent")
 # Replaying the same stable UUID from a different local queue cursor must not
 # apply the domain mutation twice.
-replayed_batch = {
-    "clientId": str(uuid.uuid4()), "deviceId": device_id,
-    "operations": [dict(offline_put, opId=91)]
-}
+replayed_batch = signed_sync_batch(
+    me_a, str(uuid.uuid4()), device_id, device_secret,
+    [dict(offline_put, opId=91)]
+)
 code, replayed = call("POST", "/api/v1/sync/upload", a, replayed_batch)
 expect(200, code, "PowerSync durable operation UUID survives a client queue reset")
 assert replayed["results"][0]["status"] == "replayed"
@@ -303,9 +353,9 @@ forged_put["data"] = dict(
     operation_id=str(uuid.uuid4()),
     password_hash="must-never-be-accepted",
 )
-code, forged_result = call("POST", "/api/v1/sync/upload", a, {
-    "clientId": offline_client_id, "deviceId": device_id, "operations": [forged_put]
-})
+code, forged_result = call("POST", "/api/v1/sync/upload", a,
+                            signed_sync_batch(me_a, offline_client_id, device_id,
+                                              device_secret, [forged_put]))
 expect(422, code, "PowerSync rejects fields outside the patient upload allowlist")
 assert forged_result["error"] == "invalid_offline_patient_payload"
 expect(404, call("GET", "/api/v1/patients/" + forged_patient_id, a)[0],
@@ -318,9 +368,9 @@ malformed_phone_put["operationId"] = str(uuid.uuid4())
 malformed_phone_put["data"] = dict(
     offline_put["data"], operation_id=str(uuid.uuid4()), phone=["not", "a", "string"]
 )
-code, malformed_phone_result = call("POST", "/api/v1/sync/upload", a, {
-    "clientId": offline_client_id, "deviceId": device_id, "operations": [malformed_phone_put]
-})
+code, malformed_phone_result = call("POST", "/api/v1/sync/upload", a,
+                                     signed_sync_batch(me_a, offline_client_id, device_id,
+                                                       device_secret, [malformed_phone_put]))
 expect(422, code, "PowerSync rejects malformed phone JSON types")
 
 duplicate_op_a = dict(offline_put)
@@ -332,10 +382,10 @@ duplicate_op_a["id"] = str(uuid.uuid4())
 duplicate_op_b["id"] = str(uuid.uuid4())
 duplicate_op_a["data"] = dict(offline_put["data"], operation_id=str(uuid.uuid4()))
 duplicate_op_b["data"] = dict(offline_put["data"], operation_id=str(uuid.uuid4()))
-expect(400, call("POST", "/api/v1/sync/upload", a, {
-    "clientId": offline_client_id, "deviceId": device_id,
-    "operations": [duplicate_op_a, duplicate_op_b]
-})[0], "PowerSync rejects duplicate operation sequence IDs in one batch")
+expect(400, call("POST", "/api/v1/sync/upload", a,
+                  signed_sync_batch(me_a, offline_client_id, device_id,
+                                    device_secret, [duplicate_op_a, duplicate_op_b]))[0],
+       "PowerSync rejects duplicate operation sequence IDs in one batch")
 
 offline_patch = {
     "opId": 2,
@@ -346,16 +396,16 @@ offline_patch = {
     "data": {"name": "FAKE OFFLINE PATIENT UPDATED"},
     "previousValues": {"version": 1},
 }
-patch_batch = {"clientId": offline_client_id, "deviceId": device_id, "operations": [offline_patch]}
+patch_batch = signed_sync_batch(me_a, offline_client_id, device_id, device_secret, [offline_patch])
 
 malformed_patch = dict(offline_patch)
 malformed_patch["opId"] = 20
 malformed_patch["operationId"] = str(uuid.uuid4())
 malformed_patch["data"] = {"name": "FAKE INVALID PATCH", "password_hash": "not-allowed"}
-expect(422, call("POST", "/api/v1/sync/upload", a, {
-    "clientId": offline_client_id, "deviceId": device_id,
-    "operations": [malformed_patch]
-})[0], "PowerSync rejects unknown fields in patient PATCH")
+expect(422, call("POST", "/api/v1/sync/upload", a,
+                  signed_sync_batch(me_a, offline_client_id, device_id,
+                                    device_secret, [malformed_patch]))[0],
+       "PowerSync rejects unknown fields in patient PATCH")
 expect(200, call("POST", "/api/v1/sync/upload", a, patch_batch)[0],
        "PowerSync patient update applies with matching base version")
 expect(200, call("POST", "/api/v1/sync/upload", a, patch_batch)[0],
@@ -384,20 +434,20 @@ offline_visit = {
     },
     "previousValues": None,
 }
-visit_batch = {"clientId": offline_client_id, "deviceId": device_id, "operations": [offline_visit]}
+visit_batch = signed_sync_batch(me_a, offline_client_id, device_id, device_secret, [offline_visit])
 code, visit_uploaded = call("POST", "/api/v1/sync/upload", a, visit_batch)
 expect(200, code, "PowerSync append-only clinical visit upload committed")
 assert visit_uploaded["results"][0]["status"] == "applied"
 visit_replay = dict(offline_visit, opId=92)
-code, visit_replayed = call("POST", "/api/v1/sync/upload", a, {
-    "clientId": str(uuid.uuid4()), "deviceId": device_id, "operations": [visit_replay]
-})
+code, visit_replayed = call("POST", "/api/v1/sync/upload", a,
+                            signed_sync_batch(me_a, str(uuid.uuid4()), device_id,
+                                              device_secret, [visit_replay]))
 expect(200, code, "PowerSync clinical visit replay is idempotent across queue cursors")
 assert visit_replayed["results"][0]["status"] == "replayed"
 cross_clinic_visit = dict(offline_visit, opId=1, operationId=str(uuid.uuid4()))
-code, cross_clinic_visit_result = call("POST", "/api/v1/sync/upload", b, {
-    "clientId": str(uuid.uuid4()), "deviceId": device_id_b, "operations": [cross_clinic_visit]
-})
+code, cross_clinic_visit_result = call("POST", "/api/v1/sync/upload", b,
+                                        signed_sync_batch(me_b, str(uuid.uuid4()), device_id_b,
+                                                          device_secret_b, [cross_clinic_visit]))
 expect(409, code, "PowerSync visit upload cannot reference another clinic's patient")
 assert cross_clinic_visit_result["conflicts"][0]["reason"] == "record_not_found"
 
@@ -405,7 +455,7 @@ stale_patch = dict(offline_patch)
 stale_patch["opId"] = 3
 stale_patch["operationId"] = str(uuid.uuid4())
 stale_patch["data"] = {"name": "FAKE STALE DEVICE EDIT"}
-stale_batch = {"clientId": offline_client_id, "deviceId": device_id, "operations": [stale_patch]}
+stale_batch = signed_sync_batch(me_a, offline_client_id, device_id, device_secret, [stale_patch])
 code, stale = call("POST", "/api/v1/sync/upload", a, stale_batch)
 expect(409, code, "stale PowerSync update returns a conflict")
 assert stale["conflicts"][0]["reason"] == "stale_version"
@@ -417,32 +467,31 @@ expect(409, call("POST", "/api/v1/sync/upload", a, stale_batch)[0],
 # acknowledged as a retry or mutate a second patient.
 changed_replay = dict(offline_put)
 changed_replay["data"] = dict(offline_put["data"], name="FAKE ALTERED REPLAY")
-code, changed_result = call("POST", "/api/v1/sync/upload", a, {
-    "clientId": offline_client_id, "deviceId": device_id, "operations": [changed_replay]
-})
+code, changed_result = call("POST", "/api/v1/sync/upload", a,
+                             signed_sync_batch(me_a, offline_client_id, device_id,
+                                               device_secret, [changed_replay]))
 expect(409, code, "PowerSync client operation ID cannot be reused with new payload")
 assert changed_result["conflicts"][0]["reason"] == "operation_id_reused"
 
 # A clinic cannot use a sync upload to read or mutate another clinic's patient.
 cross_tenant_patch = dict(offline_patch)
 cross_tenant_patch["opId"] = 1
-code, cross_tenant = call("POST", "/api/v1/sync/upload", b, {
-    "clientId": str(uuid.uuid4()), "deviceId": device_id_b, "operations": [cross_tenant_patch]
-})
+code, cross_tenant = call("POST", "/api/v1/sync/upload", b,
+                           signed_sync_batch(me_b, str(uuid.uuid4()), device_id_b,
+                                             device_secret_b, [cross_tenant_patch]))
 expect(409, code, "PowerSync upload cannot cross clinic boundaries")
 assert cross_tenant["conflicts"][0]["reason"] == "record_not_found"
 
-# The first upload lane is deliberately patient-only; other clinical tables
-# cannot be made writable by submitting arbitrary table names.
-code, rejected_table = call("POST", "/api/v1/sync/upload", a, {
-    "clientId": str(uuid.uuid4()),
-    "deviceId": device_id,
-    "operations": [{
-        "opId": 1, "operationId": str(uuid.uuid4()),
-        "op": "PUT", "table": "medical_alerts",
-        "id": str(uuid.uuid4()), "data": {}, "previousValues": None
-    }]
-})
+# The first upload lane supports patient create/update and append-only visits.
+# Other clinical tables remain read-only until their write contracts are reviewed.
+code, rejected_table = call("POST", "/api/v1/sync/upload", a,
+                             signed_sync_batch(
+                                 me_a, str(uuid.uuid4()), device_id, device_secret, [{
+                                     "opId": 1, "operationId": str(uuid.uuid4()),
+                                     "op": "PUT", "table": "medical_alerts",
+                                     "id": str(uuid.uuid4()), "data": {}, "previousValues": None
+                                 }]
+                             ))
 expect(422, code, "unimplemented clinical upload tables are explicitly rejected")
 assert rejected_table["error"] == "sync_table_not_writable"
 expect(401, call("POST", "/api/v1/sync/upload", None, sync_batch)[0],
