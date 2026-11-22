@@ -11,6 +11,15 @@ on:
       - 'backend/Dental.Api/PowerSyncTokenService.cs'
       - 'backend/Dental.Api/PowerSyncTokenEndpoints.cs'
       - 'backend/Dental.Api/DeviceEndpoints.cs'
+      - 'backend/Dental.Api/PowerSyncSyncUploadEndpoints.cs'
+      - 'backend/Dental.Api/DeviceSecretProtector.cs'
+      - 'infra/migrations/20261122_powersync_clinical_sync.sql'
+      - 'infra/powersync-clinical/**'
+      - 'apps/clinic_app/lib/dental_powersync_connector.dart'
+      - 'apps/clinic_app/lib/clinical_sync_session.dart'
+      - 'apps/clinic_app/lib/clinical_offline_database.dart'
+      - 'apps/clinic_app/test/dental_powersync_connector_test.dart'
+      - 'scripts/smoke_api.py'
       - 'infra/powersync-clinical/sync-config.yaml.example'
       - 'scripts/check_powersync_sync_config.py'
       - '.github/workflows/powersync-sandbox-guards.yml'
@@ -25,6 +34,15 @@ on:
       - 'backend/Dental.Api/PowerSyncTokenService.cs'
       - 'backend/Dental.Api/PowerSyncTokenEndpoints.cs'
       - 'backend/Dental.Api/DeviceEndpoints.cs'
+      - 'backend/Dental.Api/PowerSyncSyncUploadEndpoints.cs'
+      - 'backend/Dental.Api/DeviceSecretProtector.cs'
+      - 'infra/migrations/20261122_powersync_clinical_sync.sql'
+      - 'infra/powersync-clinical/**'
+      - 'apps/clinic_app/lib/dental_powersync_connector.dart'
+      - 'apps/clinic_app/lib/clinical_sync_session.dart'
+      - 'apps/clinic_app/lib/clinical_offline_database.dart'
+      - 'apps/clinic_app/test/dental_powersync_connector_test.dart'
+      - 'scripts/smoke_api.py'
       - 'infra/powersync-clinical/sync-config.yaml.example'
       - 'scripts/check_powersync_sync_config.py'
       - '.github/workflows/powersync-sandbox-guards.yml'
@@ -37,7 +55,8 @@ jobs:
         run: |
           python3 scripts/check_powersync_lab.py
           python3 scripts/test_powersync_lab_auth.py
-          python3 -m py_compile scripts/prepare_powersync_e2e.py
+          python3 scripts/check_powersync_sync_config.py
+          python3 -m py_compile scripts/prepare_powersync_e2e.py scripts/smoke_api.py
       - name: Check example container compose syntax
         run: |
           cp infra/powersync-lab/.env.example infra/powersync-lab/.env
