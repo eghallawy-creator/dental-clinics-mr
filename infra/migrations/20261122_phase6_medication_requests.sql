@@ -81,5 +81,6 @@ CREATE POLICY clinic_isolation_floor ON public."MedicationRequests"
     WITH CHECK ("ClinicId" = (SELECT public.dental_current_clinic_id()));
 REVOKE ALL ON TABLE public."MedicationRequests" FROM PUBLIC;
 REVOKE ALL ON TABLE public."MedicationRequests" FROM dental_app;
-GRANT SELECT, INSERT, UPDATE ON TABLE public."MedicationRequests" TO dental_app;
+GRANT SELECT, INSERT ON TABLE public."MedicationRequests" TO dental_app;
+GRANT UPDATE ("Status","StatusReason","SignedAt","Version","UpdatedAt") ON TABLE public."MedicationRequests" TO dental_app;
 COMMIT;

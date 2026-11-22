@@ -301,7 +301,12 @@ public static class RlsStartupGuard
         await using (var medicationPermissions = new NpgsqlCommand("""
             SELECT has_table_privilege(current_user, 'public."MedicationRequests"', 'SELECT')
                AND has_table_privilege(current_user, 'public."MedicationRequests"', 'INSERT')
-               AND has_table_privilege(current_user, 'public."MedicationRequests"', 'UPDATE')
+               AND has_column_privilege(current_user, 'public."MedicationRequests"', 'Status', 'UPDATE')
+               AND has_column_privilege(current_user, 'public."MedicationRequests"', 'StatusReason', 'UPDATE')
+               AND has_column_privilege(current_user, 'public."MedicationRequests"', 'SignedAt', 'UPDATE')
+               AND has_column_privilege(current_user, 'public."MedicationRequests"', 'Version', 'UPDATE')
+               AND has_column_privilege(current_user, 'public."MedicationRequests"', 'UpdatedAt', 'UPDATE')
+               AND NOT has_column_privilege(current_user, 'public."MedicationRequests"', 'MedicationName', 'UPDATE')
                AND NOT has_table_privilege(current_user, 'public."MedicationRequests"', 'DELETE')
                AND NOT has_table_privilege(current_user, 'public."MedicationRequests"', 'TRUNCATE')
             """, connection))
@@ -310,7 +315,7 @@ public static class RlsStartupGuard
                 await medicationPermissions.ExecuteScalarAsync(cancellationToken));
             if (!allowed)
                 throw new InvalidOperationException(
-                    "dental_app must have only SELECT/INSERT/UPDATE on MedicationRequests; DELETE/TRUNCATE are forbidden.");
+                    "dental_app must have SELECT/INSERT and only lifecycle-column UPDATE on MedicationRequests; content UPDATE, DELETE and TRUNCATE are forbidden.");
         }
 
         await using (var unknownTenantTableCommand = new NpgsqlCommand("""

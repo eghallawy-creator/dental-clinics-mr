@@ -167,12 +167,17 @@ print("PASS: prescription integrity constraints are present and validated")
 medication_privileges = run_psql(admin_url, """
 SELECT has_table_privilege('dental_app', 'public."MedicationRequests"', 'SELECT')::text || '|' ||
        has_table_privilege('dental_app', 'public."MedicationRequests"', 'INSERT')::text || '|' ||
-       has_table_privilege('dental_app', 'public."MedicationRequests"', 'UPDATE')::text || '|' ||
+       has_column_privilege('dental_app', 'public."MedicationRequests"', 'Status', 'UPDATE')::text || '|' ||
+       has_column_privilege('dental_app', 'public."MedicationRequests"', 'StatusReason', 'UPDATE')::text || '|' ||
+       has_column_privilege('dental_app', 'public."MedicationRequests"', 'SignedAt', 'UPDATE')::text || '|' ||
+       has_column_privilege('dental_app', 'public."MedicationRequests"', 'Version', 'UPDATE')::text || '|' ||
+       has_column_privilege('dental_app', 'public."MedicationRequests"', 'UpdatedAt', 'UPDATE')::text || '|' ||
+       has_column_privilege('dental_app', 'public."MedicationRequests"', 'MedicationName', 'UPDATE')::text || '|' ||
        has_table_privilege('dental_app', 'public."MedicationRequests"', 'DELETE')::text || '|' ||
        has_table_privilege('dental_app', 'public."MedicationRequests"', 'TRUNCATE')::text
 """)
-assert medication_privileges == "true|true|true|false|false", medication_privileges
-print("PASS: runtime role can read/create/update prescriptions but cannot delete or truncate them")
+assert medication_privileges == "true|true|true|true|true|true|true|false|false|false", medication_privileges
+print("PASS: runtime role can read/create and update only prescription lifecycle fields; content, delete and truncate are denied")
 
 assert run_psql(app_url, 'SELECT count(*) FROM public."Patients"') == "0"
 assert run_psql(app_url, 'SELECT count(*) FROM public."MedicationRequests"') == "0"
