@@ -121,6 +121,7 @@ grep -F -- "OPTIONS -o=s3.region=us-east-1 -o=s3.bucket-lookup=auto" "$RESTIC_TE
   exit 1
 }
 backup_count_before="$(grep -c '^backup ' "$RESTIC_TEST_LOG" || true)"
+snapshots_count_before="$(grep -c '^snapshots' "$RESTIC_TEST_LOG" || true)"
 cp "$work/source/.dental-export-complete" "$work/marker.good"
 printf '%s\n' 'tampered-marker' > "$work/source/.dental-export-complete"
 chmod 600 "$work/source/.dental-export-complete"
@@ -140,7 +141,8 @@ fi
 cp "$work/object.good" "$work/source/medical-files/0123456789abcdef0123456789abcdef"
 chmod 600 "$work/source/medical-files/0123456789abcdef0123456789abcdef"
 backup_count_after="$(grep -c '^backup ' "$RESTIC_TEST_LOG" || true)"
-[[ "$backup_count_before" == "$backup_count_after" ]] || {
+snapshots_count_after="$(grep -c '^snapshots' "$RESTIC_TEST_LOG" || true)"
+[[ "$backup_count_before" == "$backup_count_after" && "$snapshots_count_before" == "$snapshots_count_after" ]] || {
   printf '%s\n' 'FAIL: Restic started a backup after source-manifest validation failed.' >&2
   exit 1
 }
