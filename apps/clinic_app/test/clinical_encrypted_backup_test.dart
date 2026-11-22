@@ -62,7 +62,7 @@ void main() {
 
       final backupPath = '${sourceFolder.path}${Platform.pathSeparator}clinical.backup';
       await ClinicalEncryptedBackup.create(
-        databasePath: sourcePath,
+        database: source,
         backupPath: backupPath,
         databaseKey: sourceKeys.databaseKey,
         clinicId: clinicId,
@@ -128,7 +128,7 @@ void main() {
 
       final backupPath = '${sourceFolder.path}${Platform.pathSeparator}clinical.backup';
       await ClinicalEncryptedBackup.create(
-        databasePath: sourcePath,
+        database: database,
         backupPath: backupPath,
         databaseKey: key,
         clinicId: clinicId,
