@@ -46,6 +46,7 @@ class ClinicalOfflineDatabase {
     ps.Table(
       'appointments',
       [
+        ps.Column.text('operation_id'),
         ps.Column.text('patient_id'),
         ps.Column.text('dentist_id'),
         ps.Column.text('chair_id'),
