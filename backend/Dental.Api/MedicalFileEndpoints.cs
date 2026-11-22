@@ -74,6 +74,9 @@ public static class MedicalFileEndpoints
             if (!IsSecureTransport(context, environment))
                 return Results.BadRequest(new { error = "medical_files_requires_https" });
 
+            context.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
+            context.Response.Headers.Pragma = "no-cache";
+
             if (!store.IsConfigured)
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
 
@@ -105,6 +108,9 @@ public static class MedicalFileEndpoints
         {
             if (!IsSecureTransport(context, environment))
                 return Results.BadRequest(new { error = "medical_file_upload_requires_https" });
+
+            context.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
+            context.Response.Headers.Pragma = "no-cache";
 
             if (!store.IsConfigured)
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
