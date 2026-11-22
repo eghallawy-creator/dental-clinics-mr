@@ -1,0 +1,91 @@
+# PowerSync clinical sync architecture and release gates
+
+## Reviewed upstream components
+
+The uploaded Dart SDK archive contains PowerSync 2.6.2; the uploaded Service
+archive contains PowerSync Service 1.29.1 (Apache-2.0). The repeated Service
+archive powersync-service(6).zip has the same SHA-256 as the earlier uploads
+and introduces no new source revision.
+
+The Flutter SDK provides client-side SQLite replication and encryption
+configuration. Its documented native encryption setup requires
+SQLite3MultipleCiphers (sqlite3mc) or SQLCipher. The current app has
+sqlite3mc enabled and a passing fake-data encryption test lab, but no
+clinical cache is connected to it.
+
+The Service supports Sync Streams (edition 3), PostgreSQL replication and
+PostgreSQL bucket storage. It is kept as a pinned runtime component; the
+1,600+ file upstream monorepo is not vendored into the clinic application.
+
+## Authentication mismatch found and corrected in this branch
+
+The Service verifier requires signed JWT claims sub, iat, exp and aud. Its
+Sync Streams auth.parameter() function reads values from the signed JWT's JSON
+parameters object. It does not directly read arbitrary top-level claims such
+as the API's clinic_id.
+
+The API's existing 30-minute access token is intended for the Dental API and
+is not reused. This branch adds:
+
+- POST /api/v1/sync/token, available only to an authenticated active clinic
+  staff identity.
+- A separate signing secret, DENTAL_POWERSYNC_JWT_SECRET.
+- A five-minute HS256 token with aud=dental-powersync, matching kid,
+  explicit iat and exp, and scope clinic_sync:read.
+- Signed JSON parameters clinic_id and role for the Service stream rules.
+- A unit test and black-box API smoke checks for signature, expiry, scope and
+  two-clinic separation.
+
+The Service config example uses a static HS256 JWK. The JWK k value must be
+Base64URL-encoded from the exact UTF-8 bytes of the separate signing secret.
+
+## Read replication boundaries
+
+infra/powersync-clinical/sync-config.yaml.example contains role-filtered
+streams for the current clinic-owned entities. Every stream is filtered by
+the signed clinic parameter. The Staff stream projects only non-secret fields.
+Platform administration, audit metadata and synthetic image bytes are excluded.
+
+The queries use the current EF Core table and column names (quoted PascalCase).
+They remain examples until verified against a PostgreSQL database built from
+reviewed migrations. The repository currently does not have a production
+migration baseline.
+
+## Writes remain behind the ASP.NET Core API
+
+PowerSync's Service is not a replacement for the Dental API. The client upload
+callback must send queued CRUD operations to authenticated .NET endpoints.
+Those endpoints must enforce the same clinic/role checks, validation,
+idempotency, optimistic concurrency and audit requirements as online writes.
+The app must never write directly to PostgreSQL using mobile-held credentials.
+
+No clinical upload connector is enabled in this branch. A durable upload queue
+and conflict policy are still required.
+
+## Offline encryption and authorization
+
+The existing test lab proves only that a synthetic SQLite marker is encrypted,
+a wrong key is rejected, and the correct key reopens the database. The key vault
+is also synthetic-only and is not connected to the PowerSync database.
+
+Before storing patient records locally, the app needs a production device-bound
+key provider, key recovery/rotation, safe migration, secure deletion and
+encrypted backups. Offline access also needs a signed, device-bound lease with
+a bounded expiry. A five-minute sync JWT alone is not an offline authorization
+lease; remote revocation takes effect only after the device reconnects, so the
+offline lease must bound exposure while disconnected.
+
+## Release gates
+
+- [ ] Validate Sync Streams configuration against the exact PostgreSQL schema.
+- [ ] Run two-clinic PostgreSQL tests for every stream and role.
+- [ ] Add the Flutter synced schema and encrypted database lifecycle.
+- [ ] Implement the offline authorization lease and device registration/revocation.
+- [ ] Implement idempotent API-backed upload transactions and conflict handling.
+- [ ] Test interrupted sync, partial upload, duplicate delivery and two-device edits.
+- [ ] Validate encrypted release builds on Android, iOS and Windows.
+- [ ] Run encrypted backup/restore and key recovery drills.
+- [ ] Complete independent security, clinical and Mauritanian data-protection review.
+
+No production clinical data or production deployment is permitted until all
+release gates are closed.
