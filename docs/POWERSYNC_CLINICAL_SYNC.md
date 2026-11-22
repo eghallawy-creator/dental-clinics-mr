@@ -11,8 +11,11 @@ The Flutter SDK package is Apache-2.0 and provides client-side SQLite replicatio
 and encryption configuration. The reviewed package version 2.6.2 declares Dart
 SDK ^3.10.0; this branch aligns the app's minimum Dart SDK with that requirement.
 Its documented native encryption setup requires SQLite3MultipleCiphers
-(sqlite3mc) or SQLCipher. The current app has sqlite3mc enabled and a passing
-fake-data encryption test lab, but no clinical cache is connected to it.
+(sqlite3mc) or SQLCipher. The app now has an encrypted clinical PowerSync schema
+for the twelve example streams, plus a local-only conflict table. The schema is
+opened with a random 256-bit key held in OS secure storage. Automated tests use
+synthetic records only; the app's main login/workflow UI is not yet connected to
+this clinical database.
 
 The Service supports Sync Streams (edition 3), PostgreSQL replication and
 PostgreSQL bucket storage. It is kept as a pinned runtime component; the
@@ -63,14 +66,30 @@ Those endpoints must enforce the same clinic/role checks, validation,
 idempotency, optimistic concurrency and audit requirements as online writes.
 The app must never write directly to PostgreSQL using mobile-held credentials.
 
-No clinical upload connector is enabled in this branch. A durable upload queue
-and conflict policy are still required.
+This branch now includes a PowerSyncBackendConnector for the reviewed SDK:
+downloads request the separate five-minute PowerSync JWT, while uploads use the
+normal API access token. The first authenticated upload endpoint is deliberately
+limited to patient create/update operations. PostgreSQL stores tenant-scoped
+receipts keyed by PowerSync client ID and operation ID, so retrying a committed
+upload cannot apply it twice. Patient updates use the previous version recorded
+by PowerSync and return the current server row on a stale-version conflict.
+The Flutter connector saves every rejected operation and its server response in
+the encrypted local-only sync_conflicts table before completing that CRUD
+transaction. Visits, appointments, billing, alerts, odontogram, treatment-plan
+and laboratory mutations remain read-only from the offline upload protocol
+until their own domain validation and conflict policies are implemented.
 
 ## Offline encryption and authorization
 
-The existing test lab proves only that a synthetic SQLite marker is encrypted,
-a wrong key is rejected, and the correct key reopens the database. The key vault
-is also synthetic-only and is not connected to the PowerSync database.
+The clinical database now uses PowerSync EncryptionOptions with the native
+sqlite3mc build. ClinicalDeviceKeyVault creates a random 256-bit database key
+and installation ID in OS secure storage; it fails closed if an encrypted
+database exists but its key is missing. It can create an AES-256-GCM encrypted
+recovery bundle protected by a separate high-entropy recovery code. Restoring
+the bundle restores the database key but creates a new installation ID. Tests
+cover wrong/tampered recovery codes and encrypted database backup-file reopen.
+The recovery-code presentation flow, key rotation, platform hardening and
+production backup/restore orchestration are not yet integrated.
 
 Before storing patient records locally, the app needs a production device-bound
 key provider, key recovery/rotation, safe migration, secure deletion and
