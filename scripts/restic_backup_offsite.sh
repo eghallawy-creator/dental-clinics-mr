@@ -13,10 +13,21 @@ fail() { printf 'ERROR: %s\n' "$1" >&2; exit 1; }
 : "${AWS_SECRET_ACCESS_KEY:?Set an S3 backup identity}"
 : "${AWS_DEFAULT_REGION:?Set AWS_DEFAULT_REGION}"
 
-case "$RESTIC_REPOSITORY" in
-  s3:https://*) ;;
-  *) fail "Off-site repository must use s3:https:// and a separate backup provider." ;;
-esac
+python3 - "$RESTIC_REPOSITORY" <<'PY'
+import re, sys
+from urllib.parse import urlsplit
+repository = sys.argv[1]
+if not repository.startswith("s3:"):
+    raise SystemExit("Restic repository must use the s3: scheme.")
+parsed = urlsplit(repository[3:])
+if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+    raise SystemExit("Restic S3 repository must be an HTTPS URL without embedded credentials, query or fragment.")
+if parsed.hostname.lower() in {"localhost", "127.0.0.1", "::1", "0.0.0.0"}:
+    raise SystemExit("Off-site Restic repository cannot use a loopback endpoint.")
+parts = [part for part in parsed.path.split("/") if part]
+if len(parts) < 2 or not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", parts[0]):
+    raise SystemExit("Restic repository URL must include a valid S3 bucket and a non-empty prefix.")
+PY
 
 [[ -f "$RESTIC_PASSWORD_FILE" && ! -L "$RESTIC_PASSWORD_FILE" && -r "$RESTIC_PASSWORD_FILE" ]] ||
   fail "RESTIC_PASSWORD_FILE must be a readable regular file, not a symlink."
