@@ -369,6 +369,8 @@ print("PASS: only approved SECURITY DEFINER functions expose login identity and 
 
 
 # Platform-only subscription tables and narrowly scoped first-owner provisioning.
+provisioned_clinic_id = str(uuid.uuid4())
+provisioned_clinic_signature = rls_signature(provisioned_clinic_id, "owner")
 provisioned_staff_id = str(uuid.uuid4())
 provisioned_email = "RLS-PROVISIONED-" + uuid.uuid4().hex.upper() + "@EXAMPLE.INVALID"
 run_psql(app_url, f"""
@@ -376,11 +378,13 @@ BEGIN;
 SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
 SELECT set_config('app.actor_role', 'platform_admin', true);
 SELECT set_config('app.clinic_signature', '{platform_signature}', true);
-SELECT set_config('app.provisioning_clinic_id', '{clinic_a}', true);
+INSERT INTO public."Clinics" ("Id","Name","MaxUsers","Status","CreatedAt","Version")
+VALUES ('{provisioned_clinic_id}','RLS EMPTY SYNTHETIC CLINIC',5,'active',now(),1);
+SELECT set_config('app.provisioning_clinic_id', '{provisioned_clinic_id}', true);
 INSERT INTO public."Staff"
     ("Id", "ClinicId", "Name", "EmailNormalized", "PasswordHash", "Role", "Active")
 VALUES
-    ('{provisioned_staff_id}', '{clinic_a}', 'RLS SYNTHETIC OWNER',
+    ('{provisioned_staff_id}', '{provisioned_clinic_id}', 'RLS SYNTHETIC OWNER',
      '{provisioned_email}', 'SYNTHETIC HASH ONLY', 'owner', true);
 COMMIT;
 """)
@@ -389,11 +393,11 @@ BEGIN;
 SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
 SELECT set_config('app.actor_role', 'platform_admin', true);
 SELECT set_config('app.clinic_signature', '{platform_signature}', true);
-SELECT set_config('app.provisioning_clinic_id', '{clinic_a}', true);
+SELECT set_config('app.provisioning_clinic_id', '{provisioned_clinic_id}', true);
 INSERT INTO public."Staff"
     ("Id", "ClinicId", "Name", "EmailNormalized", "PasswordHash", "Role", "Active")
 VALUES
-    ('{uuid.uuid4()}', '{clinic_a}', 'RLS SECOND OWNER MUST FAIL',
+    ('{uuid.uuid4()}', '{provisioned_clinic_id}', 'RLS SECOND OWNER MUST FAIL',
      'RLS-SECOND-OWNER@example.invalid', 'SYNTHETIC HASH ONLY', 'owner', true);
 COMMIT;
 """, expect_success=False)
@@ -423,9 +427,9 @@ COMMIT;
 """)
 clinic_can_read_provisioned_owner = run_psql(app_url, f"""
 BEGIN;
-SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.clinic_id', '{provisioned_clinic_id}', true);
 SELECT set_config('app.actor_role', 'owner', true);
-SELECT set_config('app.clinic_signature', '{signature_a}', true);
+SELECT set_config('app.clinic_signature', '{provisioned_clinic_signature}', true);
 SELECT count(*) || '|' || min("Name") FROM public."Staff" WHERE "EmailNormalized" = '{provisioned_email}';
 COMMIT;
 """).splitlines()
@@ -441,9 +445,9 @@ COMMIT;
 assert email_exists_platform[-2] == "true", email_exists_platform
 email_exists_clinic = run_psql(app_url, f"""
 BEGIN;
-SELECT set_config('app.clinic_id', '{clinic_a}', true);
+SELECT set_config('app.clinic_id', '{provisioned_clinic_id}', true);
 SELECT set_config('app.actor_role', 'owner', true);
-SELECT set_config('app.clinic_signature', '{signature_a}', true);
+SELECT set_config('app.clinic_signature', '{provisioned_clinic_signature}', true);
 SELECT CASE WHEN public.dental_staff_email_exists('{provisioned_email}') THEN 'true' ELSE 'false' END;
 COMMIT;
 """).splitlines()
@@ -468,7 +472,7 @@ INSERT INTO public."ClinicSubscriptions"
     ("Id", "ClinicId", "PlanId", "Status", "MonthlyPriceMru", "MaxUsers",
      "StartsAt", "TrialEndsAt", "EndsAt", "IsCurrent", "CreatedAt", "UpdatedAt")
 VALUES
-    ('{subscription_id}', '{clinic_a}', '{plan_id}', 'active', 19.00, 3,
+    ('{subscription_id}', '{provisioned_clinic_id}', '{plan_id}', 'active', 19.00, 3,
      now(), NULL, NULL, true, now(), now());
 COMMIT;
 """)
@@ -477,8 +481,8 @@ BEGIN;
 SELECT set_config('app.clinic_id', '{clinic_a}', true);
 SELECT set_config('app.actor_role', 'owner', true);
 SELECT set_config('app.clinic_signature', '{signature_a}', true);
-SELECT (SELECT count(*) FROM public."SubscriptionPlans") || '|' ||
-       (SELECT count(*) FROM public."ClinicSubscriptions");
+SELECT (SELECT count(*) FROM public."SubscriptionPlans" WHERE "Id" = '{plan_id}') || '|' ||
+       (SELECT count(*) FROM public."ClinicSubscriptions" WHERE "Id" = '{subscription_id}');
 COMMIT;
 """).splitlines()
 assert clinic_subscription_visibility[-2] == "0|0", clinic_subscription_visibility
@@ -487,8 +491,8 @@ BEGIN;
 SELECT set_config('app.clinic_id', '{platform_tenant_id}', true);
 SELECT set_config('app.actor_role', 'platform_admin', true);
 SELECT set_config('app.clinic_signature', '{platform_signature}', true);
-SELECT (SELECT count(*) FROM public."SubscriptionPlans") || '|' ||
-       (SELECT count(*) FROM public."ClinicSubscriptions");
+SELECT (SELECT count(*) FROM public."SubscriptionPlans" WHERE "Id" = '{plan_id}') || '|' ||
+       (SELECT count(*) FROM public."ClinicSubscriptions" WHERE "Id" = '{subscription_id}');
 COMMIT;
 """).splitlines()
 assert platform_subscription_visibility[-2] == "1|1", platform_subscription_visibility
@@ -516,7 +520,7 @@ INSERT INTO public."ClinicSubscriptions"
      "StartsAt", "IsCurrent", "CreatedAt", "UpdatedAt")
 VALUES
     ('{uuid.uuid4()}', '{clinic_b}', '{plan_id}', 'trial', 1.00, 1,
-     now(), true, now(), now());
+     now(), false, now(), now());
 COMMIT;
 """, expect_success=False)
 run_psql(app_url, f"""
@@ -529,7 +533,7 @@ INSERT INTO public."ClinicSubscriptions"
      "StartsAt", "TrialEndsAt", "EndsAt", "IsCurrent", "CreatedAt", "UpdatedAt")
 VALUES
     ('{uuid.uuid4()}', '{clinic_b}', '{plan_id}', 'trial', 1.00, 1,
-     now(), now() + interval '14 days', now() + interval '7 days', true, now(), now());
+     now(), now() + interval '14 days', now() + interval '7 days', false, now(), now());
 COMMIT;
 """, expect_success=False)
 print("PASS: database constraints reject malformed plan codes and invalid trial windows")
