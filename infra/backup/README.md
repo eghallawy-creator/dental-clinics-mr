@@ -297,7 +297,7 @@ any deletion/prune job is enabled.
 
 A separate backup path is provided for the OpenBao Transit KMS state used by medical object storage.
 
-- Create a dedicated OpenBao token using openbao-snapshot-policy.hcl. It may only read sys/storage/raft/snapshot; it must not read or modify Transit secrets, policies, auth methods, or cluster configuration.
+- Create a dedicated OpenBao AppRole using openbao-snapshot-policy.hcl. Its token may read sys/storage/raft/snapshot and revoke only itself through auth/token/revoke-self; it must not read or modify Transit secrets, policies, other auth methods, or cluster configuration.
 - Use a separate S3 bucket/prefix, S3 access key and Restic password from the medical-file backup repository. Do not combine KMS recovery state and clinical-object backups under one credential set.
 - Install the example environment file as /etc/dental-backup/openbao-backup.env with mode 0600. Inject a short-lived AppRole secret ID and the dedicated S3 credentials from the secret manager; configure BAO_ADDR with HTTPS and BAO_CACERT with the trusted CA. The script exchanges the AppRole credentials for a short-lived read-only token for each backup run, disables the CLI's default token helper (BAO_TOKEN_PATH=/dev/null) so it cannot reuse a cached administrator token, and does not persist the temporary token. TLS verification is mandatory.
 - Initialize the dedicated Restic repository once as an authorized operator. The backup script intentionally refuses to initialize a missing repository.
