@@ -33,4 +33,14 @@ jobs:
       - name: Run encrypted full-backup and PITR restore drill with fake rows only
         env:
           DENTAL_BACKUP_DRILL_CONFIRM: SYNTHETIC_ONLY
+          DENTAL_BACKUP_DRILL_REPORT: ${{ runner.temp }}/pgbackrest-drill-result.json
         run: bash scripts/drill_pgbackrest_synthetic.sh
+
+      - name: Upload machine-readable PITR evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pgbackrest-pitr-evidence
+          path: ${{ runner.temp }}/pgbackrest-drill-result.json
+          if-no-files-found: ignore
+          retention-days: 14
