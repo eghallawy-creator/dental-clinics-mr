@@ -62,7 +62,8 @@ class LabConfigTests(unittest.TestCase):
         self.assertIn("SYNTHETIC_ONLY", restore)
         self.assertIn('com.docker.compose.project', restore)
         self.assertIn('com.docker.compose.volume', restore)
-        self.assertNotIn('SEAWEEDFS_DATA_VOLUME:-', restore)
+        self.assertIn('VOLUME_NAME="dental-seaweedfs-data"', restore)
+        self.assertIn('SEAWEEDFS_DATA_VOLUME:-$VOLUME_NAME', restore)
         self.assertIn('dental-seaweedfs-data', restore)
 
     def test_seaweedfs_receives_approle_not_openbao_root_token(self):
