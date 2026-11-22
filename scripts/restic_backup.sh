@@ -65,6 +65,11 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   line="${line%"${line##*[![:space:]]}"}"
   [[ "$line" == /* && "$line" != "/" ]] ||
     fail "The Restic source list contains a non-absolute or root path."
+  case "$line" in
+    /var/lib/postgresql|/var/lib/postgresql/*|/var/lib/pgbackrest|/var/lib/pgbackrest/*|/var/lib/docker|/var/lib/docker/*|/proc|/proc/*|/sys|/sys/*|/dev|/dev/*|/run|/run/*)
+      fail "A configured Restic source names a protected system/database path."
+      ;;
+  esac
   resolved="$(realpath -e -- "$line")" ||
     fail "A configured Restic source path does not exist."
   case "$resolved" in
