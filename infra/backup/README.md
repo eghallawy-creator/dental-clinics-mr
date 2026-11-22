@@ -196,10 +196,13 @@ failure notification hook:
 - `scripts/pgbackrest_backup.sh full|diff|incr`: start/wait for PostgreSQL, check
   each configured repository, then run the requested backup separately in repo1 and
   repo2 when remote S3 is enabled.
-- `scripts/restic_backup.sh`: back up only absolute paths explicitly listed in
-  `/etc/dental-backup/restic-paths.txt`. It refuses the root directory, PostgreSQL
-  live data, Docker data, and protected kernel/runtime paths. It also requires the
-  Restic password file to be private (no group/world permissions).
+- `scripts/restic_backup_offsite.sh`: the systemd production wrapper for one completed
+  clinical-file export directory and a remote HTTPS S3-compatible Restic repository.
+  It refuses root, PostgreSQL, pgBackRest, Docker and protected kernel/runtime paths,
+  verifies the repository is initialized, and never runs prune/forget.
+- `scripts/restic_backup.sh`: an alternative for multiple explicitly allow-listed
+  absolute source paths in `/etc/dental-backup/restic-paths.txt`. It applies the same
+  database/system path exclusions and requires a private Restic password file.
 - `scripts/backup_alert.sh`: log a failure and optionally send a message to a private
   HTTPS ntfy topic. The message contains only the failed unit, host and timestamp.
 
@@ -222,8 +225,9 @@ grow; monitor the WAL spool, `pg_wal`, free disk and remote health.
 
 1. Place the repository at `/opt/dental-clinics-mr` or edit the unit paths to match
    the deployment.
-2. Create `/etc/dental-backup` with mode 0700. Copy the example files from
-   `infra/backup/env/` there, remove all `REPLACE_...` values, and set mode 0600.
+2. Create `/etc/dental-backup` with mode 0700. Copy the pgBackRest and alert examples
+   from `infra/backup/env/` there, remove all `REPLACE_...` values, and set mode 0600.
+   Use `restic.s3.env.example` as `restic.env` for the systemd off-site export wrapper.
    Set `COMPOSE_PROJECT_NAME` to the exact project name used by the running Dental
    stack; the example `infra` is only the Compose default for this repository.
 3. Set `DENTAL_BACKUP_S3=1` only after provisioning a separate private S3-compatible
@@ -233,9 +237,12 @@ grow; monitor the WAL spool, `pg_wal`, free disk and remote health.
    stanza/check output for both repositories, then run a full backup:
    `sudo /opt/dental-clinics-mr/scripts/pgbackrest_backup.sh full`.
 5. Create `/etc/dental-backup/restic-password` with a separate randomly generated
-   Restic password and mode 0600. Copy `infra/backup/env/restic-paths.example` to
-   `/etc/dental-backup/restic-paths.txt`, then replace its example entries with real,
-   approved external file/export paths; do not point it at PostgreSQL's live data directory.
+   Restic password and mode 0600. In `restic.env`, set `DENTAL_BACKUP_SOURCE_DIR`
+   to a completed, mounted clinical-file export directory and set the remote S3
+   repository/credentials. The systemd timer uses `restic_backup_offsite.sh`; do not
+   point it at PostgreSQL's live data directory. For a multi-path setup instead, use
+   `restic.env.example`, copy `restic-paths.example` to `restic-paths.txt`, and
+   change the service ExecStart to `scripts/restic_backup.sh`.
 6. Install the unit and timer files, then enable the timers only after a successful
    initial backup and a documented restore test:
 
@@ -251,9 +258,9 @@ grow; monitor the WAL spool, `pg_wal`, free disk and remote health.
 8. Run `scripts/pgbackrest_verify.sh` and `scripts/restic_verify.sh` manually before
    relying on the weekly verification timers.
 
-Do not enable the Restic timer until the source-path list points to actual, mounted,
-approved file exports. Do not enable production timers or send patient data to the
-synthetic SeaweedFS CI lab.
+Do not enable the Restic timer until `DENTAL_BACKUP_SOURCE_DIR` points to an actual,
+mounted, approved completed export. Do not enable production timers or send patient
+data to the synthetic SeaweedFS CI lab.
 
 ## Remaining production acceptance gates
 
