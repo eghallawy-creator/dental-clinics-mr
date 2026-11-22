@@ -20,19 +20,19 @@ set -euo pipefail
 printf '%s\n' "$*" >> "$BAO_TEST_LOG"
 [[ "${BAO_TOKEN_PATH:-}" == "/dev/null" ]] || exit 11
 case "$1" in
-  status) exit 0 ;;
+  status) [[ -z "${BAO_TOKEN:-}" ]] || exit 12; exit 0 ;;
   version) printf '%s\n' 'OpenBao v2.7.3' ;;
   write)
-    [[ "$2" == "-format=json" && "$3" == "auth/approle/login" && "$4" == "-" ]] || exit 9
+    [[ "$2" == "-format=json" && "$3" == "auth/approle/login" && "$4" == "-" && -z "${BAO_TOKEN:-}" ]] || exit 9
     cat >/dev/null
     printf '%s\n' '{"auth":{"client_token":"synthetic-read-only-snapshot-token"}}'
     ;;
   operator)
-    [[ "$2" == "raft" && "$3" == "snapshot" && "$4" == "save" && -n "${5:-}" ]] || exit 9
+    [[ "$2" == "raft" && "$3" == "snapshot" && "$4" == "save" && -n "${5:-}" && "${BAO_TOKEN:-}" == "synthetic-read-only-snapshot-token" ]] || exit 9
     printf '%s\n' 'synthetic OpenBao raft snapshot' > "$5"
     ;;
   token)
-    [[ "$2" == "revoke" && "$3" == "-self" ]] || exit 9
+    [[ "$2" == "revoke" && "$3" == "-self" && "${BAO_TOKEN:-}" == "synthetic-read-only-snapshot-token" ]] || exit 9
     ;;
   *) printf 'unexpected bao command: %s\n' "$*" >&2; exit 8 ;;
 esac
@@ -42,7 +42,7 @@ chmod 0755 "$work/bin/bao"
 cat > "$work/bin/restic" <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ -n "${AWS_PROFILE:-}" || -n "${AWS_DEFAULT_PROFILE:-}" || -n "${AWS_ENDPOINT_URL:-}" || -n "${AWS_ENDPOINT_URL_S3:-}" || -n "${AWS_SESSION_TOKEN:-}" ]]; then
+if [[ -n "${AWS_PROFILE:-}" || -n "${AWS_DEFAULT_PROFILE:-}" || -n "${AWS_ENDPOINT_URL:-}" || -n "${AWS_ENDPOINT_URL_S3:-}" || -n "${AWS_SESSION_TOKEN:-}" || -n "${BAO_TOKEN:-}" || -n "${BAO_SECRET_ID:-}" || -n "${BAO_ROLE_ID:-}" ]]; then
   printf '%s\n' 'ambient AWS profile/endpoint/session token leaked into Restic process' >&2
   exit 10
 fi
