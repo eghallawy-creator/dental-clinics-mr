@@ -54,7 +54,7 @@ for name, block in streams.items():
     if "auto_subscribe: true" not in block or "query: |" not in block:
         raise SystemExit(f"FAIL: {name} must be an auto-subscribed SQL stream")
     if not re.search(
-        r"""WHERE\s+"ClinicId"\s*=\s*auth\.parameter\(\s*'clinic_id'\s*\)""",
+        r"""WHERE\s+CAST\(\s*"ClinicId"\s+AS\s+TEXT\s*\)\s*=\s*auth\.parameter\(\s*'clinic_id'\s*\)""",
         block,
         re.IGNORECASE | re.DOTALL,
     ):
