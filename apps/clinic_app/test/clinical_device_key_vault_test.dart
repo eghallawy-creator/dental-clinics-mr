@@ -32,6 +32,19 @@ void main() {
     expect(first.databaseKey.length, greaterThanOrEqualTo(43));
   });
 
+  test('device proof key is separate from the database key and remains stable', () async {
+    final store = MemoryClinicalSecretStore();
+    final vault = ClinicalDeviceKeyVault(store);
+    final keys = await vault.loadOrCreate(databaseFileExists: false);
+
+    final proofKey = await vault.loadOrCreateDeviceSecret();
+    final repeated = await vault.loadOrCreateDeviceSecret();
+
+    expect(proofKey, repeated);
+    expect(proofKey, isNot(keys.databaseKey));
+    expect(proofKey.length, greaterThanOrEqualTo(43));
+  });
+
   test('encrypted recovery bundle restores the same DB key on a new device', () async {
     final originalVault = ClinicalDeviceKeyVault(MemoryClinicalSecretStore());
     final original = await originalVault.loadOrCreate(databaseFileExists: false);
