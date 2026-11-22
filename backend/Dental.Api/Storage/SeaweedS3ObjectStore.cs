@@ -115,8 +115,10 @@ public sealed class SeaweedS3ObjectStore(
     {
         try
         {
+            // Reads are restricted to the clean namespace. Quarantined bytes
+            // are never returned by the object-store read contract.
             var response = await client.GetObjectAsync(_options.Bucket,
-                BuildKey(clinicId, fileId, quarantined: true), cancellationToken);
+                BuildKey(clinicId, fileId, quarantined: false), cancellationToken);
             return new ClinicObjectRead(response);
         }
         catch (AmazonS3Exception ex) when (
@@ -131,14 +133,33 @@ public sealed class SeaweedS3ObjectStore(
     {
         var source = BuildKey(clinicId, fileId, quarantined: true);
         var destination = BuildKey(clinicId, fileId, quarantined: false);
-        await client.CopyObjectAsync(new CopyObjectRequest
+
+        // Promotion is safe to retry: if the destination already exists after
+        // an interrupted copy/delete sequence, only finish quarantine cleanup.
+        var destinationExists = false;
+        try
         {
-            SourceBucket = _options.Bucket,
-            SourceKey = source,
-            DestinationBucket = _options.Bucket,
-            DestinationKey = destination,
-            MetadataDirective = S3MetadataDirective.COPY
-        }, cancellationToken);
+            await client.GetObjectMetadataAsync(_options.Bucket, destination, cancellationToken);
+            destinationExists = true;
+        }
+        catch (AmazonS3Exception ex) when (
+            ex.StatusCode == System.Net.HttpStatusCode.NotFound || ex.ErrorCode == "NoSuchKey")
+        {
+            // First promotion attempt; destination does not exist yet.
+        }
+
+        if (!destinationExists)
+        {
+            await client.CopyObjectAsync(new CopyObjectRequest
+            {
+                SourceBucket = _options.Bucket,
+                SourceKey = source,
+                DestinationBucket = _options.Bucket,
+                DestinationKey = destination,
+                MetadataDirective = S3MetadataDirective.COPY
+            }, cancellationToken);
+        }
+
         await client.DeleteObjectAsync(_options.Bucket, source, cancellationToken);
     }
 
