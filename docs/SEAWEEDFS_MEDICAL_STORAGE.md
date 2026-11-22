@@ -17,8 +17,8 @@ The source snapshot's `weed/command/mini.go` exposes `-s3.encryptVolumeData`, `-
 - Upload route: `POST /api/v1/patients/{patientId}/medical-files`. It expects a raw binary request body, `X-Operation-Id`, `X-File-Name` and a matching `Content-Type`. Max size: 64 MiB. Accepted signatures: PNG, JPEG, PDF and DICOM (DICM preamble).
 - List route: `GET /api/v1/patients/{patientId}/medical-files`. It returns metadata only and never returns object keys.
 - Download route: `GET /api/v1/patients/{patientId}/medical-files/{fileId}`. It checks tenant+patient metadata before object access, verifies byte length and SHA-256, and sends `no-store` / `nosniff` headers.
-- Upload requests ask S3 for SSE-S3 AES256. The lab supplies a KEK and wrapping passphrase; CI runs a synthetic put/head/get/delete round-trip and checks the S3 encryption response. The dedicated runtime workflow starts the pinned SeaweedFS 4.54 image and performs an authenticated bucket check plus synthetic put/head/get/delete.
-- A transaction compensation hook deletes a successfully uploaded object if the metadata transaction returns an error or fails to commit. A process/power loss between object upload and DB commit can still leave an orphan; a durable reconciliation worker is not implemented.
+- Upload requests ask S3 for SSE-S3 AES256, and the API refuses the write/read path unless SeaweedFS confirms AES256 in the S3 response. The lab supplies a KEK and wrapping passphrase; CI runs a synthetic put/head/get/delete round-trip and checks the S3 encryption response. The dedicated runtime workflow starts the pinned SeaweedFS 4.54 image and performs an authenticated bucket check plus synthetic put/head/get/delete.
+- A transaction compensation hook is registered before the S3 PUT so ambiguous network failures are also followed by a best-effort delete; it removes the object if the metadata transaction returns an error or fails to commit. A process/power loss between object upload and DB commit can still leave an orphan; a durable reconciliation worker is not implemented.
 
 ## Local synthetic lab
 
