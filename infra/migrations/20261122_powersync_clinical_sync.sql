@@ -49,7 +49,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS "UX_SyncOperationReceipts_Clinic_Device_Client
     ON "SyncOperationReceipts" ("ClinicId", "DeviceId", "ClientId", "ClientOperationId");
 -- A stable operation UUID is clinic-global so replay from a replacement
 -- device cannot apply the same clinical mutation twice.
-DO $
+DO $receipt_guard$
 BEGIN
     IF EXISTS (
         SELECT 1
@@ -59,7 +59,7 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'Duplicate clinic operation receipts require manual reconciliation before PowerSync migration';
     END IF;
-END $;
+END $receipt_guard$;
 
 DROP INDEX IF EXISTS "UX_SyncOperationReceipts_Clinic_Device_Operation";
 CREATE UNIQUE INDEX IF NOT EXISTS "UX_SyncOperationReceipts_Clinic_Operation"
