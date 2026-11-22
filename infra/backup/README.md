@@ -65,7 +65,7 @@ verifies the full/differential/incremental backup chain and that PITR includes t
 
     export DENTAL_DB_PASSWORD='Synthetic-Only-Database-Password'
     export PGBACKREST_REPO1_CIPHER_PASS='Synthetic-Only-Encryption-Passphrase-At-Least-32-Bytes'
-    DENTAL_BACKUP_DRILL_CONFIRM=SYNTHETIC_ONLY scripts/drill_pgbackrest_synthetic.sh
+    DENTAL_BACKUP_DRILL_CONFIRM=SYNTHETIC_ONLY bash scripts/drill_pgbackrest_synthetic.sh
 
 The script refuses to run without the explicit `SYNTHETIC_ONLY` confirmation. It never
 reads the application database, patient directories, or real medical files. The CI
@@ -75,8 +75,15 @@ Restic's separate synthetic file drill verifies repository encryption, a full
 `check --read-data`, restore and SHA-256 equality. CI installs pinned Restic 0.20.0,
 verifies the SHA256SUMS signature using the pinned upstream signing-key fingerprint,
 then verifies the release asset against that authenticated checksum manifest.
-Both CI drills upload short-retention, machine-readable JSON evidence when the
-restore assertions complete; reports contain synthetic metadata and hashes only.
+Run the local Restic fixture drill with an installed Restic binary:
+
+    DENTAL_RESTIC_DRILL_CONFIRM=SYNTHETIC_ONLY bash scripts/drill_restic_synthetic.sh
+
+CI also runs separate encrypted S3-compatible SeaweedFS drills for pgBackRest repo2
+and Restic, each restoring to an isolated target and verifying the recovered markers
+or file hashes. All four CI drills upload short-retention, machine-readable JSON
+evidence when their restore assertions complete; reports contain synthetic metadata,
+backup/snapshot IDs, timings and hashes only — never credentials or patient data.
 
 ## Production architecture requirements — not yet configured
 
