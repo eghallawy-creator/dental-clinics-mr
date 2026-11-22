@@ -84,7 +84,22 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if git diff --name-only "$base" "$GITHUB_SHA" | grep -Eq '^(infra/backup/|infra/compose[.]yaml$|scripts/(drill_pgbackrest|drill_pgbackrest_s3|drill_restic|drill_restic_s3|pgbackrest_backup|pgbackrest_verify|restic_backup|restic_verify|restic_backup_offsite|restic_init_offsite|backup_alert|test_restic_backup))|^[.]github/workflows/(pgbackrest-synthetic|restic-synthetic)[.]yml$'; then
+          if git diff --name-only "$base" "$GITHUB_SHA" | grep -Eq '^(infra/backup/|infra/compose[.]yaml$|scripts/(backup_.*|drill_(pgbackrest|restic).*|pgbackrest_.*|restic_.*|test_(restic|openbao_snapshot_backup|offsite_s3_host).*|validate_offsite_s3_host[.]py))|^[.]github/workflows/(pgbackrest-synthetic|restic-synthetic)[.]yml
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  pgbackrest-synthetic:
+    needs: backup-changes
+    if: needs.backup-changes.outputs.changed == 'true'
+    uses: ./.github/workflows/pgbackrest-synthetic.yml
+
+  restic-synthetic:
+    needs: backup-changes
+    if: needs.backup-changes.outputs.changed == 'true'
+    uses: ./.github/workflows/restic-synthetic.yml
+; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"
