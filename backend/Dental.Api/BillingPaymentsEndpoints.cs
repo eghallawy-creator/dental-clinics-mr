@@ -8,6 +8,19 @@ public static class BillingPaymentsEndpoints
 {
     public static IEndpointRouteBuilder MapBillingPayments(this IEndpointRouteBuilder api)
     {
+        // Separate billing picker preserves the clinical endpoint's role boundary.
+        api.MapGet("/billing/patient-options", async (ClaimsPrincipal user, DentalDb db) =>
+        {
+            var clinic = Security.Clinic(user);
+            var tenant = clinic.ToString("D");
+            var patients = await db.Patients.AsNoTracking().Where(p => p.TenantId == tenant)
+                .OrderBy(p => p.Name).ThenBy(p => p.Id).Take(100)
+                .Select(p => new { p.Id, p.Name }).ToListAsync();
+            Security.Audit(db, user, "billing.patient_options.read", "patient_directory", clinic);
+            await db.SaveChangesAsync();
+            return Results.Ok(patients);
+        }).RequireAuthorization("billing");
+
         api.MapGet("/invoices", async (ClaimsPrincipal user, DentalDb db) =>
         {
             var tenant = Security.Clinic(user).ToString("D");
