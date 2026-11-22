@@ -24,6 +24,12 @@ var migratorConnection=config.GetConnectionString("Migrator");
 var bootstrapDbOptions=string.IsNullOrWhiteSpace(migratorConnection)
     ? null
     : new DbContextOptionsBuilder<DentalDb>().UseNpgsql(migratorConnection).Options;
+// Schema creation uses dental_migrator. Demo seed operations use dental_app and
+// signed platform/clinic contexts so FORCE RLS is exercised rather than bypassed.
+var appDbOptions=new DbContextOptionsBuilder<DentalDb>()
+    .UseNpgsql(connection)
+    .AddInterceptors(new TenantCommandGuardInterceptor())
+    .Options;
 var systemTenant=new TenantInfo {Id="dental-system-directory",Identifier="dental-system-directory",Name="Directory/bootstrap context"};
 builder.Services.AddMultiTenant<TenantInfo>()
     .WithClaimStrategy("clinic_id")
@@ -33,8 +39,6 @@ builder.Services.AddDbContext<DentalDb>(o=>{
     o.AddInterceptors(new TenantCommandGuardInterceptor());
 });
 builder.Services.AddScoped<ClinicRlsTransactionFilter>();
-builder.Services.AddSingleton<IPasswordHasher<StaffUser>,PasswordHasher<StaffUser>>();
-builder.Services.AddSingleton<IPasswordHasher<PlatformAdmin>,PasswordHasher<PlatformAdmin>>();
 builder.Services.AddSingleton<IMedicalObjectStore>(sp => MedicalObjectStoreFactory.Create(
     sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IHostEnvironment>()));
 builder.Services.AddOptions<MedicalFileScannerOptions>()
@@ -46,6 +50,8 @@ builder.Services.AddOptions<MedicalFileScannerOptions>()
         "MedicalFileScanner host, port or timeout settings are invalid.")
     .ValidateOnStart();
 builder.Services.AddSingleton<IMedicalFileScanner, ClamAvMedicalFileScanner>();
+builder.Services.AddSingleton<IPasswordHasher<StaffUser>,PasswordHasher<StaffUser>>();
+builder.Services.AddSingleton<IPasswordHasher<PlatformAdmin>,PasswordHasher<PlatformAdmin>>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o=>{
     o.MapInboundClaims=false;
     o.TokenValidationParameters=new TokenValidationParameters{
@@ -73,8 +79,6 @@ builder.Services.AddRateLimiter(o=>{
 });
 builder.Services.AddProblemDetails();
 var app=builder.Build();
-// Fail fast on incomplete or insecure medical storage configuration, without exposing S3 credentials to clients.
-_ = app.Services.GetRequiredService<IMedicalObjectStore>();
 if(!app.Environment.IsDevelopment())app.UseHsts();
 app.UseExceptionHandler();
 app.UseRateLimiter();
@@ -95,8 +99,7 @@ if(args.Contains("--ensure-demo-schema")){
 if(args.Contains("--bootstrap-demo")){
     if(!app.Environment.IsDevelopment()||config["DENTAL_DEMO_SCHEMA"]!="true")
         throw new InvalidOperationException("Demo bootstrap only");
-    var options=bootstrapDbOptions??throw new InvalidOperationException(
-        "Set ConnectionStrings__Migrator for the one-time demo bootstrap");
+    var options=appDbOptions;
     var email=config["DENTAL_BOOTSTRAP_EMAIL"]?.Trim().ToUpperInvariant();
     var pw=config["DENTAL_BOOTSTRAP_PASSWORD"];
     if(string.IsNullOrEmpty(email)||string.IsNullOrEmpty(pw)||pw.Length<12)
@@ -145,8 +148,7 @@ if(args.Contains("--bootstrap-demo")){
 if(args.Contains("--bootstrap-platform-admin")){
     if(!app.Environment.IsDevelopment()||config["DENTAL_DEMO_SCHEMA"]!="true")
         throw new InvalidOperationException("Platform-admin bootstrap is Development-only");
-    var options=bootstrapDbOptions??throw new InvalidOperationException(
-        "Set ConnectionStrings__Migrator for the one-time platform-admin bootstrap");
+    var options=appDbOptions;
     var email=config["DENTAL_PLATFORM_ADMIN_EMAIL"]?.Trim().ToUpperInvariant();
     var password=config["DENTAL_PLATFORM_ADMIN_PASSWORD"];
     var displayName=config["DENTAL_PLATFORM_ADMIN_NAME"]?.Trim();
@@ -436,11 +438,11 @@ api.MapPost("/payments",async(CreatePayment input,ClaimsPrincipal user,DentalDb 
     return Results.Created("/api/v1/invoices",new{payment.Id,repeated=false});
 }).RequireAuthorization("billing").WithMetadata(new TenantTransactionMetadata(IsolationLevel.Serializable));
 
+api.MapStaffRoutes();
+api.MapSchedulingResources();
 api.MapMedicalFiles();
 api.MapAppointmentWorkflow();
 api.MapBillingDetails();
-api.MapStaffRoutes();
-api.MapSchedulingResources();
 api.MapLabCases();
 api.MapSyntheticImages();
 api.MapClinicalModules();
@@ -448,6 +450,8 @@ api.MapAuditEvents();
 api.MapMedicalAlerts();
 api.MapPlatformAdminRoutes();
 api.MapFhirPreview();
+// Validate enabled storage configuration only for the serving API, not one-time bootstrap commands.
+_ = app.Services.GetRequiredService<IMedicalObjectStore>();
 await RlsStartupGuard.VerifyAsync(connection,app.Logger);
 app.Run();
 public sealed record Login(string Email,string Password);
