@@ -82,4 +82,29 @@ public sealed class MedicationRequestRulesTests
         Assert.True(MedicationRequestRules.Matches(stored, input));
         Assert.False(MedicationRequestRules.Matches(stored, input with { MedicationName = "DIFFERENT DRUG" }));
     }
+    [Fact]
+    public void PrintProjectionRequiresActiveSignedAndUnexpiredPrescription()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var request = new MedicationRequest
+        {
+            Status = "active",
+            SignedAt = now.AddMinutes(-1),
+            ValidUntil = now.AddDays(1)
+        };
+
+        Assert.True(MedicationRequestRules.CanPrint(request, now));
+
+        request.ValidUntil = now.AddSeconds(-1);
+        Assert.False(MedicationRequestRules.CanPrint(request, now));
+
+        request.ValidUntil = now.AddDays(1);
+        request.SignedAt = null;
+        Assert.False(MedicationRequestRules.CanPrint(request, now));
+
+        request.SignedAt = now;
+        request.Status = "cancelled";
+        Assert.False(MedicationRequestRules.CanPrint(request, now));
+    }
+
 }
