@@ -103,6 +103,7 @@ void main() {
       final database = ClinicalOfflineDatabase(
         path: ClinicalOfflineDatabase.testFilePath(folder),
         keyVault: ClinicalDeviceKeyVault(MemoryClinicalSecretStore()),
+        authorizeOpen: () async {},
       );
       await database.open();
       await insertFakePatient(database);
@@ -158,6 +159,7 @@ void main() {
       final database = ClinicalOfflineDatabase(
         path: ClinicalOfflineDatabase.testFilePath(folder),
         keyVault: ClinicalDeviceKeyVault(MemoryClinicalSecretStore()),
+        authorizeOpen: () async {},
       );
       await database.open();
       await insertFakePatient(database);
