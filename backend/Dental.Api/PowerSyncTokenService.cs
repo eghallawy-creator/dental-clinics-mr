@@ -73,6 +73,7 @@ public sealed class PowerSyncTokenService
             new Claim("device_id", deviceId.ToString("D")),
             new Claim("role", role),
             new Claim("scope", "sync"),
+            new Claim(JwtRegisteredClaimNames.Iat, issued.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64),
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("D"))
         };
         var jwt = new JwtSecurityToken(
