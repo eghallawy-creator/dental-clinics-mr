@@ -302,12 +302,13 @@ finance_triggers = run_psql(admin_url, """
 SELECT count(*)
 FROM pg_trigger
 WHERE NOT tgisinternal AND (
-    (tgrelid='public."JournalLines"'::regclass AND tgname='dental_guard_journal_line')
+    (tgrelid='public."LedgerAccounts"'::regclass AND tgname='dental_guard_ledger_account')
+    OR (tgrelid='public."JournalLines"'::regclass AND tgname='dental_guard_journal_line')
     OR (tgrelid='public."JournalEntries"'::regclass AND tgname='dental_guard_journal_entry_update')
     OR (tgrelid='public."FiscalPeriods"'::regclass AND tgname='dental_guard_fiscal_period_update')
 )
 """)
-assert finance_triggers == "3", finance_triggers
+assert finance_triggers == "4", finance_triggers
 print("PASS: database posting, reversal, immutability and period triggers are installed")
 
 finance_privileges = run_psql(admin_url, """
@@ -481,6 +482,7 @@ entry_a = str(uuid.uuid4())
 
 def insert_period(clinic, period_id, code):
     run_psql(admin_url, f"""
+SELECT set_config('app.actor_role','owner',true);
 INSERT INTO public."FiscalPeriods"
     ("Id","ClinicId","Code","StartsOn","EndsOn","Status","Version","CreatedAt","UpdatedAt")
 VALUES
@@ -489,6 +491,7 @@ VALUES
 
 def insert_ledger_account(clinic, account_id, code):
     run_psql(admin_url, f"""
+SELECT set_config('app.actor_role','owner',true);
 INSERT INTO public."LedgerAccounts"
     ("Id","ClinicId","Code","Name","AccountClass","NormalBalance","PcmVersion",
      "IsPostable","Active","CreatedAt","UpdatedAt")
@@ -502,6 +505,7 @@ insert_ledger_account(clinic_a, account_a, "RLS-CASH-A")
 insert_ledger_account(clinic_b, account_b, "RLS-CASH-B")
 
 run_psql(admin_url, f"""
+SELECT set_config('app.actor_role','owner',true);
 INSERT INTO public."JournalEntries"
     ("Id","ClinicId","FiscalPeriodId","OperationId","EntryNumber","AccountingDate",
      "Description","SourceType","CreatedBy")
