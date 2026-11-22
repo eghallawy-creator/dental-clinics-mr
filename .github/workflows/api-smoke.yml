@@ -109,6 +109,9 @@ jobs:
           set -a
           . infra/seaweedfs-lab/.env
           set +a
+          echo "::add-mask::$OPENBAO_ROOT_TOKEN"
+          echo "::add-mask::$DENTAL_S3_ACCESS_KEY"
+          echo "::add-mask::$DENTAL_S3_SECRET_KEY"
           cat infra/seaweedfs-lab/.env >> "$GITHUB_ENV"
           {
             echo "MedicalStorage__AccessKey=$DENTAL_S3_ACCESS_KEY"
