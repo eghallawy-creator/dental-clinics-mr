@@ -10,7 +10,6 @@ on:
       - "scripts/**"
       - ".github/workflows/mobile-app-qa.yml"
       - "Gemfile"
-      - "docs/MOBILE*"
   workflow_dispatch:
 
 permissions:
