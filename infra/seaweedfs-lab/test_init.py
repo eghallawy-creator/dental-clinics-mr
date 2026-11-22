@@ -19,6 +19,9 @@ class LabConfigTests(unittest.TestCase):
             self.assertIn("SEAWEEDFS_IMAGE=chrislusf/seaweedfs:4.00", data)
             self.assertNotIn("DENTAL_S3_SECRET_KEY=admin", data)
             self.assertEqual(data.count("DENTAL_S3_SECRET_KEY="), 1)
+            self.assertEqual(data.count("DENTAL_S3_SSE_KEK="), 1)
+            self.assertEqual(data.count("DENTAL_S3_SSE_KEK_PASSPHRASE="), 1)
+            self.assertRegex(data, r"DENTAL_S3_SSE_KEK=[a-f0-9]{64}")
             with self.assertRaises(FileExistsError):
                 module.make_env("chrislusf/seaweedfs:4.00", folder)
             if os.name == "posix":
