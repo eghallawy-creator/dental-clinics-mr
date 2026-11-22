@@ -22,7 +22,7 @@ plus PostgreSQL row-level security as the database boundary. The ordered RLS bou
 - The shared clinic directory permits a clinic to resolve only its own row.
   Platform administrators can view/update clinic metadata, but not clinical rows.
 - PlatformAdmins, PlatformAuditEvents, SubscriptionPlans and ClinicSubscriptions require a valid signed platform-admin context bound in PostgreSQL to the reserved all-zero platform tenant ID; a platform_admin role signed for an ordinary clinic ID is rejected.
-- Platform admins may INSERT a first clinic owner during provisioning, but the Staff policy's USING predicate remains clinic-scoped, so platform admins cannot SELECT, UPDATE or DELETE cross-clinic Staff rows. A boolean-only SECURITY DEFINER function checks duplicate email in a signed platform context.
+- Platform admins may INSERT a first clinic owner during provisioning, but the Staff policy's USING predicate remains clinic-scoped, so platform admins cannot SELECT, UPDATE or DELETE cross-clinic Staff rows. Boolean-only SECURITY DEFINER functions check duplicate email and first-owner eligibility; the latter requires a transaction-local target clinic and no existing Staff row.
 - Composite foreign keys include ClinicId, preventing cross-clinic references
   even when an attacker supplies a valid ID belonging to another clinic.
 
@@ -38,7 +38,7 @@ staff and clinic provisioning, subscription assignment/cancellation, appointment
 - `dental_migrator`: owns schema objects and applies migrations.
 - `dental_app`: runtime login only; no SUPERUSER, BYPASSRLS, ownership,
   schema CREATE or membership in privileged roles.
-- `dental_auth_definer`: NOLOGIN BYPASSRLS; column-level reads and six
+- `dental_auth_definer`: NOLOGIN BYPASSRLS; column-level reads and seven
   fixed-search-path SECURITY DEFINER functions for HMAC context validation,
   secret-presence checks, exact-email login lookup, platform-only grouped staff
   counts and a boolean-only platform duplicate-email check. Their search path pins `pg_temp` last.
