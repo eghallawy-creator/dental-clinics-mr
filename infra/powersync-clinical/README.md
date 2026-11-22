@@ -95,7 +95,10 @@ timestamped HMAC request.
   storage workflow; do not add binary images to these streams by default.
 
 The query names and PascalCase source identifiers reflect the current EF Core
-model conventions. They must be checked against a real PostgreSQL schema
+model conventions. Every source table has an explicit lowercase alias matching
+the Flutter SQLite schema (for example, `FROM "Patients" AS patients`). The
+accountant-only patient-name stream deliberately shares the `patients` alias.
+The queries must be checked against a real PostgreSQL schema
 created by reviewed migrations before enabling replication. The current
 repository still lacks a production migration baseline.
 
