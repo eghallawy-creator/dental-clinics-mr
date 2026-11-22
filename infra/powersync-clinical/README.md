@@ -116,9 +116,10 @@ Still required before clinical use:
    twelve example SQL queries against the actual CI PostgreSQL schema for two
    clinics and five roles, using a test-only auth.parameter() shim. The actual
    PowerSync Service config still needs a Service-side validation run.
-2. Wire the ClinicalSyncSession coordinator into the existing Flutter
-   login/logout screens and lock the clinical workspace after a device-revoked
-   response. Automated tests currently use synthetic records only.
+2. Build the Flutter app with
+   --dart-define=POWER_SYNC_ENDPOINT=https://your-private-powersync-host and
+   validate login, offline restart, expiry, logout and device-revocation flows
+   on Android, iOS and Windows. Automated tests currently use synthetic data.
 3. Expand API-backed upload transactions to appointments, visits, billing,
    alerts, odontogram, treatment plans and laboratory cases, each with
    domain-specific idempotency and conflict rules.
