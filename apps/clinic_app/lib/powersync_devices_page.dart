@@ -96,7 +96,25 @@ class _PowerSyncDevicesPageState extends State<PowerSyncDevicesPage> {
         notice = 'تم تسجيل هذا الجهاز والتحقق من إصدار رمز قصير الأجل.';
       });
     } catch (exception) {
-      if (mounted) setState(() { error = exception.toString(); });
+      String? localId;
+      List<Map<String, dynamic>>? latestRows;
+      try {
+        localId = await deviceIds.read(widget.staffId);
+      } catch (_) {
+        // Preserve the original credential error.
+      }
+      try {
+        latestRows = await widget.api.list('/api/v1/sync/devices');
+      } catch (_) {
+        // The device list may also be unavailable while offline.
+      }
+      if (mounted) {
+        setState(() {
+          currentDeviceId = localId;
+          if (latestRows != null) devices = latestRows;
+          error = exception.toString();
+        });
+      }
     } finally {
       if (mounted) setState(() { loading = false; });
     }
