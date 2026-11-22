@@ -14,6 +14,7 @@ CADDY = PRODUCTION / "Caddyfile.example"
 README = PRODUCTION / "README.md"
 LAUNCH_GATES = ROOT / "docs" / "PRODUCTION_LAUNCH_GATES.md"
 HOST_RUNBOOK = PRODUCTION / "UBUNTU_24_04_HOST_RUNBOOK.md"
+HOST_PREFLIGHT = PRODUCTION / "host_preflight.py"
 UAT_PLAN = ROOT / "docs" / "PILOT_UAT_TEST_PLAN.md"
 PRIVACY_TEMPLATE = ROOT / "docs" / "PRIVACY_IMPACT_ASSESSMENT_TEMPLATE.md"
 RELEASE_RUNBOOK = PRODUCTION / "RELEASE_AND_ROLLBACK_RUNBOOK.md"
@@ -26,6 +27,7 @@ class ProductionReferenceSafetyTests(unittest.TestCase):
         cls.readme = README.read_text(encoding="utf-8")
         cls.gates = LAUNCH_GATES.read_text(encoding="utf-8")
         cls.host = HOST_RUNBOOK.read_text(encoding="utf-8")
+        cls.preflight = HOST_PREFLIGHT.read_text(encoding="utf-8")
         cls.uat = UAT_PLAN.read_text(encoding="utf-8")
         cls.privacy = PRIVACY_TEMPLATE.read_text(encoding="utf-8")
         cls.release = RELEASE_RUNBOOK.read_text(encoding="utf-8")
@@ -68,6 +70,14 @@ class ProductionReferenceSafetyTests(unittest.TestCase):
         self.assertIn("root-equivalent", self.host)
         self.assertIn("80/443", self.host)
         self.assertIn("PostgreSQL 5432", self.host)
+
+
+    def test_host_preflight_is_read_only_and_checks_published_ports(self):
+        self.assertIn("Read-only production host preflight", self.preflight)
+        self.assertIn('"docker", "ps"', self.preflight)
+        self.assertIn("parse_docker_published_ports", self.preflight)
+        self.assertNotIn('"ufw", "allow"', self.preflight)
+        self.assertNotIn('"docker", "compose", "up"', self.preflight)
 
     def test_uat_uses_synthetic_data_and_checks_tenant_isolation(self):
         self.assertIn("synthetic", self.uat.lower())
