@@ -116,6 +116,7 @@ class _DentalAppState extends State<DentalApp> {
       powerSyncEndpoint: _powerSyncEndpoint.trim(),
     );
     clinicalSession = session;
+    await session.resumeOnlineSync();
     return session;
   }
 
