@@ -4,7 +4,7 @@ set -euo pipefail
 : "${RESTIC_REPOSITORY:?Set RESTIC_REPOSITORY}"
 : "${RESTIC_PASSWORD_FILE:?Set RESTIC_PASSWORD_FILE}"
 restic version | grep -F "restic 0.20.0" >/dev/null || {
-  printf '%s\\n' 'The production verification unit requires Restic 0.20.0.' >&2
+  printf '%s\n' 'The production verification unit requires Restic 0.20.0.' >&2
   exit 2
 }
 [[ -f "$RESTIC_PASSWORD_FILE" && -r "$RESTIC_PASSWORD_FILE" ]] || {
