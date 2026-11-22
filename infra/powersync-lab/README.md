@@ -21,7 +21,7 @@ vendor the service monorepo.
   `127.0.0.1:8088`, the service has a liveness healthcheck, and the stack is
   opt-in under the `powersync-lab` Compose profile.
 - Flutter E2E tests use `ConnectRequest.downloadOnly` and an encrypted
-  `sqlite3mc` database. The test asserts that owners and a dentist in clinic A
+  `sqlite3mc` database. The test asserts that owners, a dentist and an assistant in clinic A
   receive clinic A's synthetic patient summary, clinic B receives only its own,
   and an accountant in clinic A receives no rows. Each client can still read
   its permitted cache after disconnect.
