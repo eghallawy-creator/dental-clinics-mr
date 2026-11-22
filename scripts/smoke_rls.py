@@ -46,12 +46,26 @@ assert clinic_a != clinic_b, "CI fixture clinics must be distinct"
 
 role = run_psql(app_url, """
 SELECT current_user || '|' ||
-       rolsuper::text || '|' || rolbypassrls::text || '|' ||
-       has_schema_privilege(current_user, 'public', 'CREATE')::text
-FROM pg_roles WHERE rolname = current_user
+       r.rolsuper::text || '|' || r.rolbypassrls::text || '|' ||
+       r.rolcreatedb::text || '|' || r.rolcreaterole::text || '|' ||
+       r.rolreplication::text || '|' || r.rolcanlogin::text || '|' ||
+       r.rolinherit::text || '|' ||
+       has_schema_privilege(current_user, 'public', 'CREATE')::text || '|' ||
+       has_database_privilege(current_user, current_database(), 'CREATE')::text || '|' ||
+       EXISTS (
+           SELECT 1
+           FROM pg_roles candidate
+           WHERE candidate.rolname <> current_user
+             AND pg_has_role(current_user, candidate.oid, 'MEMBER')
+       )::text || '|' ||
+       pg_has_role(
+           current_user,
+           (SELECT datdba FROM pg_database WHERE datname = current_database()),
+           'MEMBER')::text
+FROM pg_roles r WHERE r.rolname = current_user
 """)
-assert role == "dental_app|false|false|false", role
-print("PASS: API connects with least-privilege dental_app role")
+assert role == "dental_app|false|false|false|false|false|true|false|false|false|false|false", role
+print("PASS: API role has no elevated attributes, database/schema CREATE, ownership or role memberships")
 
 protected_policy_shape = run_psql(admin_url, """
 SELECT count(*)
@@ -305,6 +319,25 @@ WHERE "Id" = '{receipt_a}';
 COMMIT;
 """, expect_success=False)
 print("PASS: sync receipts are append-only for the API role")
+
+# Audit history and sync receipts must not be mutable or truncatable by the API.
+for table in ("Audit", "PlatformAuditEvents", "SyncOperationReceipts"):
+    run_psql(
+        app_url,
+        f'UPDATE public."{table}" SET "Id" = "Id" WHERE false',
+        expect_success=False,
+    )
+    run_psql(
+        app_url,
+        f'DELETE FROM public."{table}" WHERE false',
+        expect_success=False,
+    )
+    run_psql(
+        app_url,
+        f'TRUNCATE TABLE public."{table}"',
+        expect_success=False,
+    )
+print("PASS: Audit, PlatformAuditEvents and SyncOperationReceipts reject UPDATE, DELETE and TRUNCATE")
 
 assert run_psql(migrator_url, 'SELECT count(*) FROM public."Patients"') == "0"
 print("PASS: FORCE ROW LEVEL SECURITY also applies to the table owner without tenant context")
