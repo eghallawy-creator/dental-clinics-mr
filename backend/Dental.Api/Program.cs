@@ -105,8 +105,6 @@ var app=builder.Build();
 // Must run before HSTS, authentication and endpoint execution so Request.IsHttps
 // reflects TLS termination only when the request came from an explicitly trusted proxy.
 app.UseForwardedHeaders();
-// Fail fast on invalid storage endpoint, encryption mode, credentials or staging settings.
-_ = app.Services.GetRequiredService<IMedicalObjectStore>();
 MedicalTusUploadEndpoints.ValidateStagingConfiguration(
     app.Configuration, app.Services.GetRequiredService<IWebHostEnvironment>());
 if(!app.Environment.IsDevelopment())app.UseHsts();
