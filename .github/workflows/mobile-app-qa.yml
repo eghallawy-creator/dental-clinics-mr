@@ -84,9 +84,9 @@ jobs:
           MAESTRO_SHA256="54dbb0716425626604973cbb374c585ca30272375d9ce15177a1152765ddd9d7"
           curl -fL --retry 3 --retry-delay 2 "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-${MAESTRO_VERSION}/maestro.zip" -o "$RUNNER_TEMP/maestro.zip"
           if command -v sha256sum >/dev/null 2>&1; then
-            printf '%s  %s\\n' "$MAESTRO_SHA256" "$RUNNER_TEMP/maestro.zip" | sha256sum --check
+            printf '%s  %s\n' "$MAESTRO_SHA256" "$RUNNER_TEMP/maestro.zip" | sha256sum --check
           else
-            printf '%s  %s\\n' "$MAESTRO_SHA256" "$RUNNER_TEMP/maestro.zip" | shasum -a 256 --check
+            printf '%s  %s\n' "$MAESTRO_SHA256" "$RUNNER_TEMP/maestro.zip" | shasum -a 256 --check
           fi
           mkdir -p "$HOME/.maestro"
           unzip -q "$RUNNER_TEMP/maestro.zip" -d "$HOME/.maestro"
@@ -184,9 +184,9 @@ jobs:
           MAESTRO_SHA256="54dbb0716425626604973cbb374c585ca30272375d9ce15177a1152765ddd9d7"
           curl -fL --retry 3 --retry-delay 2 "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-${MAESTRO_VERSION}/maestro.zip" -o "$RUNNER_TEMP/maestro.zip"
           if command -v sha256sum >/dev/null 2>&1; then
-            printf '%s  %s\\n' "$MAESTRO_SHA256" "$RUNNER_TEMP/maestro.zip" | sha256sum --check
+            printf '%s  %s\n' "$MAESTRO_SHA256" "$RUNNER_TEMP/maestro.zip" | sha256sum --check
           else
-            printf '%s  %s\\n' "$MAESTRO_SHA256" "$RUNNER_TEMP/maestro.zip" | shasum -a 256 --check
+            printf '%s  %s\n' "$MAESTRO_SHA256" "$RUNNER_TEMP/maestro.zip" | shasum -a 256 --check
           fi
           mkdir -p "$HOME/.maestro"
           unzip -q "$RUNNER_TEMP/maestro.zip" -d "$HOME/.maestro"
