@@ -317,3 +317,29 @@ The release remains **NO-GO** until all are evidenced and signed:
 - [APD Deliberation 005/2025 (modified): minimum conditions for foreign cloud services](https://www.apd.mr/%D9%85%D8%AF%D8%A7%D9%88%D9%84%D8%A9-%D8%B1%D9%82%D9%85-005-2025%D8%8C-%D9%85%D8%B9%D8%AF%D9%91%D9%84%D8%A9%D8%8C-%D8%AA%D8%AA%D8%B9%D9%84%D9%91%D9%82-%D8%A8%D8%A7%D9%84%D8%B4%D8%B1%D9%88%D8%B7-%D8%A7%D9%84%D8%AF%D9%86%D9%8A%D8%A7-%D8%A7/)
 - [SDIN Nouakchott Data Hub hosting request](https://sdin-website.vercel.app/en/request?service=hosting)
 - [EU Delegation: Nouakchott Data Center](https://www.eeas.europa.eu/delegations/mauritania/construction-datacenter-nouakchott-mauritania_en)
+
+
+## Medical object storage and KMS release gates
+
+The production API must use SeaweedFS SSE-KMS backed by OpenBao Transit; SSE-S3 is only acceptable for the isolated synthetic lab. Before a clinic pilot:
+
+- Deploy OpenBao in HA mode with persistent Raft, TLS, audit devices, restricted administrative access, tested unseal/recovery and independently protected snapshots.
+- Provision a dedicated Transit key and a least-privilege SeaweedFS KMS identity. The KMS identity may read key metadata and encrypt/decrypt with the designated key only; it must not create/delete keys or administer OpenBao.
+- SeaweedFS 4.54's OpenBao provider obtains its token at initialization and does not renew it in-process. Token expiry alerts and a tested rolling restart with newly issued credentials are mandatory until a reviewed provider version supports renewal.
+- Rotate the Transit key and prove that both pre-rotation and post-rotation objects remain readable. Do not delete old key versions until retention and restore tests prove they are no longer required.
+- Back up OpenBao Raft snapshots separately from SeaweedFS objects and PostgreSQL. Restore OpenBao first, then object data, then database metadata; verify object hashes and tenant authorization after recovery.
+- Tus staging must be outside wwwroot, private to the API service account, and on a verified encrypted persistent volume. TusStagingVolumeEncrypted is an operator attestation, not automatic cryptographic measurement.
+- Add per-clinic upload quotas, concurrent-upload limits, orphan reconciliation, malware-scan failure handling and interrupted-upload resume tests before real medical files are enabled.
+
+## Evidence and current blockers
+
+The following are explicit NO-GO items until evidence is attached to the release record:
+
+- GitHub-hosted Actions must allocate a named runner and execute all required steps. A run with runner_id=0 and no executed steps is not a passing or failing application test; it is missing test evidence.
+- The private repository needs a plan that supports branch protection. Keep the medical source private; do not make it public to obtain protection.
+- The external backup repository, storage region, independent credentials, retention policy and immutable/offline copy must be configured by the operator. The current SeaweedFS/Restic/pgBackRest exercises are synthetic labs, not proof of off-site recovery.
+- RPO and RTO must be measured from a clean-host restore, including PostgreSQL PITR, object data, OpenBao keys and a single-clinic data-access check.
+- Android/iOS signing certificates, Apple Developer and Play Console accounts, API credentials, physical-device test evidence and store review are still required for release.
+- Production DNS, certificates, secret injection, monitoring, alert routing, incident response, privacy/legal review and a signed clinic pilot acceptance are not supplied by repository code and cannot be inferred.
+
+No real patient data may be loaded until every gate above has an owner, test evidence, restore evidence and explicit release approval.
