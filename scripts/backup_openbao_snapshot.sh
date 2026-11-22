@@ -58,7 +58,17 @@ BAO_AUTH_MOUNT="${BAO_AUTH_MOUNT:-approle}"
 [[ "$BAO_AUTH_MOUNT" =~ ^[A-Za-z0-9._/-]{1,64}$ && "$BAO_AUTH_MOUNT" != /* && "$BAO_AUTH_MOUNT" != */ ]] ||
   fail "BAO_AUTH_MOUNT must be a valid relative auth mount path."
 unset BAO_TOKEN || true
-login_json="$(bao write -format=json "auth/$BAO_AUTH_MOUNT/login" role_id="$BAO_ROLE_ID" secret_id="$BAO_SECRET_ID")"
+login_payload="$(python3 - <<'PY'
+import json
+import os
+print(json.dumps({
+    "role_id": os.environ["BAO_ROLE_ID"],
+    "secret_id": os.environ["BAO_SECRET_ID"],
+}))
+PY
+)"
+login_json="$(printf '%s' "$login_payload" | bao write -format=json "auth/$BAO_AUTH_MOUNT/login" -)"
+unset login_payload
 BAO_TOKEN="$(python3 - "$login_json" <<'PY'
 import json
 import sys
