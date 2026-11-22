@@ -41,6 +41,17 @@ class MedicalTusClient {
     return _mimeTypes[clean.substring(dot + 1).toLowerCase()];
   }
 
+  /// Parses the mandatory authoritative Upload-Offset from a successful TUS PATCH.
+  /// A missing, malformed or unexpected value must never be inferred as success.
+  static int requirePatchOffset(Map<String, String> headers, int expectedOffset) {
+    final rawReported = headers['upload-offset'];
+    final reported = rawReported == null ? null : int.tryParse(rawReported);
+    if (reported == null || reported != expectedOffset) {
+      throw StateError('الخادم لم يُرجع موضع الجزء الصحيح؛ أعد استعلام حالة الرفع قبل المتابعة.');
+    }
+    return reported;
+  }
+
   Future<Map<String, dynamic>> uploadFile({
     required File file,
     required String patientId,
@@ -204,11 +215,7 @@ class MedicalTusClient {
                 // tus 1.0 requires the server to return the authoritative offset.
                 // Never infer success from a missing/malformed header: doing so could
                 // silently skip bytes and persist a truncated or corrupted medical file.
-                final rawReported = response.headers['upload-offset'];
-                final reported = rawReported == null ? null : int.tryParse(rawReported);
-                if (reported == null || reported != expectedOffset) {
-                  throw StateError('الخادم لم يُرجع موضع الجزء الصحيح؛ أعد استعلام حالة الرفع قبل المتابعة.');
-                }
+                final reported = requirePatchOffset(response.headers, expectedOffset);
                 offset = reported;
                 chunkComplete = true;
               } else if (response.statusCode == 409 || response.statusCode >= 500) {
