@@ -38,10 +38,16 @@ jobs:
     runs-on: ubuntu-latest
     environment: android-release
     timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
     env:
       BUILD_NUMBER: ${{ inputs.build_number }}
       CONFIRM_PLAY_UPLOAD: "true"
       API_BASE_URL: ${{ secrets.API_BASE_URL }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      PLAY_STORE_JSON_KEY: ${{ secrets.PLAY_STORE_JSON_KEY }}
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
@@ -49,6 +55,14 @@ jobs:
       PLAY_STORE_JSON_KEY: ${{ secrets.PLAY_STORE_JSON_KEY }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Authenticate to Google Cloud with Workload Identity Federation
+        if: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && env.GCP_SERVICE_ACCOUNT != '' }}
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          create_credentials_file: true
+          export_environment_variables: true
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
         with:
           distribution: temurin
@@ -80,7 +94,15 @@ jobs:
           test -n "$ANDROID_STORE_PASSWORD"
           test -n "$ANDROID_KEY_PASSWORD"
           test -n "$ANDROID_KEY_ALIAS"
-          test -n "$PLAY_STORE_JSON_KEY"
+          if [ -n "$GCP_WORKLOAD_IDENTITY_PROVIDER" ] && [ -n "$GCP_SERVICE_ACCOUNT" ]; then
+            test -n "$GOOGLE_APPLICATION_CREDENTIALS"
+            test -f "$GOOGLE_APPLICATION_CREDENTIALS"
+          elif [ -n "$PLAY_STORE_JSON_KEY" ]; then
+            echo "::warning::Using a long-lived Play service-account JSON key; configure Workload Identity Federation when possible."
+          else
+            echo "::error::Configure GCP_WORKLOAD_IDENTITY_PROVIDER + GCP_SERVICE_ACCOUNT or PLAY_STORE_JSON_KEY."
+            exit 1
+          fi
       - name: Build, sign, verify and upload draft to Play Internal
         run: bundle exec fastlane android release
       - name: Retain signed Android release artifact
