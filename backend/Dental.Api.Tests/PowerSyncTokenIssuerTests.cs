@@ -84,6 +84,28 @@ public sealed class PowerSyncTokenIssuerTests
     }
 
     [Fact]
+    public void DeviceBoundSyncTokenIncludesDeviceInSignedClaimsAndParameters()
+    {
+        var actorId = Guid.NewGuid();
+        var clinicId = Guid.NewGuid();
+        var deviceId = Guid.NewGuid();
+        var token = PowerSyncTokenIssuer.Issue(
+            ClinicUser(actorId, clinicId, Roles.Dentist),
+            Configuration(),
+            deviceId: deviceId);
+
+        var segments = token.Split('.');
+        using var payload = JsonDocument.Parse(
+            Encoding.UTF8.GetString(Base64UrlEncoder.DecodeBytes(segments[1])));
+        var root = payload.RootElement;
+        Assert.Equal(deviceId.ToString("D"), root.GetProperty("device_id").GetString());
+        Assert.Equal(deviceId.ToString("D"),
+            root.GetProperty("parameters").GetProperty("device_id").GetString());
+        Assert.Equal(clinicId.ToString("D"),
+            root.GetProperty("parameters").GetProperty("clinic_id").GetString());
+    }
+
+    [Fact]
     public void PlatformAdminCannotReceiveClinicSyncToken()
     {
         var principal = ClinicUser(Guid.NewGuid(), Guid.NewGuid(), Roles.PlatformAdmin);
