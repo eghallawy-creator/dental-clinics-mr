@@ -48,8 +48,10 @@ python3 -c 'import secrets; print(secrets.token_urlsafe(48))' > "$work/password"
 chmod 600 "$work/password"
 
 # Ignore ambient AWS profiles/roles. Only explicitly supplied keys are used.
-unset AWS_PROFILE AWS_SHARED_CREDENTIALS_FILE AWS_CONFIG_FILE AWS_WEB_IDENTITY_TOKEN_FILE AWS_ROLE_ARN \
-  AWS_CONTAINER_CREDENTIALS_RELATIVE_URI AWS_CONTAINER_CREDENTIALS_FULL_URI AWS_SESSION_TOKEN || true
+unset AWS_PROFILE AWS_DEFAULT_PROFILE AWS_SHARED_CREDENTIALS_FILE AWS_CONFIG_FILE \
+  AWS_WEB_IDENTITY_TOKEN_FILE AWS_ROLE_ARN AWS_ROLE_SESSION_NAME AWS_SESSION_TOKEN \
+  AWS_CONTAINER_CREDENTIALS_RELATIVE_URI AWS_CONTAINER_CREDENTIALS_FULL_URI \
+  AWS_ENDPOINT_URL AWS_ENDPOINT_URL_S3 AWS_CA_BUNDLE || true
 export AWS_ACCESS_KEY_ID="$DENTAL_S3_ACCESS_KEY"
 export AWS_SECRET_ACCESS_KEY="$DENTAL_S3_SECRET_KEY"
 export AWS_DEFAULT_REGION="$region"
@@ -63,6 +65,17 @@ restic_s3() {
       -o "s3.region=$region" -o s3.bucket-lookup=path "$@"
 }
 restic_s3 init >/dev/null
+
+# Prove that the remote repository is encrypted and rejects an unrelated password.
+printf '%s\n' 'intentionally-wrong-synthetic-restic-password' > "$work/wrong-password"
+chmod 600 "$work/wrong-password"
+if env -u RESTIC_REPOSITORY -u RESTIC_PASSWORD -u RESTIC_PASSWORD_FILE \
+  restic --repo "$repository" --password-file "$work/wrong-password" \
+    -o "s3.region=$region" -o s3.bucket-lookup=path snapshots >/dev/null 2>&1; then
+  printf '%s\n' 'FAIL: remote Restic accepted an incorrect repository password' >&2
+  exit 1
+fi
+
 restic_s3 backup "$work/source" --tag dental-synthetic-only >/dev/null
 restic_s3 check --read-data >/dev/null
 restic_s3 restore latest --target "$work/restore" >/dev/null
@@ -100,6 +113,7 @@ report = {
     "restored_sha256": restored_sha256,
     "sha256_match": source_sha256 == restored_sha256,
     "repository_check": "passed-with-read-data",
+    "wrong_password_rejected": True,
     "synthetic_data_only": True,
 }
 assert report["sha256_match"], "remote Restic restored file hash differs from source"
