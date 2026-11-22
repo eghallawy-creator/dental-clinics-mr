@@ -56,6 +56,15 @@ class LabConfigTests(unittest.TestCase):
         self.assertIn("CLAMD_CONF_ReadTimeout: 180", compose)
         self.assertIn("CLAMD_CONF_ConcurrentDatabaseReload: 'no'", compose)
 
+    def test_restore_drill_is_explicitly_synthetic_and_volume_scoped(self):
+        restore = (ROOT / "restore_smoke.sh").read_text(encoding="utf-8")
+        self.assertIn("DENTAL_SEAWEEDFS_RESTORE_CONFIRM", restore)
+        self.assertIn("SYNTHETIC_ONLY", restore)
+        self.assertIn('com.docker.compose.project', restore)
+        self.assertIn('com.docker.compose.volume', restore)
+        self.assertNotIn('SEAWEEDFS_DATA_VOLUME:-', restore)
+        self.assertIn('dental-seaweedfs-data', restore)
+
     def test_seaweedfs_receives_approle_not_openbao_root_token(self):
         init = (ROOT / "init_openbao.py").read_text(encoding="utf-8")
         compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
