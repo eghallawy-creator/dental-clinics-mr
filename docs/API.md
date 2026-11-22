@@ -69,3 +69,32 @@ The platform role is not a clinic role and cannot use patient or clinical endpoi
 - GET /api/v1/medication-requests/{id}/print-data — return a minimal, clinic-scoped prescription print projection; cancelled requests cannot be printed as active.
 
 The first implementation is a structured medication-request lifecycle slice with same-clinic patient/prescriber foreign keys, idempotency, optimistic concurrency and restricted lifecycle-column updates. It is not a complete e-prescribing or medication-safety system: allergy/interaction screening, dose-range validation, controlled-drug rules, pharmacy transmission/dispensing, inventory/lot tracking, insurance, consent and clinical approval workflows are not implemented. Use synthetic fixtures only; do not issue real prescriptions from this draft.
+
+
+## Phase 6 — treatment billing, payment receipts and waiting-room queue
+
+All paths below are relative to `/api/v1`. They run inside the authenticated clinic RLS transaction filter; tenant identity is taken only from the signed token.
+
+### Treatment billing
+
+- `GET /billing/patients/{patientId}/billable-treatment-items` — billing-only list of completed, not-yet-invoiced procedures. It returns procedure label, FDI tooth, fee and status only; it excludes diagnoses, clinical notes, allergies and images.
+- `POST /billing/patients/{patientId}/treatment-invoices` — creates one invoice from 1–25 unique completed treatment-plan item IDs. The operation UUID is idempotent and bound to the exact patient and exact item set. The operation runs at SERIALIZABLE isolation; the invoice and item linkage commit or roll back together. A billed treatment item cannot be billed again or edited.
+- `GET /invoices/{id}` — billing detail with treatment line items, payment rows, paid amount and current balance.
+- `GET /invoices/{id}/print-data` — read-only A4 invoice projection. It is explicitly marked `provisional_tax_configuration_required`; do not treat it as a tax-compliant final invoice until clinic legal identity, approved invoice numbering, tax rules and PCM account mappings are configured.
+- `GET /payments/{id}/receipt` — stable receipt projection using a UUID-derived receipt reference. The current balance is labeled as current, not as a historical balance-at-payment snapshot.
+
+### Payment methods
+
+The API accepts the following normalized method codes: `cash`, `bankily`, `masrvi`, `sedad`, `bimbank`, `bci_pay`, `amanty`, and `bank_transfer`. These record how a payment was received; they do not yet represent a reconciled bank/wallet account, settlement, fee or bank statement.
+
+### Appointment arrival and queue
+
+- `POST /appointments/{id}/check-in` — booking staff record patient arrival and set `CheckedInAt`.
+- `GET /appointments/queue` — clinic-scoped live waiting-room queue, ordered by arrival. It returns patient name, appointment start, arrival timestamp, dentist/chair labels and wait minutes only; it excludes clinical notes, diagnoses, alerts and images.
+- `POST /appointments/{id}/check-out` — clinical staff close the operational appointment and set `CheckedOutAt`. The clinical visit remains a separate record.
+
+Check-in and check-out are state transitions with optimistic concurrency via the appointment version. A repeated transition is an idempotent acknowledgement and does not create another audit event.
+
+### Current boundary
+
+This slice does **not** implement general-ledger journal posting, chart-of-accounts versioning, cash-session close, bank/wallet reconciliation, refunds, supplier/AP, purchase orders, stock movements/valuation, tax calculation or final financial statements. Those require separate balanced, immutable financial subledgers and accountant-approved Mauritanian PCM/tax configuration.

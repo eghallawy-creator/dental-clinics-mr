@@ -155,6 +155,8 @@ public sealed class Appointment {
     public string Status {get;set;}="scheduled";
     public int Version {get;set;}=1;
     public DateTimeOffset? CancelledAt {get;set;}
+    public DateTimeOffset? CheckedInAt {get;set;}
+    public DateTimeOffset? CheckedOutAt {get;set;}
 }
 public sealed class Invoice {
     public Guid Id {get;set;}=Guid.NewGuid();
@@ -169,6 +171,7 @@ public sealed class Invoice {
     public Guid OperationId {get;set;}
     public decimal TotalMru {get;set;}
     public string Description {get;set;}="";
+    public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
 }
 public sealed class Payment {
     public Guid Id {get;set;}=Guid.NewGuid();
@@ -183,6 +186,7 @@ public sealed class Payment {
     public Guid OperationId {get;set;}
     public decimal AmountMru {get;set;}
     public string Method {get;set;}="cash";
+    public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
 }
 public sealed class TrustedDevice {
     public Guid Id {get;set;}=Guid.NewGuid();
@@ -277,6 +281,8 @@ public sealed class TreatmentPlanItem {
     public string ProcedureName {get;set;}="";
     public decimal FeeMru {get;set;}
     public string Status {get;set;}="planned";
+    public Guid? InvoiceId {get;set;}
+    public DateTimeOffset? BilledAt {get;set;}
     public int Version {get;set;}=1;
     public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAt {get;set;}=DateTimeOffset.UtcNow;
@@ -536,6 +542,7 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<DentalChair>().Property(x=>x.Name).HasMaxLength(80).IsRequired();
         b.Entity<Appointment>().HasKey(x=>x.Id);
         b.Entity<Appointment>().HasIndex(x=>new{x.TenantId,x.StartsAt});
+        b.Entity<Appointment>().HasIndex(x=>new{x.TenantId,x.Status,x.CheckedInAt}).HasDatabaseName("IX_Appointments_ClinicId_Status_CheckedInAt");
         b.Entity<Appointment>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
         b.Entity<Appointment>().HasIndex(x=>new{x.TenantId,x.PatientId,x.StartsAt,x.EndsAt});
         b.Entity<Appointment>().HasIndex(x=>new{x.TenantId,x.DentistId,x.StartsAt,x.EndsAt});
@@ -544,10 +551,12 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<Appointment>().Property(x=>x.Version).IsConcurrencyToken();
         b.Entity<Invoice>().HasKey(x=>x.Id);
         b.Entity<Invoice>().Property(x=>x.TotalMru).HasPrecision(18,2);
+        b.Entity<Invoice>().Property(x=>x.CreatedAt).IsRequired();
         b.Entity<Invoice>().HasIndex(x=>new{x.TenantId,x.PatientId});
         b.Entity<Invoice>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
         b.Entity<Payment>().HasKey(x=>x.Id);
         b.Entity<Payment>().Property(x=>x.AmountMru).HasPrecision(18,2);
+        b.Entity<Payment>().Property(x=>x.CreatedAt).IsRequired();
         b.Entity<Payment>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
         b.Entity<Payment>().HasIndex(x=>new{x.TenantId,x.InvoiceId});
         b.Entity<TrustedDevice>().HasKey(x=>x.Id);
@@ -596,6 +605,7 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<TreatmentPlanItem>().HasKey(x=>x.Id);
         b.Entity<TreatmentPlanItem>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique();
         b.Entity<TreatmentPlanItem>().HasIndex(x=>new{x.TenantId,x.PatientId,x.CreatedAt});
+        b.Entity<TreatmentPlanItem>().HasIndex(x=>new{x.TenantId,x.InvoiceId}).HasDatabaseName("IX_TreatmentPlanItems_ClinicId_InvoiceId");
         b.Entity<TreatmentPlanItem>().Property(x=>x.ProcedureName).HasMaxLength(240);
         b.Entity<TreatmentPlanItem>().Property(x=>x.FeeMru).HasPrecision(18,2);
         b.Entity<TreatmentPlanItem>().Property(x=>x.Status).HasMaxLength(24);

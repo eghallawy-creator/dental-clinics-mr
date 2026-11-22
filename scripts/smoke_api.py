@@ -636,15 +636,92 @@ expect(404, call("POST", plan_path, b, {
     "procedureName": "FORBIDDEN", "feeMru": 50
 })[0], "other clinic cannot create plan item")
 plan_id = plan["id"]
+expect(409, call("POST",
+    "/api/v1/billing/patients/" + patient_a + "/treatment-invoices", a, {
+        "operationId": str(uuid.uuid4()),
+        "treatmentPlanItemIds": [plan_id],
+    })[0], "billing cannot invoice an incomplete treatment")
 expect(200, call("PUT", "/api/v1/treatment-plan/" + plan_id + "/status", a, {
     "status": "accepted", "version": 1
-})[0], "doctor changes treatment status")
+})[0], "doctor accepts treatment plan")
 expect(409, call("PUT", "/api/v1/treatment-plan/" + plan_id + "/status", a, {
     "status": "completed", "version": 1
 })[0], "stale treatment update rejected")
 expect(404, call("PUT", "/api/v1/treatment-plan/" + plan_id + "/status", b, {
     "status": "completed", "version": 2
 })[0], "cross-clinic treatment update denied")
+expect(200, call("PUT", "/api/v1/treatment-plan/" + plan_id + "/status", a, {
+    "status": "in_progress", "version": 2
+})[0], "doctor starts treatment")
+expect(200, call("PUT", "/api/v1/treatment-plan/" + plan_id + "/status", a, {
+    "status": "completed", "version": 3
+})[0], "doctor completes treatment")
+
+billable_path = "/api/v1/billing/patients/" + patient_a + "/billable-treatment-items"
+code, billable = call("GET", billable_path, a)
+expect(200, code, "billing lists completed unbilled treatment items")
+assert any(item["id"] == plan_id and item["feeMru"] == 450 for item in billable)
+expect(404, call("GET", "/api/v1/billing/patients/" + patient_a +
+                 "/billable-treatment-items", b)[0],
+       "other clinic cannot inspect patient billable items")
+
+treatment_invoice_operation = str(uuid.uuid4())
+treatment_invoice_input = {
+    "operationId": treatment_invoice_operation,
+    "treatmentPlanItemIds": [plan_id],
+}
+code, treatment_invoice = call("POST",
+    "/api/v1/billing/patients/" + patient_a + "/treatment-invoices",
+    a, treatment_invoice_input)
+expect(201, code, "create invoice from completed treatment")
+treatment_invoice_id = treatment_invoice["id"]
+assert treatment_invoice["totalMru"] == 450
+expect(200, call("POST",
+    "/api/v1/billing/patients/" + patient_a + "/treatment-invoices",
+    a, treatment_invoice_input)[0],
+    "treatment invoice retry is idempotent")
+other_plan_input = {
+    "operationId": str(uuid.uuid4()), "toothFdi": 37,
+    "procedureName": "FAKE SECOND RESTORATION", "feeMru": 100
+}
+code, other_plan = call("POST", plan_path, a, other_plan_input)
+expect(201, code, "add second synthetic treatment plan item")
+other_plan_id = other_plan["id"]
+expect(200, call("PUT", "/api/v1/treatment-plan/" + other_plan_id + "/status", a, {
+    "status": "accepted", "version": 1
+})[0], "accept second treatment")
+expect(200, call("PUT", "/api/v1/treatment-plan/" + other_plan_id + "/status", a, {
+    "status": "in_progress", "version": 2
+})[0], "start second treatment")
+expect(200, call("PUT", "/api/v1/treatment-plan/" + other_plan_id + "/status", a, {
+    "status": "completed", "version": 3
+})[0], "complete second treatment")
+expect(409, call("POST",
+    "/api/v1/billing/patients/" + patient_a + "/treatment-invoices",
+    a, dict(treatment_invoice_input, treatmentPlanItemIds=[other_plan_id]))[0],
+    "treatment invoice rejects same operation UUID with a different item set")
+code, treatment_detail = call("GET", "/api/v1/invoices/" + treatment_invoice_id, a)
+expect(200, code, "billing reads treatment invoice details")
+assert treatment_detail["totalMru"] == 450
+assert treatment_detail["balanceMru"] == 450
+assert len(treatment_detail["lineItems"]) == 1
+assert treatment_detail["lineItems"][0]["id"] == plan_id
+print_status, invoice_print = call("GET",
+    "/api/v1/invoices/" + treatment_invoice_id + "/print-data", a)
+expect(200, print_status, "billing reads A4 invoice print projection")
+assert invoice_print["documentType"] == "invoice"
+assert invoice_print["currency"] == "MRU"
+assert invoice_print["patientName"] == "Synthetic Patient A"
+assert invoice_print["totalMru"] == 450
+assert invoice_print["documentStatus"] == "provisional_tax_configuration_required"
+expect(404, call("GET", "/api/v1/invoices/" + treatment_invoice_id, b)[0],
+       "other clinic cannot read treatment invoice")
+code, remaining_billable = call("GET", billable_path, a)
+expect(200, code, "billable treatment list refreshes")
+assert all(item["id"] != plan_id for item in remaining_billable)
+expect(409, call("PUT", "/api/v1/treatment-plan/" + plan_id + "/status", a, {
+    "status": "cancelled", "version": 4
+})[0], "billed treatment plan item is immutable")
 
 
 # OpenDentist-informed laboratory workflow: original .NET implementation.
@@ -708,6 +785,43 @@ appt = {
 }
 expect(201, call("POST", "/api/v1/appointments", a, appt)[0], "create appointment")
 expect(200, call("POST", "/api/v1/appointments", a, appt)[0], "appointment idempotent retry")
+
+queue_appointment = {
+    **appt,
+    "operationId": str(uuid.uuid4()),
+    "startsAt": "2026-12-04T09:00:00Z",
+    "endsAt": "2026-12-04T09:30:00Z",
+    "reason": "Synthetic waiting-room queue test",
+}
+queue_status, queue_created = call("POST", "/api/v1/appointments", a, queue_appointment)
+expect(201, queue_status, "create appointment for waiting-room queue")
+queue_appointment_id = queue_created["id"]
+checkin_status, checked_in = call("POST",
+    "/api/v1/appointments/" + queue_appointment_id + "/check-in", a)
+expect(200, checkin_status, "reception/owner checks patient in")
+assert checked_in["status"] == "checked_in" and checked_in["checkedInAt"] is not None
+repeat_status, repeated_checkin = call("POST",
+    "/api/v1/appointments/" + queue_appointment_id + "/check-in", a)
+expect(200, repeat_status, "check-in retry is idempotent")
+assert repeated_checkin["repeated"] is True
+queue_status, queue_rows = call("GET", "/api/v1/appointments/queue", a)
+expect(200, queue_status, "clinic A reads live waiting-room queue")
+queue_row = next(row for row in queue_rows if row["id"] == queue_appointment_id)
+assert queue_row["patientName"] == "Synthetic Patient A"
+assert queue_row["checkedInAt"] is not None and queue_row["waitMinutes"] >= 0
+other_queue_status, other_queue = call("GET", "/api/v1/appointments/queue", b)
+expect(200, other_queue_status, "clinic B reads only its own waiting-room queue")
+assert all(row["id"] != queue_appointment_id for row in other_queue)
+checkout_status, checked_out = call("POST",
+    "/api/v1/appointments/" + queue_appointment_id + "/check-out", a)
+expect(200, checkout_status, "clinician checks out the arrived patient")
+assert checked_out["status"] == "completed" and checked_out["checkedOutAt"] is not None
+expect(200, call("POST",
+    "/api/v1/appointments/" + queue_appointment_id + "/check-out", a)[0],
+    "check-out retry is idempotent")
+assert all(row["id"] != queue_appointment_id
+           for row in call("GET", "/api/v1/appointments/queue", a)[1])
+
 expect(409, call("POST", "/api/v1/appointments", a,
     dict(appt, reason="Conflicting reason"))[0], "reject conflicting appointment retry")
 expect(200, call("GET", "/api/v1/appointments", a)[0], "list appointments")
@@ -766,16 +880,31 @@ invoice_draft = {
     "operationId": str(uuid.uuid4()),
     "patientId": patient_a, "totalMru": 200, "description": "Synthetic treatment"
 }
-expect(201, call("POST", "/api/v1/invoices", a, invoice_draft)[0], "create invoice")
+invoice_status, invoice_result = call("POST", "/api/v1/invoices", a, invoice_draft)
+expect(201, invoice_status, "create invoice")
+invoice = invoice_result["id"]
 expect(200, call("POST", "/api/v1/invoices", a, invoice_draft)[0], "invoice idempotent retry")
 expect(409, call("POST", "/api/v1/invoices", a,
     dict(invoice_draft, totalMru=400))[0], "reject conflicting invoice retry")
-invoice = call("GET", "/api/v1/invoices", a)[1][0]["id"]
 payment = {
     "invoiceId": invoice, "operationId": str(uuid.uuid4()),
     "amountMru": 50, "method": "cash",
 }
-expect(201, call("POST", "/api/v1/payments", a, payment)[0], "create payment")
+payment_status, payment_result = call("POST", "/api/v1/payments", a, payment)
+expect(201, payment_status, "create payment")
+payment_id = payment_result["id"]
+receipt_status, receipt = call("GET", "/api/v1/payments/" + payment_id + "/receipt", a)
+expect(200, receipt_status, "billing reads stable payment receipt projection")
+assert receipt["amountMru"] == 50 and receipt["patientName"] == "Synthetic Patient A"
+assert receipt["receiptNumber"].startswith("RCPT-")
+expect(404, call("GET", "/api/v1/payments/" + payment_id + "/receipt", b)[0],
+       "other clinic cannot read payment receipt")
+sedad_payment = {
+    "invoiceId": invoice, "operationId": str(uuid.uuid4()),
+    "amountMru": 10, "method": "sedad",
+}
+expect(201, call("POST", "/api/v1/payments", a, sedad_payment)[0],
+       "Mauritanian Sedad payment method is accepted")
 expect(200, call("POST", "/api/v1/payments", a, payment)[0], "payment idempotent retry")
 expect(409, call("POST", "/api/v1/payments", a, dict(payment, amountMru=175))[0],
        "reject conflicting payment retry")
