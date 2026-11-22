@@ -436,7 +436,8 @@ public static class RlsStartupGuard
 
         await using (var financeTriggers = new NpgsqlCommand("""
             SELECT
-                EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public."JournalLines"'::regclass AND tgname='dental_guard_journal_line' AND NOT tgisinternal)
+                EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public."LedgerAccounts"'::regclass AND tgname='dental_guard_ledger_account' AND NOT tgisinternal)
+                AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public."JournalLines"'::regclass AND tgname='dental_guard_journal_line' AND NOT tgisinternal)
                 AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public."JournalEntries"'::regclass AND tgname='dental_guard_journal_entry_update' AND NOT tgisinternal)
                 AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public."FiscalPeriods"'::regclass AND tgname='dental_guard_fiscal_period_update' AND NOT tgisinternal)
             """, connection))
