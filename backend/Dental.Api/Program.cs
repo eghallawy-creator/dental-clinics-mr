@@ -56,7 +56,16 @@ builder.Services.AddRateLimiter(o=>{
 builder.Services.AddProblemDetails();
 // Object storage is opt-in. The API remains bootable without SeaweedFS in local development.
 if(config.GetValue<bool>("ObjectStorage:SeaweedS3:Enabled"))
+{
     builder.Services.AddSeaweedS3ObjectStore(config, builder.Environment.IsDevelopment());
+    var clamAvSection = config.GetSection("ObjectStorage:ClamAv");
+    builder.Services.AddOptions<ClamAvOptions>()
+        .Bind(clamAvSection)
+        .Validate(x => x.Enabled && x.IsValid(out _),
+            "ClamAV must be enabled with valid host/port/timeout settings before clinical uploads are registered.")
+        .ValidateOnStart();
+    builder.Services.AddSingleton<IClinicalFileScanner, ClamAvClinicalFileScanner>();
+}
 var app=builder.Build();
 if(!app.Environment.IsDevelopment())app.UseHsts();
 app.UseExceptionHandler();
@@ -425,6 +434,7 @@ app.MapMedicalAlerts();
 // Clinical file upload is a synthetic-data development feature until scanning,
  // envelope encryption, production migrations, and restore controls are independently verified.
 if(config.GetValue<bool>("ObjectStorage:SeaweedS3:Enabled") &&
+   config.GetValue<bool>("ObjectStorage:ClamAv:Enabled") &&
    app.Environment.IsDevelopment() && config["DENTAL_DEMO_SCHEMA"] == "true")
     app.MapClinicalFileEndpoints();
 app.MapPlatformAdminRoutes();
