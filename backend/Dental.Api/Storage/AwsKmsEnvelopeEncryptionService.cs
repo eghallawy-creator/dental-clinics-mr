@@ -214,6 +214,13 @@ public sealed class AwsKmsEnvelopeEncryptionService(
                 await output.WriteAsync(plaintext, cancellationToken);
                 await output.FlushAsync(cancellationToken);
             }
+            catch
+            {
+                // A failed write must not leave a partial plaintext artifact behind.
+                try { if (File.Exists(plaintextPath)) File.Delete(plaintextPath); }
+                catch { /* host-level secure temp cleanup is required if deletion fails */ }
+                throw;
+            }
             finally
             {
                 CryptographicOperations.ZeroMemory(plaintext);
