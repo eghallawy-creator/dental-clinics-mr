@@ -193,6 +193,10 @@ until the exporter creates this layout, the medical Restic job will correctly
 refuse to run. Therefore the current Restic job is not yet a backup of live
 medical objects.
 
+The optional `scripts/restic_backup.sh` multi-path wrapper is reserved for other
+explicitly allow-listed host paths. It does not replace this medical export
+contract and must not be used to bypass the manifest gate for patient files.
+
 For a coherent database-plus-files recovery point, use the earlier of (a) the
 latest time covered by confirmed remote WAL and (b) the snapshot start time of the
 latest fully completed object export. A daily object export permits an attachment
