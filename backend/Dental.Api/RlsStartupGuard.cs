@@ -13,7 +13,7 @@ public static class RlsStartupGuard
     [
         "Clinics", "PlatformAdmins", "PlatformAuditEvents",
         "SubscriptionPlans", "ClinicSubscriptions",
-        "Staff", "Patients", "Visits", "DentalChairs", "Appointments",
+        "Staff", "Patients", "Visits", "DentalChairs", "Appointments", "AppointmentWaitlist",
         "Invoices", "Payments", "Audit", "MedicalAlerts", "ToothFindings",
         "TreatmentPlanItems", "LabCases", "SyntheticPatientImages"
     ];
