@@ -65,7 +65,8 @@ public static class DeviceEndpoints
             if (input.DeviceId == Guid.Empty ||
                 string.IsNullOrWhiteSpace(input.DeviceName) ||
                 input.DeviceName.Trim().Length > 100 ||
-                string.IsNullOrWhiteSpace(input.DeviceSecret))
+                string.IsNullOrWhiteSpace(input.DeviceSecret) ||
+                input.DeviceSecret.Length > 64)
                 return Results.BadRequest(new { error = "invalid_device_registration" });
 
             byte[] deviceSecret;
@@ -194,14 +195,15 @@ public static class DeviceEndpoints
                 return Results.BadRequest(new { error = "offline_lease_requires_https" });
 
             if (input.DeviceId == Guid.Empty || string.IsNullOrWhiteSpace(input.Nonce) ||
-                string.IsNullOrWhiteSpace(input.Proof))
+                input.Nonce.Length > 64 || string.IsNullOrWhiteSpace(input.Proof) ||
+                input.Proof.Length > 64)
                 return Results.BadRequest(new { error = "invalid_offline_lease_request" });
 
             var now = DateTimeOffset.UtcNow;
             var nowSeconds = now.ToUnixTimeSeconds();
             if (input.IssuedAt < nowSeconds - ProofClockSkewSeconds ||
                 input.IssuedAt > nowSeconds + ProofClockSkewSeconds)
-                return Results.Unauthorized();
+                return Results.BadRequest(new { error = "offline_lease_proof_timestamp_invalid" });
 
             byte[] nonce;
             byte[] suppliedProof;
@@ -227,7 +229,7 @@ public static class DeviceEndpoints
             // A proof timestamp can be consumed only once. Monotonic versioning
             // prevents two concurrent requests from both receiving a lease.
             if (input.IssuedAt <= device.LastLeaseIssuedAtUnixSeconds)
-                return Results.Unauthorized();
+                return Results.Conflict(new { error = "offline_lease_proof_already_consumed" });
 
             byte[] deviceSecret;
             try
@@ -252,14 +254,14 @@ public static class DeviceEndpoints
             if (!validProof)
             {
                 CryptographicOperations.ZeroMemory(deviceSecret);
-                return Results.Unauthorized();
+                return Results.Json(new { error = "invalid_device_proof" }, statusCode: StatusCodes.Status403Forbidden);
             }
 
             var role = Role(user);
             if (string.IsNullOrWhiteSpace(role))
             {
                 CryptographicOperations.ZeroMemory(deviceSecret);
-                return Results.Unauthorized();
+                return Results.Json(new { error = "staff_role_invalid" }, statusCode: StatusCodes.Status403Forbidden);
             }
 
             var expires = now.AddSeconds(OfflineLeaseLifetimeSeconds);
@@ -270,25 +272,33 @@ public static class DeviceEndpoints
                 new Claim("device_id", input.DeviceId.ToString("D")),
                 new Claim("role", role),
                 new Claim("scope", "clinical_offline:read"),
-                new Claim("offline_write", role is Roles.Owner or Roles.Dentist or Roles.Reception
-                    ? "patients" : "none"),
+                new Claim("offline_write", role is Roles.Owner or Roles.Dentist
+                    ? "patients_visits"
+                    : role == Roles.Reception ? "patients" : "none"),
                 new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("D"))
             };
-            var key = new SymmetricSecurityKey(deviceSecret)
+            string serialized;
+            try
             {
-                KeyId = input.DeviceId.ToString("D")
-            };
-            var signing = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
-            var payload = new JwtPayload(
-                issuer: "dental-mr-offline",
-                audience: "dental-offline",
-                claims: claims,
-                notBefore: now.UtcDateTime,
-                expires: expires.UtcDateTime,
-                issuedAt: now.UtcDateTime);
-            var token = new JwtSecurityToken(new JwtHeader(signing), payload);
-            var serialized = new JwtSecurityTokenHandler().WriteToken(token);
-            CryptographicOperations.ZeroMemory(deviceSecret);
+                var key = new SymmetricSecurityKey(deviceSecret)
+                {
+                    KeyId = input.DeviceId.ToString("D")
+                };
+                var signing = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
+                var payload = new JwtPayload(
+                    issuer: "dental-mr-offline",
+                    audience: "dental-offline",
+                    claims: claims,
+                    notBefore: now.UtcDateTime,
+                    expires: expires.UtcDateTime,
+                    issuedAt: now.UtcDateTime);
+                var token = new JwtSecurityToken(new JwtHeader(signing), payload);
+                serialized = new JwtSecurityTokenHandler().WriteToken(token);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(deviceSecret);
+            }
 
             device.LastSeenAt = now;
             device.LastLeaseIssuedAtUnixSeconds = input.IssuedAt;
@@ -303,6 +313,8 @@ public static class DeviceEndpoints
                 return Results.Conflict(new { error = "offline_lease_proof_already_consumed" });
             }
 
+            context.Response.Headers.CacheControl = "no-store, no-cache, max-age=0";
+            context.Response.Headers.Pragma = "no-cache";
             return Results.Ok(new
             {
                 leaseToken = serialized,
@@ -316,8 +328,7 @@ public static class DeviceEndpoints
         routes.MapGet("/api/v1/devices", async (
             ClaimsPrincipal user,
             DentalDb db,
-            HttpContext context,
-            IWebHostEnvironment environment) =>
+            HttpContext context) =>
         {
             if (!IsSecureTransport(context))
                 return Results.BadRequest(new { error = "device_registry_requires_https" });
@@ -336,6 +347,8 @@ public static class DeviceEndpoints
                     x.LastSeenAt,
                     x.RevokedAt
                 }).ToListAsync();
+            context.Response.Headers.CacheControl = "no-store, no-cache, max-age=0";
+            context.Response.Headers.Pragma = "no-cache";
             return Results.Ok(devices);
         }).RequireAuthorization("clinic_owner");
 
@@ -343,8 +356,7 @@ public static class DeviceEndpoints
             Guid deviceId,
             ClaimsPrincipal user,
             DentalDb db,
-            HttpContext context,
-            IWebHostEnvironment environment) =>
+            HttpContext context) =>
         {
             if (!IsSecureTransport(context))
                 return Results.BadRequest(new { error = "device_revocation_requires_https" });
@@ -354,13 +366,19 @@ public static class DeviceEndpoints
                 x.TenantId == clinic && x.DeviceId == deviceId);
             if (device == null) return Results.NotFound();
             if (!device.Active)
+            {
+                context.Response.Headers.CacheControl = "no-store, no-cache, max-age=0";
+                context.Response.Headers.Pragma = "no-cache";
                 return Results.Ok(new { device.DeviceId, device.Active, repeated = true });
+            }
 
             device.Active = false;
             device.RevokedAt = DateTimeOffset.UtcNow;
             device.Version++;
             Security.Audit(db, user, "device.revoked", "device", device.Id);
             await db.SaveChangesAsync();
+            context.Response.Headers.CacheControl = "no-store, no-cache, max-age=0";
+            context.Response.Headers.Pragma = "no-cache";
             return Results.Ok(new { device.DeviceId, device.Active, repeated = false });
         }).RequireAuthorization("clinic_owner");
 
