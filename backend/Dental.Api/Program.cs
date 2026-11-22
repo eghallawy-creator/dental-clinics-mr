@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Threading.RateLimiting;
 using Dental.Api;
+using Dental.Api.Storage;
 using Finbuckle.MultiTenant;
 using Finbuckle.MultiTenant.Abstractions;
 using Finbuckle.MultiTenant.Extensions;
@@ -53,6 +54,9 @@ builder.Services.AddRateLimiter(o=>{
         _=>new FixedWindowRateLimiterOptions{PermitLimit=8,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));
 });
 builder.Services.AddProblemDetails();
+// Object storage is opt-in. The API remains bootable without SeaweedFS in local development.
+if(config.GetValue<bool>("ObjectStorage:SeaweedS3:Enabled"))
+    builder.Services.AddSeaweedS3ObjectStore(config);
 var app=builder.Build();
 if(!app.Environment.IsDevelopment())app.UseHsts();
 app.UseExceptionHandler();
