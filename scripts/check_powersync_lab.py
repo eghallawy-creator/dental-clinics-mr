@@ -12,7 +12,7 @@ LAB = ROOT / "infra" / "powersync-lab"
 RULES = LAB / "powersync.yaml"
 EXPECTED_QUERY = (
     "SELECT id, fake_name, fake_phone, created_at FROM fake_patients "
-    "WHERE clinic_id = auth.parameter('clinic_id') "
+    "WHERE CAST(clinic_id AS TEXT) = auth.parameter('clinic_id') "
     "AND auth.parameter('scope') = 'clinic_sync:read' "
     "AND auth.parameter('device_id') IS NOT NULL "
     "AND auth.parameter('role') IN ('owner', 'dentist', 'assistant', 'reception')"
