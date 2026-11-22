@@ -139,7 +139,8 @@ public sealed class PowerSyncTokenService
         {
             ["clinic_id"] = clinicId.ToString("D"),
             ["role"] = role,
-            ["device_id"] = deviceId.ToString("D")
+            ["device_id"] = deviceId.ToString("D"),
+            ["scope"] = "clinic_sync:read"
         };
 
         return new JwtSecurityTokenHandler().WriteToken(
