@@ -25,7 +25,6 @@ streams:
     query: |
       SELECT
         "Id" AS id,
-        "OperationId" AS operation_id,
         "PatientId" AS patient_id,
         "ToothFdi" AS tooth_fdi,
         "ClinicalNote" AS clinical_note,
