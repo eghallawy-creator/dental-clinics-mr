@@ -216,3 +216,19 @@ The release remains **NO-GO** until all are evidenced and signed:
 - [ ] One-clinic acceptance and rollback exercise signed by the clinic and product owner.
 
 **Do not put real patient data into the current prototype.** This document deliberately does not create a production Compose file or claim a deployable release while the migration baseline, tenant/security gates, medical-file restore, provider, domain and legal approvals are absent.
+
+## 12. Primary references
+
+- [ASP.NET Core 10 hosting and deployment](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/?view=aspnetcore-10.0)
+- [ASP.NET Core 10 trusted proxy / forwarded headers](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0)
+- [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https)
+- [Docker Compose production deployments](https://docs.docker.com/compose/how-tos/production/)
+- [Docker Compose secrets](https://docs.docker.com/compose/how-tos/use-secrets/)
+- [PostgreSQL 17 continuous archiving and PITR](https://www.postgresql.org/docs/17/continuous-archiving.html)
+- [SeaweedFS server-side encryption](https://github.com/seaweedfs/seaweedfs/wiki/Server-Side-Encryption)
+- [OpenBao Transit encryption](https://openbao.org/docs/next/secrets/transit/)
+- [OpenTelemetry .NET](https://opentelemetry.io/docs/languages/dotnet/)
+- [Trivy container image scanning and SBOM](https://trivy.dev/docs/latest/guide/target/container_image/)
+- [OWASP ASVS 5.0](https://asvs.owasp.org/)
+- [Mauritania Law 2017-020 — APD copy](https://www.apd.mr/fr/wp-content/uploads/2023/10/Loi-2017-020-sur-la-protection-des-donnees-a-caractere-personnel.pdf)
+- [APD compliance guide](https://www.apd.mr/fr/wp-content/uploads/2024/04/Guide-de-conformite-Fr.pdf)
