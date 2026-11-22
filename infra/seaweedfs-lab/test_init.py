@@ -47,6 +47,7 @@ class LabConfigTests(unittest.TestCase):
         self.assertIn("CLAMD_CONF_MaxFileSize: 80M", compose)
         self.assertIn("CLAMD_CONF_MaxScanSize: 128M", compose)
         self.assertIn("CLAMD_CONF_ReadTimeout: 180", compose)
+        self.assertIn("CLAMD_CONF_ConcurrentDatabaseReload: 'no'", compose)
 
 if __name__ == "__main__":
     unittest.main()
