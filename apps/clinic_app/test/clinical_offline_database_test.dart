@@ -155,8 +155,9 @@ void main() {
       'visits',
       'appointments',
       'dental_chairs',
-      'dentist_resources',
-      'billing_patient_options',
+      // Staff is a projection of dentist resources. The accountant ID/name
+      // stream shares the patients table; missing clinical fields stay null.
+      'staff',
       'invoices',
       'payments',
       'medical_alerts',

@@ -3,12 +3,14 @@ import 'package:dental_clinic_mr/session_store.dart';
 
 class MemorySecureKeyValueStore implements SecureKeyValueStore {
   final Map<String, String> values = {};
+  bool rejectWrites = false;
 
   @override
   Future<String?> read(String key) async => values[key];
 
   @override
   Future<void> write(String key, String value) async {
+    if (rejectWrites) throw StateError('Secure storage unavailable');
     values[key] = value;
   }
 
@@ -32,6 +34,30 @@ void main() {
     expect(restored?.apiBaseUrl, 'https://clinic-api.example.mr');
     expect(restored?.accessToken, 'short-lived-test-token');
   });
+
+  test(
+    'failed origin change never rebinds a token to another server',
+    () async {
+      final storage = MemorySecureKeyValueStore();
+      final sessions = DentalSessionStore(storage: storage);
+      await sessions.save(
+        apiBaseUrl: 'https://first.example.invalid',
+        accessToken: 'FIRST_FAKE_TOKEN',
+      );
+      storage.rejectWrites = true;
+      await expectLater(
+        sessions.save(
+          apiBaseUrl: 'https://second.example.invalid',
+          accessToken: 'SECOND_FAKE_TOKEN',
+        ),
+        throwsStateError,
+      );
+      final restored = await sessions.read();
+      expect(restored?.apiBaseUrl, 'https://first.example.invalid');
+      expect(restored?.accessToken, 'FIRST_FAKE_TOKEN');
+      expect(storage.values.length, 1);
+    },
+  );
 
   test('allows HTTP only for loopback development endpoints', () async {
     final sessions = DentalSessionStore(storage: MemorySecureKeyValueStore());

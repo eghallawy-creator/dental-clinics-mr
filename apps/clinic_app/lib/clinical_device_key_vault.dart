@@ -248,7 +248,7 @@ class ClinicalDeviceKeyVault {
     }
 
     final resolvedDeviceId = deviceId;
-    if (resolvedDeviceId == null || !_isUuid(resolvedDeviceId)) {
+    if (!_isUuid(resolvedDeviceId)) {
       throw StateError('Clinical device identity could not be initialized.');
     }
     return ClinicalDeviceKeys(

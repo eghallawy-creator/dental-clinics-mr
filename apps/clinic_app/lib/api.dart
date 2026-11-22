@@ -2,31 +2,69 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'api_origin.dart';
+
+class DentalApiException implements Exception {
+  const DentalApiException(this.statusCode, this.body);
+  final int statusCode;
+  final dynamic body;
+
+  // Do not expose server response bodies (which may contain clinical data) in UI/logs.
+  @override
+  String toString() => 'HTTP $statusCode';
+}
+
 class DentalApi {
   final String baseUrl;
   String? accessToken;
   void Function()? onUnauthorized;
-  DentalApi(this.baseUrl);
+  DentalApi(String baseUrl) : baseUrl = normalizeApiBaseUrl(baseUrl);
 
-  Future<dynamic> call(String method, String path, [Map<String, dynamic>? input]) async {
+  Future<dynamic> call(
+    String method,
+    String path, [
+    Map<String, dynamic>? input,
+  ]) async {
+    final relative = Uri.tryParse(path);
+    if (relative == null ||
+        !path.startsWith('/') ||
+        path.startsWith('//') ||
+        relative.hasAuthority ||
+        relative.hasScheme ||
+        relative.hasFragment) {
+      throw ArgumentError('An API-relative path is required.');
+    }
     final client = HttpClient();
     client.connectionTimeout = const Duration(seconds: 10);
     try {
       final request = await client.openUrl(method, Uri.parse(baseUrl + path));
+      request.followRedirects = false;
       request.headers.set('Accept', 'application/json');
-      if (accessToken != null) request.headers.set('Authorization', 'Bearer ' + accessToken!);
+      if (accessToken != null)
+        request.headers.set('Authorization', 'Bearer ' + accessToken!);
       if (input != null) {
         request.headers.contentType = ContentType.json;
         request.write(jsonEncode(input));
       }
-      final response = await request.close().timeout(const Duration(seconds: 15));
-      final raw = await utf8.decoder.bind(response).join();
+      final response = await request.close().timeout(
+        const Duration(seconds: 15),
+      );
+      final raw = await utf8.decoder
+          .bind(response)
+          .join()
+          .timeout(const Duration(seconds: 15));
       if (response.statusCode == 401 && accessToken != null) {
         accessToken = null;
         onUnauthorized?.call();
       }
-      if (response.statusCode >= 400) {
-        throw Exception('HTTP ' + response.statusCode.toString() + ': ' + raw);
+      if (response.statusCode >= 300) {
+        dynamic body;
+        try {
+          body = raw.isEmpty ? null : jsonDecode(raw);
+        } on FormatException {
+          body = null;
+        }
+        throw DentalApiException(response.statusCode, body);
       }
       return raw.isEmpty ? null : jsonDecode(raw);
     } finally {
@@ -46,8 +84,15 @@ String newOperationId() {
   bytes[6] = (bytes[6] & 15) | 64;
   bytes[8] = (bytes[8] & 63) | 128;
   final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-  return hex.substring(0, 8) + '-' + hex.substring(8, 12) + '-' +
-      hex.substring(12, 16) + '-' + hex.substring(16, 20) + '-' + hex.substring(20);
+  return hex.substring(0, 8) +
+      '-' +
+      hex.substring(8, 12) +
+      '-' +
+      hex.substring(12, 16) +
+      '-' +
+      hex.substring(16, 20) +
+      '-' +
+      hex.substring(20);
 }
 
 bool validFdiTooth(int number) {

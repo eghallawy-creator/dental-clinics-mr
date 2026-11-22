@@ -37,6 +37,9 @@ class ClinicalSyncSession {
     required String userId,
     required String clinicId,
     required String role,
+    String offlineLeasePublicJwk = const String.fromEnvironment(
+      'OFFLINE_LEASE_PUBLIC_JWK',
+    ),
     required String deviceName,
     required String powerSyncEndpoint,
   }) async {
@@ -51,6 +54,7 @@ class ClinicalSyncSession {
       userId: userId,
       clinicId: clinicId,
       role: role,
+      publicKeyJwk: offlineLeasePublicJwk,
     );
 
     await leaseManager.registerDevice(deviceName);
@@ -90,6 +94,9 @@ class ClinicalSyncSession {
     required String userId,
     required String clinicId,
     required String role,
+    String offlineLeasePublicJwk = const String.fromEnvironment(
+      'OFFLINE_LEASE_PUBLIC_JWK',
+    ),
   }) async {
     final databaseFileExists = await File(databasePath).exists();
     final keys = await keyVault.loadOrCreate(
@@ -102,6 +109,7 @@ class ClinicalSyncSession {
       userId: userId,
       clinicId: clinicId,
       role: role,
+      publicKeyJwk: offlineLeasePublicJwk,
     );
     final guard = ClinicalOfflineAccessGuard(leaseManager);
     final database = ClinicalOfflineDatabase(
@@ -152,7 +160,8 @@ class ClinicalSyncSession {
       }
 
       final remaining = claims.expiresAt.difference(now);
-      final renewalDue = _nextLeaseRenewalAttempt == null ||
+      final renewalDue =
+          _nextLeaseRenewalAttempt == null ||
           !now.isBefore(_nextLeaseRenewalAttempt!);
       if (connector != null &&
           remaining <= const Duration(hours: 6) &&

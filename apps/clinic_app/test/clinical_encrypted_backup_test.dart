@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dental_clinic_mr/clinical_device_key_vault.dart';
 import 'package:dental_clinic_mr/clinical_encrypted_backup.dart';
@@ -146,6 +147,19 @@ void main() {
         throwsFormatException,
       );
       expect(await File(wrongClinicTarget).exists(), isFalse);
+
+      // An attacker must not truncate at a valid chunk boundary and alter
+      // totalLength to make the remaining authenticated prefix look complete.
+      final prefix = (await File(backupPath).readAsBytes()).sublist(0, 53 + 4 + 12 + 16 + 4096);
+      final reducedLength = ByteData(8)..setUint64(0, 4096, Endian.big);
+      prefix.setRange(13, 21, reducedLength.buffer.asUint8List());
+      final prefixPath = '${targetFolder.path}${Platform.pathSeparator}prefix.backup';
+      await File(prefixPath).writeAsBytes(prefix);
+      final prefixTarget = '${targetFolder.path}${Platform.pathSeparator}prefix.sqlite';
+      await expectLater(ClinicalEncryptedBackup.restore(
+        backupPath: prefixPath, databasePath: prefixTarget, databaseKey: key, clinicId: clinicId,
+      ), throwsA(anything));
+      expect(await File(prefixTarget).exists(), isFalse);
 
       final tamperedPath = '${targetFolder.path}${Platform.pathSeparator}tampered.backup';
       final bytes = await File(backupPath).readAsBytes();

@@ -13,7 +13,7 @@ import 'clinical_offline_database.dart';
 class ClinicalEncryptedBackup {
   ClinicalEncryptedBackup._();
 
-  static const formatVersion = 1;
+  static const formatVersion = 2;
   static const defaultChunkSize = 1024 * 1024;
   static const _minimumChunkSize = 4096;
   static const _maximumChunkSize = 4 * 1024 * 1024;
@@ -69,13 +69,13 @@ class ClinicalEncryptedBackup {
   }
 
   static List<int> _associatedData(
-    List<int> clinicHash,
+    List<int> header,
     int chunkIndex,
     int plainLength,
   ) =>
       <int>[
-        ...utf8.encode('dental-clinical-backup-v1'),
-        ...clinicHash,
+        ...utf8.encode('dental-clinical-backup-v2'),
+        ...header,
         ..._uint64(chunkIndex),
         ..._uint32(plainLength),
       ];
@@ -167,7 +167,7 @@ class ClinicalEncryptedBackup {
             plaintext,
             secretKey: SecretKey(key),
             nonce: nonce,
-            aad: _associatedData(clinicHash, chunkIndex, plainLength),
+            aad: _associatedData(header, chunkIndex, plainLength),
           );
 
           await output.writeFrom(_uint32(plainLength));
@@ -272,7 +272,7 @@ class ClinicalEncryptedBackup {
         final plaintext = await _cipher.decrypt(
           SecretBox(ciphertext, nonce: nonce, mac: Mac(tag)),
           secretKey: SecretKey(key),
-          aad: _associatedData(clinicHash, chunkIndex, recordLength),
+          aad: _associatedData(header, chunkIndex, recordLength),
         );
         if (plaintext.length != recordLength) {
           throw const FormatException('Decrypted clinical backup chunk has an invalid length.');
@@ -286,7 +286,7 @@ class ClinicalEncryptedBackup {
         chunkIndex++;
       }
 
-      if (await input.position != await input.length()) {
+      if (await input.position() != await input.length()) {
         throw const FormatException('Encrypted clinical backup has trailing data.');
       }
       await output.flush();
