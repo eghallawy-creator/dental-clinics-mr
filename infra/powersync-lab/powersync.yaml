@@ -10,17 +10,16 @@ replication:
 storage:
   type: mongodb
   uri: !env PS_LAB_MONGO_URI
-# The official container listens on port 80; host access is loopback-only.
 port: 80
 sync_config:
   content: |
     config:
       edition: 3
     streams:
-      synthetic_events:
+      synthetic_patient_summaries:
         auto_subscribe: true
         queries:
-          - SELECT id, fake_label, created_at FROM fake_events WHERE clinic_id = auth.parameter('clinic_id') AND owner_id = auth.user_id()
+          - SELECT id, fake_name, fake_phone, created_at FROM fake_patients WHERE clinic_id = auth.parameter('clinic_id') AND auth.parameter('role') IN ('owner', 'dentist', 'assistant', 'reception')
 client_auth:
   jwks_uri: http://jwks-synthetic/jwks.json
   audience: ["dental-powersync"]
