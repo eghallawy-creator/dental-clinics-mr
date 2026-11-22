@@ -60,8 +60,8 @@ def signed_sync_batch(identity, client_id, device_id, device_secret, operations)
     issued_at = int(time.time())
     nonce = base64.urlsafe_b64encode(os.urandom(24)).decode("ascii").rstrip("=")
     operation_hashes = [_operation_payload_hash(operation) for operation in operations]
-    batch_hash = hashlib.sha256("\\n".join(operation_hashes).encode("utf-8")).hexdigest().upper()
-    message = "\\n".join((
+    batch_hash = hashlib.sha256("\n".join(operation_hashes).encode("utf-8")).hexdigest().upper()
+    message = "\n".join((
         "dental-sync-upload-v1",
         str(uuid.UUID(identity["clinicId"])),
         str(uuid.UUID(identity["id"])),
