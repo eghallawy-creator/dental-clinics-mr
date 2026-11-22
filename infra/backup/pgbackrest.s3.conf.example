@@ -32,8 +32,6 @@ log-level-file=detail
 
 process-max=4
 start-fast=y
-log-level-console=info
-log-level-file=detail
 compress-type=zst
 compress-level=3
 
