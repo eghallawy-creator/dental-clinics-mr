@@ -74,7 +74,7 @@ PY
 )"
 [[ -n "$BAO_TOKEN" ]] || fail "OpenBao AppRole login returned an empty token."
 export BAO_TOKEN
-unset BAO_SECRET_ID BAO_ROLE_ID
+unset login_json BAO_SECRET_ID BAO_ROLE_ID
 restic version | grep -F "restic 0.20.0" >/dev/null ||
   fail "This backup job requires the reviewed Restic 0.20.0 binary."
 
