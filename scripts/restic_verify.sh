@@ -4,6 +4,22 @@ set -euo pipefail
 fail() { printf 'ERROR: %s\n' "$1" >&2; exit 1; }
 : "${RESTIC_REPOSITORY:?Set RESTIC_REPOSITORY}"
 : "${RESTIC_PASSWORD_FILE:?Set RESTIC_PASSWORD_FILE}"
+python3 - "$RESTIC_REPOSITORY" <<'PY'
+import re, sys
+from urllib.parse import urlsplit
+repository = sys.argv[1]
+if not repository.startswith("s3:"):
+    raise SystemExit("Restic repository must use the s3: scheme.")
+parsed = urlsplit(repository[3:])
+if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+    raise SystemExit("Restic S3 repository must be HTTPS without embedded credentials, query or fragment.")
+if parsed.hostname.lower() in {"localhost", "127.0.0.1", "::1", "0.0.0.0"}:
+    raise SystemExit("Off-site Restic verification cannot use a loopback endpoint.")
+parts = [part for part in parsed.path.split("/") if part]
+if len(parts) < 2 or not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", parts[0]):
+    raise SystemExit("Restic repository URL must include a valid bucket and non-empty prefix.")
+PY
+
 case "$RESTIC_REPOSITORY" in
   s3:https://*) ;;
   *) fail "Full production verification requires an HTTPS S3 repository." ;;
