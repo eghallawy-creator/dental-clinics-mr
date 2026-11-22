@@ -53,3 +53,7 @@ Run and test the read-only host preflight from the repository root:
     python3 -m unittest discover -s infra/production -p "test_host_preflight.py" -v
 
 A host result is not a production go-live decision; all application, privacy, KMS, restore, provider and clinic gates remain mandatory.
+
+
+- **host_preflight.py** is a read-only host snapshot checker. It inspects OS, Docker/Compose, listening sockets, Docker-published ports, UFW status, NTP, memory, disk, encryption indicators and update controls. It cannot prove provider firewalls or external reachability; follow it with an external port scan.
+- **tests/test_host_preflight.py** adds synthetic parser and policy unit tests. The production-reference workflow runs these tests, but GitHub runner allocation is currently blocking execution.
