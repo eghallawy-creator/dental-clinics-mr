@@ -164,7 +164,7 @@ for name, column in (
     ("clinic_treatment_plan", "FeeMru"),
     ("clinic_lab_cases", "FeeMru"),
 ):
-    if f'"{column}"::text' not in streams[name]:
+    if f'CAST("{column}" AS TEXT)' not in streams[name]:
         raise SystemExit(f"FAIL: {name} must preserve exact decimal values as text")
 
 print(f"PASS: {len(streams)} streams have tenant/role filters, explicit safe projections and idempotency fields")
