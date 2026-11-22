@@ -692,6 +692,53 @@ class _DentalAppState extends State<DentalApp> {
     }
   }
 
+  Future<void> showAppointmentQueue() async {
+    if (api == null) return;
+    try {
+      final queue = await api!.list('/api/v1/appointments/queue');
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('قائمة انتظار العيادة'),
+          content: SizedBox(
+            width: 440,
+            height: 360,
+            child: queue.isEmpty
+              ? const Center(child: Text('لا يوجد مرضى في الانتظار حاليًا.'))
+              : ListView.builder(
+                  itemCount: queue.length,
+                  itemBuilder: (context, index) {
+                    final row = queue[index];
+                    final wait = row['waitMinutes'];
+                    return Card(child: ListTile(
+                      leading: const Icon(Icons.hourglass_top_outlined),
+                      title: Text(row['patientName']?.toString() ?? 'مريض'),
+                      subtitle: Text(
+                        'وقت الوصول: ' + (row['checkedInAt']?.toString() ?? 'غير مسجل') +
+                        (wait == null ? '' : ' · الانتظار: ' + wait.toString() + ' دقيقة') +
+                        (row['dentistName'] == null ? '' :
+                          ' · الطبيب: ' + row['dentistName'].toString()) +
+                        (row['chairName'] == null ? '' :
+                          ' · الكرسي: ' + row['chairName'].toString()),
+                      ),
+                    ));
+                  },
+                ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إغلاق'),
+            ),
+          ],
+        ),
+      );
+    } catch (exception) {
+      if (mounted) message('تعذر تحميل قائمة الانتظار: ' + exception.toString());
+    }
+  }
+
   Widget appointmentsPage() => Column(children: [
     sectionHeader('المواعيد', appointments.length.toString() + ' موعد',
       role == 'owner' || role == 'dentist' || role == 'reception' ? newAppointment : null),
@@ -703,6 +750,15 @@ class _DentalAppState extends State<DentalApp> {
         label: const Text('إضافة كرسي علاج'),
       ),
     ),
+    if (role == 'owner' || role == 'dentist' || role == 'reception')
+      Align(
+        alignment: Alignment.centerRight,
+        child: OutlinedButton.icon(
+          onPressed: showAppointmentQueue,
+          icon: const Icon(Icons.hourglass_top_outlined),
+          label: const Text('قائمة انتظار المرضى'),
+        ),
+      ),
     const SizedBox(height: 12),
     Expanded(child: appointments.isEmpty
       ? const Center(child: Text('لا توجد مواعيد'))
