@@ -35,7 +35,7 @@ class MedicalTusClient {
   };
 
   static String? contentTypeForFileName(String fileName) {
-    final clean = fileName.replaceAll('\\\\', '/').split('/').last;
+    final clean = fileName.replaceAll(String.fromCharCode(92), '/').split('/').last;
     final dot = clean.lastIndexOf('.');
     if (dot < 0 || dot == clean.length - 1) return null;
     return _mimeTypes[clean.substring(dot + 1).toLowerCase()];
@@ -408,7 +408,7 @@ class MedicalTusClient {
       .join(',');
 
   String? _safeFileName(String value) {
-    final clean = value.replaceAll('\\\\', '/').split('/').last.trim();
+    final clean = value.replaceAll(String.fromCharCode(92), '/').split('/').last.trim();
     if (clean.isEmpty || clean.length > 180 || clean.contains('..') ||
         clean.runes.any((rune) => rune < 32 || rune == 127)) {
       return null;
