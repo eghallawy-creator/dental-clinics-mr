@@ -131,7 +131,7 @@ class ClinicalSyncSession {
   void _startLeaseMonitor() {
     _leaseMonitor?.cancel();
     _leaseMonitor = Timer.periodic(
-      const Duration(minutes: 5),
+      const Duration(minutes: 1),
       (_) => unawaited(_checkLeaseAndRenew()),
     );
   }
