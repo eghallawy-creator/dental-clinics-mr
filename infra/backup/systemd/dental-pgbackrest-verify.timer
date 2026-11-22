@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly pgBackRest repository integrity verification
+
+[Timer]
+OnCalendar=Sat *-*-* 04:00:00 UTC
+Persistent=true
+RandomizedDelaySec=30m
+Unit=dental-pgbackrest-verify.service
+
+[Install]
+WantedBy=timers.target
