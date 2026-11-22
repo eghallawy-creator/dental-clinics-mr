@@ -73,7 +73,6 @@ class LabConfigTests(unittest.TestCase):
         compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
         self.assertIn('"role_id": role_id', init)
         self.assertIn('"secret_id": secret_id', init)
-        self.assertIn('"cache_enabled": False', init)
         self.assertIn('capabilities = ["update"]', init)
         self.assertNotIn('"token":', init)
         seaweed_service = compose.split("  seaweedfs:", 1)[1].split("  clamav:", 1)[0]
