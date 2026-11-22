@@ -27,7 +27,7 @@ jobs:
         run: |
           cd infra/seaweedfs-kms-lab
           ./bootstrap.sh
-      - name: Verify SSE-KMS put/head/get/delete round-trip
+      - name: Verify SSE-KMS put/head/get round-trip
         run: python3 infra/seaweedfs-kms-lab/smoke_kms.py
       - name: Collect service diagnostics
         if: failure()
