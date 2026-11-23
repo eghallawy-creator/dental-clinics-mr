@@ -246,8 +246,7 @@ app.MapPost("/api/v1/visits",async(CreateVisit input,ClaimsPrincipal user,Dental
     var previous=await db.Visits.AsNoTracking().FirstOrDefaultAsync(v=>
         v.TenantId==clinicId&&v.OperationId==input.OperationId);
     if(previous!=null){
-        if(previous.PatientId!=input.PatientId||previous.DentistId!=dentistId||
-           previous.ToothFdi!=input.ToothFdi||previous.ClinicalNote!=note)
+        if(!VisitIdempotency.Matches(previous,input.PatientId,dentistId,input.ToothFdi,note))
             return Results.Conflict(new{error="operation_payload_mismatch"});
         await tx.CommitAsync();
         return Results.Ok(new{previous.Id,repeated=true});
