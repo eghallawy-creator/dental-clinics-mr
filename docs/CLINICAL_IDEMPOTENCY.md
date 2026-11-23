@@ -35,3 +35,11 @@ The comparison includes the original record's **creation fields**, not its mutab
 - A successful CI run is an engineering regression signal only, not certification of patient safety.
 
 Do not merge, deploy, or handle actual patient information without explicit owner approval and the outstanding safety gates.
+
+## PowerSync upload receipt identity and migration order
+
+The API upload lane also carries a clinic-global `OperationId` for every outbox mutation. The database enforces a unique index on `(ClinicId, OperationId)` in `SyncOperationReceipts`, in addition to the device/client cursor index. This prevents a replay from a second device or a restored local queue cursor from applying the same mutation twice.
+
+The EF migrations `20261122140070_AddVisitOperationIdempotency` and `20261122140080_AddSyncReceiptOperationIdempotency` deliberately run **after InitialSchema and before EnableIsolation**. Their legacy backfills therefore run before FORCE ROW LEVEL SECURITY is enabled. The API startup guard refuses to start unless both OperationId columns are NOT NULL and both clinic-scoped unique indexes exist.
+
+The first upload lane accepts patient create/update and append-only visit creation only. Every batch is bound to the authenticated clinic, staff member, active trusted device, client UUID, timestamp, nonce, SHA-256 payload hash and per-device HMAC proof. A client-generated record ID is preserved by both the direct online API and the offline outbox, so a timed-out online request can be replayed with the same record ID and operation UUID without creating a second local/server identity. Other clinical tables remain read-only in the PowerSync client until their domain-specific write and conflict contracts are implemented.
