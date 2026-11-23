@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'api.dart';
 import 'clinical_device_key_vault.dart';
@@ -29,6 +28,7 @@ class ClinicalSyncSession {
 
   bool get isOnlineSyncEnabled => connector != null;
   bool get isDatabaseOpen => database.isOpen;
+  Future<bool> get isOfflineReady => database.isOfflineReady();
 
   static Future<ClinicalSyncSession> startOnline({
     required String databasePath,
@@ -37,13 +37,10 @@ class ClinicalSyncSession {
     required String userId,
     required String clinicId,
     required String role,
-    String offlineLeasePublicJwk = const String.fromEnvironment(
-      'OFFLINE_LEASE_PUBLIC_JWK',
-    ),
     required String deviceName,
     required String powerSyncEndpoint,
   }) async {
-    final databaseFileExists = await File(databasePath).exists();
+    final databaseFileExists = await ClinicalOfflineDatabase.hasDatabaseArtifacts(databasePath);
     final keys = await keyVault.loadOrCreate(
       databaseFileExists: databaseFileExists,
     );
@@ -54,7 +51,6 @@ class ClinicalSyncSession {
       userId: userId,
       clinicId: clinicId,
       role: role,
-      publicKeyJwk: offlineLeasePublicJwk,
     );
 
     await leaseManager.registerDevice(deviceName);
@@ -72,6 +68,9 @@ class ClinicalSyncSession {
       api: api,
       powerSyncEndpoint: powerSyncEndpoint,
       deviceId: leaseManager.deviceId,
+      clinicId: clinicId,
+      userId: userId,
+      loadDeviceSecret: keyVault.loadOrCreateDeviceSecret,
       onDeviceRejected: () async {
         await leaseManager.clear();
         api.onUnauthorized?.call();
@@ -94,11 +93,11 @@ class ClinicalSyncSession {
     required String userId,
     required String clinicId,
     required String role,
-    String offlineLeasePublicJwk = const String.fromEnvironment(
-      'OFFLINE_LEASE_PUBLIC_JWK',
-    ),
   }) async {
-    final databaseFileExists = await File(databasePath).exists();
+    final databaseFileExists = await ClinicalOfflineDatabase.hasDatabaseArtifacts(databasePath);
+    if (!databaseFileExists) {
+      throw StateError('No previously synchronized clinical database exists on this device.');
+    }
     final keys = await keyVault.loadOrCreate(
       databaseFileExists: databaseFileExists,
     );
@@ -109,7 +108,6 @@ class ClinicalSyncSession {
       userId: userId,
       clinicId: clinicId,
       role: role,
-      publicKeyJwk: offlineLeasePublicJwk,
     );
     final guard = ClinicalOfflineAccessGuard(leaseManager);
     final database = ClinicalOfflineDatabase(
@@ -118,6 +116,10 @@ class ClinicalSyncSession {
       authorizeOpen: guard.authorizeOpen,
     );
     await database.open();
+    if (!await database.isOfflineReady()) {
+      await database.close();
+      throw StateError('The first clinical sync has not completed; offline access is not ready.');
+    }
 
     final session = ClinicalSyncSession._(
       api: api,
@@ -132,7 +134,7 @@ class ClinicalSyncSession {
   void _startLeaseMonitor() {
     _leaseMonitor?.cancel();
     _leaseMonitor = Timer.periodic(
-      const Duration(minutes: 5),
+      const Duration(minutes: 1),
       (_) => unawaited(_checkLeaseAndRenew()),
     );
   }
@@ -160,8 +162,7 @@ class ClinicalSyncSession {
       }
 
       final remaining = claims.expiresAt.difference(now);
-      final renewalDue =
-          _nextLeaseRenewalAttempt == null ||
+      final renewalDue = _nextLeaseRenewalAttempt == null ||
           !now.isBefore(_nextLeaseRenewalAttempt!);
       if (connector != null &&
           remaining <= const Duration(hours: 6) &&
@@ -195,6 +196,21 @@ class ClinicalSyncSession {
     }
   }
 
+  Future<void> _waitForFirstSyncAndMarkReady() async {
+    final firstSync = database.database.waitForFirstSync();
+    unawaited(firstSync.then((_) async {
+      if (!_closed && database.isOpen) {
+        await database.markOfflineReady();
+      }
+    }).catchError((Object _) {}));
+    try {
+      await firstSync.timeout(const Duration(seconds: 60));
+      if (!_closed && database.isOpen) await database.markOfflineReady();
+    } catch (_) {
+      if (!await database.isOfflineReady()) rethrow;
+    }
+  }
+
   Future<void> pauseSync() => database.disconnect();
 
   Future<void> resumeOnlineSync() async {
@@ -205,6 +221,7 @@ class ClinicalSyncSession {
     }
     await leaseManager.renewIfNeeded();
     await database.database.connect(connector: activeConnector);
+    await _waitForFirstSyncAndMarkReady();
     _startLeaseMonitor();
   }
 
