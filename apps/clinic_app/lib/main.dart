@@ -304,6 +304,9 @@ class _DentalAppState extends State<DentalApp> {
   }
 
   Future<void> addVisit(Map<String, dynamic> patient) async {
+    if (api == null) return;
+    // Keep this UUID stable across transient network retries and ambiguous timeouts.
+    final operationId = newOperationId();
     final tooth = TextEditingController();
     final note = TextEditingController();
     final result = await showDialog<Map<String, String>>(
@@ -331,7 +334,8 @@ class _DentalAppState extends State<DentalApp> {
       return;
     }
     try {
-      await api!.call('POST', '/api/v1/visits', {
+      await api!.callIdempotent('POST', '/api/v1/visits', {
+        'operationId': operationId,
         'patientId': patient['id'],
         'toothFdi': number,
         'note': result['note'],
