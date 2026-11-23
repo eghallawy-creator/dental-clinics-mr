@@ -101,6 +101,12 @@ public sealed class AwsKmsEnvelopeEncryptionService(
 
             try
             {
+                // Reject a stale or forged digest before encrypting and storing
+                // a payload whose authenticated metadata would be incorrect.
+                var actualPlaintextDigest = SHA256.HashData(plaintext);
+                if (!CryptographicOperations.FixedTimeEquals(
+                    actualPlaintextDigest, Convert.FromHexString(plaintextSha256)))
+                    throw new CryptographicException("Plaintext clinical file SHA-256 mismatch.");
                 using var aes = new AesGcm(dataKey, TagBytes);
                 aes.Encrypt(nonce, plaintext, ciphertext, tag, aad);
             }
