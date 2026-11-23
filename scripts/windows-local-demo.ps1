@@ -40,10 +40,10 @@ if (-not (Get-Command flutter -ErrorAction SilentlyContinue)) {
   throw 'Flutter is not installed or not on PATH. Follow https://docs.flutter.dev/platform-integration/windows/setup'
 }
 
-if (-not [Uri]::TryCreate($ApiBaseUrl, [UriKind]::Absolute, [ref]([Uri]$null))) {
+[Uri]$uri = $null
+if (-not [Uri]::TryCreate($ApiBaseUrl, [UriKind]::Absolute, [ref]$uri)) {
   throw 'API_BASE_URL must be an absolute URL.'
 }
-$uri = [Uri]$ApiBaseUrl
 $isLoopback = $uri.Host -in @('localhost', '127.0.0.1', '::1')
 if (($uri.Scheme -ne 'https') -and -not ($uri.Scheme -eq 'http' -and $isLoopback)) {
   throw 'Only HTTPS API endpoints are accepted, except HTTP on local loopback for synthetic development.'
