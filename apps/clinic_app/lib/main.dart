@@ -695,6 +695,11 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
   Future<void> openPatient(Map<String, dynamic> patient) async {
     try {
       List<Map<String, dynamic>> visits;
+      var offlineMode = false;
+      var canWritePatientOffline = false;
+      var canWriteVisitOffline = false;
+      final session = clinicalSession;
+
       if (role == 'reception') {
         visits = <Map<String, dynamic>>[];
       } else {
@@ -704,10 +709,12 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
           );
         } catch (onlineError) {
           if (!_canFallbackOffline(onlineError)) rethrow;
-          final session = clinicalSession;
           if (session == null || !session.isDatabaseOpen ||
               !await session.isOfflineReady) rethrow;
-          await session.leaseManager.verifyStoredLease();
+          offlineMode = true;
+          final lease = await session.leaseManager.verifyStoredLease();
+          canWritePatientOffline = lease.canWritePatients;
+          canWriteVisitOffline = lease.canWriteVisits;
           final rows = await session.database.database.getAll(
             'SELECT tooth_fdi AS toothFdi, clinical_note AS clinicalNote '
             'FROM visits WHERE patient_id = ? ORDER BY occurred_at DESC',
@@ -728,8 +735,18 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
             children: [
               Text(patient['name'].toString(), style: Theme.of(context).textTheme.headlineSmall),
               Text('الهاتف: ' + (patient['phone']?.toString() ?? '')),
+              if (offlineMode)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: Text(
+                    'وضع عدم الاتصال: تُعرض الجلسات المحفوظة محلياً فقط. '
+                    'الحساسية ومخطط الأسنان والصور والمختبر ليست متاحة دون اتصال.',
+                    style: TextStyle(color: Colors.deepOrange),
+                  ),
+                ),
               const SizedBox(height: 8),
-              if (role == 'owner' || role == 'dentist' || role == 'reception')
+              if ((!offlineMode && (role == 'owner' || role == 'dentist' || role == 'reception')) ||
+                  (offlineMode && canWritePatientOffline))
                 OutlinedButton.icon(
                   icon: const Icon(Icons.edit_outlined),
                   label: const Text('تعديل بيانات المريض'),
@@ -738,7 +755,7 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
                     editPatient(patient);
                   },
                 ),
-              if (role == 'owner' || role == 'dentist' || role == 'assistant')
+              if (!offlineMode && (role == 'owner' || role == 'dentist' || role == 'assistant'))
                 OutlinedButton.icon(
                   icon: const Icon(Icons.health_and_safety_outlined),
                   label: const Text('الحساسية والأمراض والأدوية'),
@@ -754,7 +771,7 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
                     ));
                   },
                 ),
-              if (role == 'owner' || role == 'dentist' || role == 'assistant')
+              if (!offlineMode && (role == 'owner' || role == 'dentist' || role == 'assistant'))
                 OutlinedButton.icon(
                   icon: const Icon(Icons.photo_library_outlined),
                   label: const Text('مختبر صور الأسنان — بيانات اصطناعية فقط'),
@@ -770,25 +787,27 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
                     ));
                   },
                 ),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.grid_view),
-                label: const Text('مخطط الأسنان وخطة العلاج'),
-                onPressed: () {
-                  Navigator.pop(context);
-                  appNavigator.currentState?.push(MaterialPageRoute(
-                    builder: (_) => OdontogramPage(
-                      api: api!,
-                      patientId: patient['id'].toString(),
-                      patientName: patient['name'].toString(),
-                      canWrite: role == 'owner' || role == 'dentist',
-                    ),
-                  ));
-                },
-              ),
+              if (!offlineMode)
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.grid_view),
+                  label: const Text('مخطط الأسنان وخطة العلاج'),
+                  onPressed: () {
+                    Navigator.pop(context);
+                    appNavigator.currentState?.push(MaterialPageRoute(
+                      builder: (_) => OdontogramPage(
+                        api: api!,
+                        patientId: patient['id'].toString(),
+                        patientName: patient['name'].toString(),
+                        canWrite: role == 'owner' || role == 'dentist',
+                      ),
+                    ));
+                  },
+                ),
               const SizedBox(height: 16),
               Row(children: [
                 const Expanded(child: Text('الجلسات العلاجية')),
-                if (role == 'dentist' || role == 'owner')
+                if ((role == 'dentist' || role == 'owner') &&
+                    (!offlineMode || canWriteVisitOffline))
                   FilledButton.icon(
                     onPressed: () { Navigator.pop(context); addVisit(patient); },
                     icon: const Icon(Icons.add),
@@ -804,25 +823,21 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
                         final item = visits[index];
                         return ListTile(
                           leading: const Icon(Icons.medical_information_outlined),
-                          title: Text(item['clinicalNote']?.toString() ?? ''),
-                          subtitle: Text('رقم السن: ' + (item['toothFdi']?.toString() ?? '-')),
+                          title: Text(
+                            item['toothFdi'] == null
+                                ? 'جلسة علاجية'
+                                : 'السن FDI: \${item['toothFdi']}',
+                          ),
+                          subtitle: Text(item['clinicalNote']?.toString() ?? ''),
                         );
                       },
                     )),
             ],
-          ))),
-        ),
+          )),
+        )),
       );
     } catch (exception) {
-      final session = clinicalSession;
-      if (session != null) {
-        try {
-          await session.leaseManager.verifyStoredLease();
-        } catch (_) {
-          await logout();
-        }
-      }
-      message('تعذر قراءة الملف: ' + exception.toString());
+      message('تعذر فتح ملف المريض: ' + exception.toString());
     }
   }
 
