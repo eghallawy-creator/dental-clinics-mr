@@ -101,6 +101,11 @@ jobs:
             DENTAL_BOOTSTRAP_EMAIL="$fixture@example.invalid" dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-demo
           done
           dotnet run --project backend/Dental.Api --configuration Release --no-build -- --bootstrap-platform-admin
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install cryptography for RS256 signature verification
+        run: python -m pip install --disable-pip-version-check "cryptography>=44,<48"
       - name: Execute HTTP isolation, device, business and upload checks
         run: bash scripts/run_api_smoke.sh
       - name: Verify production HTTPS and proxy boundaries
