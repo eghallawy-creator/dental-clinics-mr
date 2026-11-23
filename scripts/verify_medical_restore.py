@@ -46,6 +46,22 @@ assert headers.get("X-Content-Type-Options") == "nosniff"
 assert "no-store" in headers.get("Cache-Control", "")
 assert headers.get("Pragma") == "no-cache"
 
+format_paths = []
+for fixture in manifest.get("formatFiles", []):
+    fixture_path = (
+        "/api/v1/patients/" + manifest["patientId"] +
+        "/medical-files/" + fixture["fileId"]
+    )
+    status, fixture_payload, fixture_headers = request("GET", fixture_path, token)
+    assert status == 200, f"restored {fixture['fileName']} was not downloadable: HTTP {status}"
+    expected_fixture = base64.b64decode(fixture["payload"])
+    assert fixture_payload == expected_fixture, f"restored {fixture['fileName']} bytes differ"
+    assert hashlib.sha256(fixture_payload).hexdigest() == fixture["sha256"]
+    assert fixture_headers.get("X-Content-Type-Options") == "nosniff"
+    assert "no-store" in fixture_headers.get("Cache-Control", "")
+    assert fixture_headers.get("Pragma") == "no-cache"
+    format_paths.append(fixture_path)
+
 tus_path = None
 if manifest.get("tusFileId"):
     tus_path = (
@@ -92,6 +108,9 @@ if clinic_b_patient_id and clinic_b_file_id:
     if tus_path is not None:
         status, _, _ = request("GET", tus_path, token_b)
         assert status == 404, "clinic B must not read clinic A's restored TUS medical file"
+    for fixture_path in format_paths:
+        status, _, _ = request("GET", fixture_path, token_b)
+        assert status == 404, "clinic B must not read clinic A's restored medical format fixture"
 
-print("PASS: Restic-restored direct and TUS SeaweedFS objects remain byte-identical, SHA-256 verified and isolated across clinics.")
+print("PASS: Restic-restored PNG/JPEG/PDF/DICOM and TUS objects remain byte-identical, SHA-256 verified and isolated across clinics.")
 manifest_path.unlink(missing_ok=True)
