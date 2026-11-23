@@ -123,13 +123,43 @@ try {
   if ($exes.Count -ne 1) {
     throw "Expected one Windows executable in release folder; found $($exes.Count)."
   }
+  # A portable Flutter Windows build must contain the EXE, engine DLL and data folder.
+  $flutterEngine = Join-Path $releaseDir 'flutter_windows.dll'
+  $dataDir = Join-Path $releaseDir 'data'
+  $assetsDir = Join-Path $dataDir 'flutter_assets'
+  foreach ($required in @($flutterEngine, $dataDir, $assetsDir)) {
+    if (-not (Test-Path -LiteralPath $required)) {
+      throw "Incomplete Windows release; required file or folder missing: $required"
+    }
+  }
   $output = Join-Path $app 'build\windows-qa'
   New-Item -ItemType Directory -Path $output -Force | Out-Null
-  $zip = Join-Path $output 'DentalClinicsMR-Windows-x64-UNSIGNED-FAKE-ONLY.zip'
-  if (Test-Path $zip) { Remove-Item -LiteralPath $zip -Force }
+
+  # Preserve existing QA artifacts; never silently overwrite a prior working ZIP.
+  $stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
+  $zip = Join-Path $output "DentalClinicsMR-Windows-x64-UNSIGNED-FAKE-ONLY-$stamp.zip"
+  if (Test-Path -LiteralPath $zip) {
+    throw "QA ZIP name already exists; refusing to overwrite: $zip"
+  }
   Compress-Archive -Path (Join-Path $releaseDir '*') -DestinationPath $zip
   if ((Get-Item -LiteralPath $zip).Length -eq 0) {
     throw 'ZIP archive was created empty.'
+  }
+
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
+  try {
+    $entries = @($archive.Entries | ForEach-Object { $_.FullName.Replace('\', '/') })
+    foreach ($requiredEntry in @($exes[0].Name, 'flutter_windows.dll', 'data/icudtl.dat')) {
+      if ($entries -notcontains $requiredEntry) {
+        throw "Incomplete Windows ZIP; missing entry: $requiredEntry"
+      }
+    }
+    if (@($entries | Where-Object { $_ -like 'data/flutter_assets/*' }).Count -eq 0) {
+      throw 'Incomplete Windows ZIP; Flutter assets were not packaged.'
+    }
+  } finally {
+    $archive.Dispose()
   }
   $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
   $hashPath = "$zip.sha256.txt"
