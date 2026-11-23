@@ -78,6 +78,20 @@ public sealed class ClamAvClinicalFileScannerTests
         await server;
     }
 
+    [Theory]
+    [InlineData("unrelated: OK")]
+    [InlineData("prefix stream: OK")]
+    [InlineData("stream: ")]
+    [InlineData("unrelated: Eicar-Test-Signature FOUND")]
+    public async Task UnexpectedResponseCannotMasqueradeAsClamAvVerdict(string response)
+    {
+        var (port, server) = await StartClamServerAsync(response);
+        await using var content = new MemoryStream(Encoding.UTF8.GetBytes("synthetic file"));
+        await Assert.ThrowsAsync<IOException>(() =>
+            Scanner(port).ScanAsync(content, CancellationToken.None));
+        await server;
+    }
+
     [Fact]
     public async Task UnknownVerdictFailsClosed()
     {
