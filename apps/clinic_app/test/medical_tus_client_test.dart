@@ -39,6 +39,21 @@ void main() {
       expect(MedicalTusClient.chunkBytes, 1024 * 1024);
     });
 
+    test('reports SHA-256 mismatch separately from antivirus rejection', () {
+      expect(
+        MedicalTusClient.rejectionMessageForErrorCode('medical_upload_sha256_mismatch'),
+        contains('SHA-256'),
+      );
+      expect(
+        MedicalTusClient.rejectionMessageForErrorCode('medical_file_rejected_by_antivirus'),
+        contains('الفيروسات'),
+      );
+      expect(
+        MedicalTusClient.rejectionMessageForErrorCode('unknown'),
+        contains('الخادم'),
+      );
+    });
+
     test('does not require a network connection to construct the client', () {
       final client = MedicalTusClient(DentalApi('https://clinic.example.invalid'));
       expect(client, isA<MedicalTusClient>());
