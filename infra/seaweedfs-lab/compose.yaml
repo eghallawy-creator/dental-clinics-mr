@@ -1,9 +1,47 @@
 # SYNTHETIC-ONLY engineering lab. Do NOT store patient files here.
 # Generate infra/seaweedfs-lab/.env using init.py before starting.
+# OpenBao runs in dev mode only for disposable CI/local testing; production must use HA Raft,
+# TLS, recovery procedures and separately protected snapshots.
 name: dental-seaweedfs-lab
 services:
+  openbao:
+    image: ${OPENBAO_IMAGE:?Run init.py with a reviewed, pinned OpenBao image}
+    command:
+      - server
+      - -dev
+      - -dev-root-token-id=${OPENBAO_ROOT_TOKEN:?Run init.py}
+      - -dev-listen-address=0.0.0.0:8200
+    ports:
+      - "127.0.0.1:8200:8200"
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  openbao-init:
+    image: python:3.12-alpine
+    depends_on:
+      openbao:
+        condition: service_started
+    command: ["python", "/scripts/init_openbao.py"]
+    environment:
+      OPENBAO_ADDR: http://openbao:8200
+      OPENBAO_ROOT_TOKEN: ${OPENBAO_ROOT_TOKEN:?Run init.py}
+      DENTAL_KMS_KEY_ID: ${DENTAL_KMS_KEY_ID:-dental-medical-files}
+      DENTAL_S3_ACCESS_KEY: ${DENTAL_S3_ACCESS_KEY:?Run init.py}
+      DENTAL_S3_SECRET_KEY: ${DENTAL_S3_SECRET_KEY:?Run init.py}
+      S3_BUCKET: dental-synthetic-lab
+    volumes:
+      - seaweed_config:/config
+      - ./init_openbao.py:/scripts/init_openbao.py:ro
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+
   seaweedfs:
     image: ${SEAWEEDFS_IMAGE:?Run init.py with a reviewed, pinned SeaweedFS image}
+    depends_on:
+      openbao-init:
+        condition: service_completed_successfully
     command:
       - mini
       - -dir=/data
@@ -13,7 +51,7 @@ services:
       - -s3.port.iceberg=0
       - -s3.port.lance=0
       - -s3.iam.readOnly=true
-      - -s3.encryptVolumeData=true
+      - -s3.config=/etc/seaweedfs/s3.json
       - -admin.ui=false
       - -webdav=false
       - -master.telemetry=false
@@ -21,12 +59,11 @@ services:
       AWS_ACCESS_KEY_ID: ${DENTAL_S3_ACCESS_KEY:?Run init.py}
       AWS_SECRET_ACCESS_KEY: ${DENTAL_S3_SECRET_KEY:?Run init.py}
       S3_BUCKET: dental-synthetic-lab
-      WEED_S3_SSE_KEK: ${DENTAL_S3_SSE_KEK:?Run init.py}
-      WEED_S3_SSE_KEK_PASSPHRASE: ${DENTAL_S3_SSE_KEK_PASSPHRASE:?Run init.py}
     ports:
       - "127.0.0.1:8333:8333"
     volumes:
       - seaweed_data:/data
+      - seaweed_config:/etc/seaweedfs:ro
     security_opt:
       - no-new-privileges:true
     restart: unless-stopped
@@ -49,3 +86,6 @@ services:
 
 volumes:
   seaweed_data:
+    name: dental-seaweedfs-data
+  seaweed_config:
+    name: dental-seaweedfs-config

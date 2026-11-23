@@ -1,3 +1,11 @@
+# Phase 4 implementation update (2026-11-22)
+
+The current implementation and runbook are in [MEDICAL_FILES_PHASE_4.md](MEDICAL_FILES_PHASE_4.md). That document supersedes the earlier SSE-S3-only prototype notes below for resumable uploads, OpenBao Transit SSE-KMS, ClamAV streaming, key rotation and Restic restore acceptance.
+
+Production baseline is now SSE-KMS with an OpenBao Transit key and AppRole; SSE-S3 is a development compatibility mode only. tus staging must use a persistent encrypted volume outside wwwroot. The OpenBao dev-mode Compose stack is disposable CI/local synthetic infrastructure, not production key custody. Do not upload real patient records to the synthetic lab.
+
+---
+
 # SeaweedFS medical file storage — review branch prototype
 
 > **Synthetic-only development prototype. Do not upload real patient photographs, radiographs, identities, clinical records or documents. No production use is approved.**

@@ -2,8 +2,14 @@
 """Black-box API smoke test with synthetic data only (no external packages)."""
 import json
 import base64
+import hashlib
 import os
+import signal
+import subprocess
+import time
+from pathlib import Path
 import uuid
+import urllib.parse
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -42,9 +48,85 @@ def call_bytes(method, path, token=None, raw=None, content_type=None, extra_head
     except urllib.error.HTTPError as error:
         return error.code, error.read(), dict(error.headers)
 
+def tus_metadata(values):
+    return ",".join(
+        key + " " + base64.b64encode(str(value).encode("utf-8")).decode("ascii")
+        for key, value in values.items()
+    )
+
+def jwt_claims(token):
+    payload = token.split(".")[1]
+    payload += "=" * (-len(payload) % 4)
+    return json.loads(base64.urlsafe_b64decode(payload.encode("ascii")))
+
 def expect(code, actual, label):
     assert code == actual, f"{label}: expected {code}, got {actual}"
     print("PASS:", label)
+
+def api_is_healthy():
+    try:
+        with urllib.request.urlopen(base + "/health", timeout=1) as response:
+            return response.status == 200
+    except Exception:
+        return False
+
+
+def restart_api_process():
+    pid_file_value = os.environ.get("DENTAL_API_PID_FILE")
+    api_dll_value = os.environ.get("DENTAL_API_DLL")
+    if not pid_file_value or not api_dll_value:
+        raise AssertionError(
+            "TUS process-restart acceptance requires DENTAL_API_PID_FILE and DENTAL_API_DLL"
+        )
+
+    pid_file = Path(pid_file_value)
+    old_pid = int(pid_file.read_text(encoding="utf-8").strip())
+    try:
+        os.kill(old_pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+
+    deadline = time.monotonic() + 20
+    while api_is_healthy() and time.monotonic() < deadline:
+        time.sleep(0.25)
+
+    if api_is_healthy():
+        try:
+            os.kill(old_pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        time.sleep(0.5)
+    if api_is_healthy():
+        raise AssertionError("The old API process still owns the health endpoint")
+
+    api_dll = Path(api_dll_value).resolve()
+    if not api_dll.is_file():
+        raise AssertionError(f"Built API assembly is missing: {api_dll}")
+    log_path = Path(os.environ.get("DENTAL_API_LOG", "/tmp/dental-api.log"))
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+
+    with log_path.open("ab", buffering=0) as log:
+        process = subprocess.Popen(
+            ["dotnet", str(api_dll)],
+            cwd=str(Path(os.environ.get("DENTAL_API_WORKING_DIRECTORY", Path.cwd())).resolve()),
+            env=os.environ.copy(),
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    pid_file.write_text(str(process.pid) + "\n", encoding="utf-8")
+
+    for _ in range(60):
+        if process.poll() is not None:
+            raise AssertionError("Restarted API exited before becoming healthy; inspect DENTAL_API_LOG")
+        if api_is_healthy():
+            print("PASS: API process restarted while preserving the persistent TUS staging directory")
+            return
+        time.sleep(1)
+
+    process.terminate()
+    raise AssertionError("Restarted API did not become healthy within 60 seconds")
+
 
 def login(email):
     status, result = call("POST", "/api/v1/auth/login", data={
@@ -188,6 +270,10 @@ code, _, _ = call_bytes("POST", medical_path_a, a, b"not an image", "image/png",
     "X-Operation-Id": str(uuid.uuid4()), "X-File-Name": "bad.png"
 })
 expect(400, code, "medical file content signature is validated")
+code, _, _ = call_bytes("POST", medical_path_a, a, synthetic_png_bytes, "image/png", {
+    "X-Operation-Id": str(uuid.uuid4()), "X-File-Name": "synthetic-xray.exe"
+})
+expect(415, code, "medical file extension must match the detected PNG signature")
 
 # The standard EICAR antivirus test signature is harmless test data. Embed it
 # after a PNG signature so format detection passes and ClamAV must reject it.
@@ -214,6 +300,26 @@ assert medical_bytes == synthetic_png_bytes
 assert medical_response_headers.get("X-Content-Type-Options") == "nosniff"
 assert "no-store" in medical_response_headers.get("Cache-Control", "")
 assert medical_response_headers.get("Pragma") == "no-cache"
+
+# Format fixtures are uploaded through TUS below so the direct-upload rate limit
+# remains representative of a clinic user's normal traffic.
+format_records = []
+
+# Preserve a synthetic API-level restore fixture. The workflow restores SeaweedFS
+# while PostgreSQL/API stay online, then verifies this same medical-file record.
+restore_manifest_path = os.environ.get("DENTAL_RESTORE_MANIFEST")
+if restore_manifest_path:
+    restore_manifest = Path(restore_manifest_path)
+    restore_manifest.parent.mkdir(parents=True, exist_ok=True)
+    restore_manifest.write_text(json.dumps({
+        "patientId": patient_a,
+        "fileId": medical_file_id,
+        "payload": base64.b64encode(synthetic_png_bytes).decode("ascii"),
+        "sha256": hashlib.sha256(synthetic_png_bytes).hexdigest(),
+        "formatFiles": format_records,
+    }), encoding="utf-8")
+    if os.name == "posix":
+        restore_manifest.chmod(0o600)
 expect(401, call_bytes("GET", medical_path_a + "/" + medical_file_id)[0],
        "anonymous medical file download denied")
 expect(404, call("GET", medical_path_a, b)[0],
@@ -223,11 +329,415 @@ expect(404, call_bytes("GET", medical_path_a + "/" + medical_file_id, b)[0],
 expect(404, call_bytes("POST", medical_path_a, b, synthetic_png_bytes, "image/png", {
     "X-Operation-Id": str(uuid.uuid4()), "X-File-Name": "foreign.png"
 })[0], "clinic B cannot upload to clinic A patient")
+# Resumable tus upload: split the payload, resume from the server offset,
+# finalize only after ClamAV, then verify tenant isolation and idempotency.
+clinic_a_id = jwt_claims(a)["clinic_id"]
+actor_a_id = jwt_claims(a)["sub"]
+tus_base = "/api/v1/patients/" + patient_a + "/medical-file-uploads"
+tus_payload = synthetic_png_bytes + (b"\x00" * (2 * 1024 * 1024 + 123))
+tus_operation = str(uuid.uuid4())
+tus_values = {
+    "clinicId": clinic_a_id,
+    "patientId": patient_a,
+    "actorId": actor_a_id,
+    "operationId": tus_operation,
+    "filename": "resumable-synthetic-xray.png",
+    "contentType": "image/png",
+    "sha256": hashlib.sha256(tus_payload).hexdigest(),
+}
+
+# Exercise the other supported signatures through the same authenticated,
+# resumable path without exhausting the stricter direct-upload rate limit.
+format_fixtures = [
+    ("synthetic-photo.jpg", "image/jpeg", b"\xff\xd8\xff\xe0SYNTHETIC-JPEG\xff\xd9"),
+    ("synthetic-report.pdf", "application/pdf", b"%PDF-1.7\n% SYNTHETIC PDF TEST\n%%EOF\n"),
+    ("synthetic-radiograph.dcm", "application/dicom", bytes(128) + b"DICM" + b"SYNTHETIC DICOM TEST DATA"),
+]
+for fixture_name, fixture_type, fixture_bytes in format_fixtures:
+    fixture_operation = str(uuid.uuid4())
+    fixture_values = {
+        "clinicId": clinic_a_id,
+        "patientId": patient_a,
+        "actorId": actor_a_id,
+        "operationId": fixture_operation,
+        "filename": fixture_name,
+        "contentType": fixture_type,
+        "sha256": hashlib.sha256(fixture_bytes).hexdigest(),
+    }
+    fixture_headers = {
+        "Tus-Resumable": "1.0.0",
+        "Upload-Length": str(len(fixture_bytes)),
+        "Upload-Metadata": tus_metadata(fixture_values),
+    }
+    code, _, fixture_response_headers = call_bytes(
+        "POST", tus_base, a, extra_headers=fixture_headers)
+    expect(201, code, "create TUS upload for " + fixture_type + " fixture")
+    fixture_location = next(
+        (value for key, value in fixture_response_headers.items() if key.lower() == "location"), None)
+    assert fixture_location, fixture_response_headers
+    fixture_path = urllib.parse.urlparse(fixture_location).path if "://" in fixture_location else fixture_location
+    if not fixture_path.startswith("/"):
+        fixture_path = "/" + fixture_path
+    fixture_upload_id = fixture_path.rstrip("/").split("/")[-1]
+    fixture_checksum = base64.b64encode(hashlib.sha1(fixture_bytes).digest()).decode("ascii")
+    code, _, _ = call_bytes(
+        "PATCH", fixture_path, a, fixture_bytes, "application/offset+octet-stream",
+        {"Tus-Resumable": "1.0.0", "Upload-Offset": "0", "Upload-Checksum": "sha1 " + fixture_checksum})
+    expect(204, code, "upload TUS " + fixture_type + " fixture bytes")
+    fixture_finalize_path = (
+        "/api/v1/patients/" + patient_a + "/medical-file-uploads/" +
+        fixture_upload_id + "/finalize")
+    code, fixture_record = call(
+        "POST", fixture_finalize_path, a, {"operationId": fixture_operation})
+    expect(201, code, "finalize TUS " + fixture_type + " fixture")
+    code, fixture_retry = call(
+        "POST", fixture_finalize_path, a, {"operationId": fixture_operation})
+    expect(200, code, "idempotent finalization for " + fixture_type + " fixture")
+    assert fixture_retry["id"] == fixture_record["id"] and fixture_retry["repeated"] is True
+    code, downloaded_fixture, _ = call_bytes(
+        "GET", medical_path_a + "/" + fixture_record["id"], a)
+    expect(200, code, "download TUS " + fixture_type + " fixture")
+    assert downloaded_fixture == fixture_bytes
+    expect(404, call_bytes(
+        "GET", medical_path_a + "/" + fixture_record["id"], b)[0],
+        "other clinic cannot download TUS " + fixture_type + " fixture")
+    format_records.append({
+        "fileId": fixture_record["id"],
+        "fileName": fixture_name,
+        "payload": base64.b64encode(fixture_bytes).decode("ascii"),
+        "sha256": hashlib.sha256(fixture_bytes).hexdigest(),
+    })
+
+if restore_manifest_path:
+    restore_manifest = Path(restore_manifest_path)
+    manifest_data = json.loads(restore_manifest.read_text(encoding="utf-8"))
+    manifest_data["formatFiles"] = format_records
+    restore_manifest.write_text(json.dumps(manifest_data), encoding="utf-8")
+    if os.name == "posix":
+        restore_manifest.chmod(0o600)
+
+# The server must reject missing/malformed expected hashes before accepting
+# a resumable resource, and reject valid-but-wrong hashes before object storage.
+invalid_sha_values = dict(tus_values)
+invalid_sha_values.update({
+    "operationId": str(uuid.uuid4()),
+    "filename": "invalid-sha-synthetic.png",
+    "sha256": "not-a-sha256",
+})
+invalid_sha_headers = {
+    "Tus-Resumable": "1.0.0",
+    "Upload-Length": str(len(synthetic_png_bytes)),
+    "Upload-Metadata": tus_metadata(invalid_sha_values),
+}
+expect(400, call_bytes("POST", tus_base, a, extra_headers=invalid_sha_headers)[0],
+       "tus rejects malformed expected SHA-256 metadata")
+
+hash_mismatch_operation = str(uuid.uuid4())
+hash_mismatch_values = dict(tus_values)
+hash_mismatch_values.update({
+    "operationId": hash_mismatch_operation,
+    "filename": "sha-mismatch-synthetic.png",
+    "sha256": "0" * 64,
+})
+hash_mismatch_headers = {
+    "Tus-Resumable": "1.0.0",
+    "Upload-Length": str(len(synthetic_png_bytes)),
+    "Upload-Metadata": tus_metadata(hash_mismatch_values),
+}
+code, _, hash_mismatch_response_headers = call_bytes(
+    "POST", tus_base, a, extra_headers=hash_mismatch_headers)
+expect(201, code, "tus creates a valid-format but wrong-hash fixture")
+hash_mismatch_location = next(
+    (value for key, value in hash_mismatch_response_headers.items() if key.lower() == "location"), None)
+assert hash_mismatch_location, hash_mismatch_response_headers
+hash_mismatch_path = urllib.parse.urlparse(hash_mismatch_location).path if "://" in hash_mismatch_location else hash_mismatch_location
+if not hash_mismatch_path.startswith("/"):
+    hash_mismatch_path = "/" + hash_mismatch_path
+hash_mismatch_upload_id = hash_mismatch_path.rstrip("/").split("/")[-1]
+hash_mismatch_checksum = base64.b64encode(hashlib.sha1(synthetic_png_bytes).digest()).decode("ascii")
+code, _, _ = call_bytes(
+    "PATCH", hash_mismatch_path, a, synthetic_png_bytes, "application/offset+octet-stream",
+    {"Tus-Resumable": "1.0.0", "Upload-Offset": "0", "Upload-Checksum": "sha1 " + hash_mismatch_checksum})
+expect(204, code, "tus stores the hash-mismatch fixture in private staging")
+hash_mismatch_finalize = (
+    "/api/v1/patients/" + patient_a + "/medical-file-uploads/" +
+    hash_mismatch_upload_id + "/finalize")
+code, hash_mismatch_result = call(
+    "POST", hash_mismatch_finalize, a, {"operationId": hash_mismatch_operation})
+expect(422, code, "tus rejects a payload that differs from its declared SHA-256")
+assert hash_mismatch_result["error"] == "medical_upload_sha256_mismatch"
+expect(404, call_bytes(
+    "HEAD", hash_mismatch_path, a, extra_headers={"Tus-Resumable": "1.0.0"})[0],
+    "hash-mismatched TUS staging is deleted")
+code, hash_mismatch_list = call("GET", medical_path_a, a)
+expect(200, code, "read medical metadata after hash-mismatch rejection")
+assert all(item["originalFileName"] != "sha-mismatch-synthetic.png" for item in hash_mismatch_list)
+
+# A padded synthetic PNG-signature payload forces three chunks at the
+# production client's 1 MiB chunk size without using patient data.
+tus_headers = {
+    "Tus-Resumable": "1.0.0",
+    "Upload-Length": str(len(tus_payload)),
+    "Upload-Metadata": tus_metadata(tus_values),
+}
+oversize_values = dict(tus_values)
+oversize_values.update({
+    "operationId": str(uuid.uuid4()),
+    "filename": "oversize-synthetic.png",
+})
+oversize_headers = dict(tus_headers)
+oversize_headers["Upload-Length"] = str(64 * 1024 * 1024 + 1)
+oversize_headers["Upload-Metadata"] = tus_metadata(oversize_values)
+expect(413, call_bytes("POST", tus_base, a, extra_headers=oversize_headers)[0],
+       "tus rejects files larger than the 64 MiB contract")
+
+code, _, tus_response_headers = call_bytes("POST", tus_base, a, extra_headers=tus_headers)
+expect(201, code, "tus creates an authenticated resumable medical upload")
+location = next((value for key, value in tus_response_headers.items() if key.lower() == "location"), None)
+assert location, tus_response_headers
+tus_upload_path = urllib.parse.urlparse(location).path if "://" in location else location
+if not tus_upload_path.startswith("/"):
+    tus_upload_path = "/" + tus_upload_path
+tus_upload_id = tus_upload_path.rstrip("/").split("/")[-1]
+tus_chunk_size = 1024 * 1024
+tus_first = tus_payload[:tus_chunk_size]
+tus_second = tus_payload[tus_chunk_size:2 * tus_chunk_size]
+tus_third = tus_payload[2 * tus_chunk_size:]
+
+def tus_patch(offset, chunk, checksum_override=None):
+    checksum = checksum_override or base64.b64encode(hashlib.sha1(chunk).digest()).decode("ascii")
+    return call_bytes("PATCH", tus_upload_path, a, chunk, "application/offset+octet-stream", {
+        "Tus-Resumable": "1.0.0",
+        "Upload-Offset": str(offset),
+        "Upload-Checksum": "sha1 " + checksum,
+    })
+
+wrong_checksum = base64.b64encode(hashlib.sha1(tus_second).digest()).decode("ascii")
+code, _, _ = tus_patch(0, tus_first, wrong_checksum)
+expect(460, code, "tus rejects a chunk with an incorrect SHA-1 checksum")
+code, _, tus_head = call_bytes("HEAD", tus_upload_path, a, extra_headers={"Tus-Resumable": "1.0.0"})
+expect(200, code, "tus HEAD confirms a rejected checksum did not advance the offset")
+assert int(tus_head["Upload-Offset"]) == 0
+
+code, _, _ = tus_patch(0, tus_first)
+expect(204, code, "tus accepts first checksummed chunk")
+restart_api_process()
+code, _, tus_head = call_bytes("HEAD", tus_upload_path, a, extra_headers={"Tus-Resumable": "1.0.0"})
+expect(200, code, "tus HEAD recovers the persisted offset after API process restart")
+assert int(tus_head["Upload-Offset"]) == len(tus_first)
+assert "no-store" in tus_head.get("Cache-Control", "").lower()
+
+code, _, _ = tus_patch(0, tus_first)
+expect(409, code, "tus rejects a stale Upload-Offset without changing stored bytes")
+code, _, tus_head = call_bytes("HEAD", tus_upload_path, a, extra_headers={"Tus-Resumable": "1.0.0"})
+expect(200, code, "tus HEAD confirms stale offset rejection preserved the current offset")
+assert int(tus_head["Upload-Offset"]) == len(tus_first)
+
+code, _, _ = call_bytes(
+    "PATCH", tus_upload_path, a, tus_second, "application/octet-stream",
+    {"Tus-Resumable": "1.0.0", "Upload-Offset": str(len(tus_first))})
+expect(415, code, "tus requires application/offset+octet-stream for PATCH")
+expect(404, call_bytes("HEAD", tus_upload_path, b, extra_headers={"Tus-Resumable": "1.0.0"})[0],
+       "another clinic cannot inspect a resumable upload")
+code, _, _ = tus_patch(len(tus_first), tus_second)
+expect(204, code, "tus resumes with the second 1 MiB chunk")
+code, _, tus_head = call_bytes("HEAD", tus_upload_path, a, extra_headers={"Tus-Resumable": "1.0.0"})
+expect(200, code, "tus reports the second persisted chunk offset")
+assert int(tus_head["Upload-Offset"]) == len(tus_first) + len(tus_second)
+code, _, _ = tus_patch(len(tus_first) + len(tus_second), tus_third)
+expect(204, code, "tus accepts the final partial chunk")
+code, _, tus_head = call_bytes("HEAD", tus_upload_path, a, extra_headers={"Tus-Resumable": "1.0.0"})
+expect(200, code, "tus reports the completed multi-chunk byte offset")
+assert int(tus_head["Upload-Offset"]) == len(tus_payload)
+
+finalize_path = "/api/v1/patients/" + patient_a + "/medical-file-uploads/" + tus_upload_id + "/finalize"
+code, tus_record = call("POST", finalize_path, a, {"operationId": tus_operation})
+expect(201, code, "completed tus upload is scanned and promoted to SeaweedFS")
+assert tus_record["sha256Hex"] == hashlib.sha256(tus_payload).hexdigest()
+if restore_manifest_path:
+    restore_manifest = Path(restore_manifest_path)
+    manifest_data = json.loads(restore_manifest.read_text(encoding="utf-8"))
+    manifest_data.update({
+        "tusFileId": tus_record["id"],
+        "tusPayload": base64.b64encode(tus_payload).decode("ascii"),
+        "tusSha256": hashlib.sha256(tus_payload).hexdigest(),
+    })
+    restore_manifest.write_text(json.dumps(manifest_data), encoding="utf-8")
+    if os.name == "posix":
+        restore_manifest.chmod(0o600)
+code, tus_retry = call("POST", finalize_path, a, {"operationId": tus_operation})
+expect(200, code, "tus finalization is idempotent after staging cleanup")
+assert tus_retry["id"] == tus_record["id"] and tus_retry["repeated"] is True
+code, tus_bytes, _ = call_bytes("GET", medical_path_a + "/" + tus_record["id"], a)
+expect(200, code, "clinic A downloads the finalized resumable medical file")
+assert tus_bytes == tus_payload
+expect(404, call_bytes("GET", medical_path_a + "/" + tus_record["id"], b)[0],
+       "clinic B cannot download a finalized clinic A tus file")
+
+# Race two finalization requests for one completed upload. At most one metadata
+# row/object may become visible; a retry after either response must return it.
+concurrent_operation = str(uuid.uuid4())
+concurrent_values = dict(tus_values)
+concurrent_values.update({
+    "operationId": concurrent_operation,
+    "filename": "concurrent-finalize-synthetic.png",
+    "sha256": hashlib.sha256(synthetic_png_bytes).hexdigest(),
+})
+concurrent_headers = {
+    "Tus-Resumable": "1.0.0",
+    "Upload-Length": str(len(synthetic_png_bytes)),
+    "Upload-Metadata": tus_metadata(concurrent_values),
+}
+code, _, concurrent_headers_out = call_bytes(
+    "POST", tus_base, a, extra_headers=concurrent_headers)
+expect(201, code, "tus creates concurrent-finalization fixture")
+concurrent_location = next(
+    (value for key, value in concurrent_headers_out.items() if key.lower() == "location"), None)
+assert concurrent_location, concurrent_headers_out
+concurrent_path = urllib.parse.urlparse(concurrent_location).path if "://" in concurrent_location else concurrent_location
+if not concurrent_path.startswith("/"):
+    concurrent_path = "/" + concurrent_path
+concurrent_upload_id = concurrent_path.rstrip("/").split("/")[-1]
+concurrent_checksum = base64.b64encode(hashlib.sha1(synthetic_png_bytes).digest()).decode("ascii")
+code, _, _ = call_bytes(
+    "PATCH", concurrent_path, a, synthetic_png_bytes, "application/offset+octet-stream",
+    {"Tus-Resumable": "1.0.0", "Upload-Offset": "0", "Upload-Checksum": "sha1 " + concurrent_checksum})
+expect(204, code, "tus stores concurrent-finalization fixture")
+concurrent_finalize_path = (
+    "/api/v1/patients/" + patient_a + "/medical-file-uploads/" +
+    concurrent_upload_id + "/finalize")
+def finalize_concurrently(_):
+    return call("POST", concurrent_finalize_path, a, {"operationId": concurrent_operation})
+with ThreadPoolExecutor(max_workers=2) as pool:
+    concurrent_results = list(pool.map(finalize_concurrently, range(2)))
+concurrent_statuses = sorted(result[0] for result in concurrent_results)
+assert concurrent_statuses == [200, 201], (
+    "Concurrent finalization must converge to one created record and one idempotent replay: " +
+    repr(concurrent_statuses))
+code, concurrent_retry = call(
+    "POST", concurrent_finalize_path, a, {"operationId": concurrent_operation})
+expect(200, code, "concurrent TUS finalization converges on the existing record")
+assert concurrent_retry["repeated"] is True
+concurrent_list_code, concurrent_list = call("GET", medical_path_a, a)
+expect(200, concurrent_list_code, "read metadata after concurrent TUS finalization")
+assert sum(1 for item in concurrent_list
+           if item["originalFileName"] == "concurrent-finalize-synthetic.png") == 1
+code, concurrent_bytes, _ = call_bytes(
+    "GET", medical_path_a + "/" + concurrent_retry["id"], a)
+expect(200, code, "download single concurrent-finalization result")
+assert concurrent_bytes == synthetic_png_bytes
+
+# The TUS metadata filename is untrusted too: reject a PNG payload named .exe.
+tus_mismatch_operation = str(uuid.uuid4())
+tus_mismatch_values = dict(tus_values)
+tus_mismatch_values.update({
+    "operationId": tus_mismatch_operation,
+    "filename": "resumable-synthetic.exe",
+    "sha256": hashlib.sha256(synthetic_png_bytes).hexdigest(),
+})
+tus_mismatch_headers = dict(tus_headers)
+tus_mismatch_headers["Upload-Length"] = str(len(synthetic_png_bytes))
+tus_mismatch_headers["Upload-Metadata"] = tus_metadata(tus_mismatch_values)
+code, _, tus_mismatch_response_headers = call_bytes(
+    "POST", tus_base, a, extra_headers=tus_mismatch_headers)
+expect(201, code, "tus creates an upload for server-side filename validation")
+mismatch_location = next(
+    (value for key, value in tus_mismatch_response_headers.items() if key.lower() == "location"), None)
+assert mismatch_location, tus_mismatch_response_headers
+tus_mismatch_path = urllib.parse.urlparse(mismatch_location).path if "://" in mismatch_location else mismatch_location
+if not tus_mismatch_path.startswith("/"):
+    tus_mismatch_path = "/" + tus_mismatch_path
+mismatch_checksum = base64.b64encode(hashlib.sha1(synthetic_png_bytes).digest()).decode("ascii")
+code, _, _ = call_bytes(
+    "PATCH", tus_mismatch_path, a, synthetic_png_bytes, "application/offset+octet-stream",
+    {"Tus-Resumable": "1.0.0", "Upload-Offset": "0", "Upload-Checksum": "sha1 " + mismatch_checksum})
+expect(204, code, "tus accepts bytes before final signature/filename validation")
+mismatch_upload_id = tus_mismatch_path.rstrip("/").split("/")[-1]
+mismatch_finalize = (
+    "/api/v1/patients/" + patient_a + "/medical-file-uploads/" +
+    mismatch_upload_id + "/finalize")
+expect(415, call("POST", mismatch_finalize, a, {"operationId": tus_mismatch_operation})[0],
+       "tus finalization rejects a filename extension that conflicts with the detected signature")
+code, medical_after_mismatch = call("GET", medical_path_a, a)
+expect(200, code, "clinic A can still list valid files after a rejected TUS finalization")
+assert all(item["originalFileName"] != "resumable-synthetic.exe" for item in medical_after_mismatch)
+
+# Incomplete uploads are not promoted to the MedicalFiles table and can be terminated.
+incomplete_operation = str(uuid.uuid4())
+incomplete_values = dict(tus_values)
+incomplete_values.update({
+    "operationId": incomplete_operation,
+    "filename": "incomplete-synthetic.png",
+    "sha256": hashlib.sha256(synthetic_png_bytes).hexdigest(),
+})
+code, _, incomplete_headers = call_bytes("POST", tus_base, a, extra_headers={
+    "Tus-Resumable": "1.0.0",
+    "Upload-Length": str(len(synthetic_png_bytes)),
+    "Upload-Metadata": tus_metadata(incomplete_values),
+})
+expect(201, code, "tus creates a second incomplete upload")
+incomplete_location = next((value for key, value in incomplete_headers.items() if key.lower() == "location"), None)
+incomplete_path = urllib.parse.urlparse(incomplete_location).path if "://" in incomplete_location else incomplete_location
+if not incomplete_path.startswith("/"):
+    incomplete_path = "/" + incomplete_path
+incomplete_first = synthetic_png_bytes[:max(1, len(synthetic_png_bytes) // 2)]
+code, _, _ = call_bytes("PATCH", incomplete_path, a, incomplete_first, "application/offset+octet-stream", {
+    "Tus-Resumable": "1.0.0", "Upload-Offset": "0",
+})
+expect(204, code, "tus persists an incomplete upload chunk")
+incomplete_upload_id = incomplete_path.rstrip("/").split("/")[-1]
+incomplete_finalize = "/api/v1/patients/" + patient_a + "/medical-file-uploads/" + incomplete_upload_id + "/finalize"
+expect(409, call("POST", incomplete_finalize, a, {"operationId": incomplete_operation})[0],
+       "tus refuses to finalize an upload before all bytes arrive")
+code, medical_after_partial = call("GET", medical_path_a, a)
+expect(200, code, "medical-file listing remains available during a partial upload")
+assert all(item["originalFileName"] != "incomplete-synthetic.png" for item in medical_after_partial)
+code, _, _ = call_bytes("DELETE", incomplete_path, a, extra_headers={"Tus-Resumable": "1.0.0"})
+expect(204, code, "tus termination removes an abandoned partial upload")
+
+# The antivirus gate also runs for tus finalization, not only direct POST uploads.
+tus_eicar_operation = str(uuid.uuid4())
+tus_eicar_values = dict(tus_values)
+tus_eicar_values.update({
+    "operationId": tus_eicar_operation,
+    "filename": "synthetic-eicar-tus.png",
+    "sha256": hashlib.sha256(eicar_test_bytes).hexdigest(),
+})
+code, _, eicar_headers = call_bytes("POST", tus_base, a, extra_headers={
+    "Tus-Resumable": "1.0.0",
+    "Upload-Length": str(len(eicar_test_bytes)),
+    "Upload-Metadata": tus_metadata(tus_eicar_values),
+})
+expect(201, code, "tus creates the harmless EICAR antivirus fixture")
+eicar_location = next((value for key, value in eicar_headers.items() if key.lower() == "location"), None)
+eicar_path = urllib.parse.urlparse(eicar_location).path if "://" in eicar_location else eicar_location
+if not eicar_path.startswith("/"):
+    eicar_path = "/" + eicar_path
+code, _, _ = call_bytes("PATCH", eicar_path, a, eicar_test_bytes, "application/offset+octet-stream", {
+    "Tus-Resumable": "1.0.0", "Upload-Offset": "0",
+})
+expect(204, code, "tus accepts EICAR bytes into private staging only")
+eicar_upload_id = eicar_path.rstrip("/").split("/")[-1]
+eicar_finalize = "/api/v1/patients/" + patient_a + "/medical-file-uploads/" + eicar_upload_id + "/finalize"
+code, _, _ = call("POST", eicar_finalize, a, {"operationId": tus_eicar_operation})
+expect(422, code, "ClamAV rejects EICAR before a tus file reaches SeaweedFS")
+
 medical_path_b = "/api/v1/patients/" + patient_b + "/medical-files"
 code, own_b_body, _ = call_bytes("POST", medical_path_b, b, synthetic_png_bytes, "image/png", {
     "X-Operation-Id": str(uuid.uuid4()), "X-File-Name": "clinic-b-synthetic.png"
 })
 expect(201, code, "clinic B can upload only to its own patient")
+clinic_b_record = json.loads(own_b_body)
+if restore_manifest_path:
+    restore_manifest = Path(restore_manifest_path)
+    manifest_data = json.loads(restore_manifest.read_text(encoding="utf-8"))
+    manifest_data.update({
+        "clinicBPatientId": patient_b,
+        "clinicBFileId": clinic_b_record["id"],
+    })
+    restore_manifest.write_text(json.dumps(manifest_data), encoding="utf-8")
+    if os.name == "posix":
+        restore_manifest.chmod(0o600)
 code, medical_list_b = call("GET", medical_path_b, b)
 expect(200, code, "clinic B lists its own medical file")
 assert len(medical_list_b) == 1

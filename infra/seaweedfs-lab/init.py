@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate local SeaweedFS demo credentials. SYNTHETIC DATA ONLY."""
+"""Generate local SeaweedFS/OpenBao lab credentials. SYNTHETIC DATA ONLY."""
 import argparse
 import os
 from pathlib import Path
@@ -8,6 +8,9 @@ import secrets
 
 HERE = Path(__file__).resolve().parent
 IMAGE = re.compile(r"^chrislusf/seaweedfs:(?!latest$)[A-Za-z0-9_.-]+$|^chrislusf/seaweedfs@sha256:[a-f0-9]{64}$")
+OPENBAO_IMAGE = "ghcr.io/openbao/openbao:2.7.2"
+RESTIC_IMAGE = "restic/restic:0.20.0"
+
 
 def make_env(image: str, directory: Path = HERE) -> Path:
     if not IMAGE.fullmatch(image):
@@ -19,16 +22,19 @@ def make_env(image: str, directory: Path = HERE) -> Path:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write("SEAWEEDFS_IMAGE=" + image + "\n")
+            handle.write("OPENBAO_IMAGE=" + OPENBAO_IMAGE + "\n")
+            handle.write("RESTIC_IMAGE=" + RESTIC_IMAGE + "\n")
+            handle.write("OPENBAO_ROOT_TOKEN=" + secrets.token_hex(32) + "\n")
             handle.write("DENTAL_S3_ACCESS_KEY=" + secrets.token_hex(12) + "\n")
             handle.write("DENTAL_S3_SECRET_KEY=" + secrets.token_urlsafe(48) + "\n")
-            handle.write("DENTAL_S3_SSE_KEK=" + secrets.token_hex(32) + "\n")
-            handle.write("DENTAL_S3_SSE_KEK_PASSPHRASE=" + secrets.token_urlsafe(48) + "\n")
+            handle.write("DENTAL_KMS_KEY_ID=dental-medical-files\n")
         if os.name == "posix":
             os.chmod(path, 0o600)
     except BaseException:
         path.unlink(missing_ok=True)
         raise
     return path
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
@@ -38,4 +44,4 @@ if __name__ == "__main__":
         make_env(args.image)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
-    print("Local lab .env generated with S3 credentials and SSE-S3 KEK secrets. Keep it private; do not commit it or use real medical data.")
+    print("Synthetic lab credentials generated with a local OpenBao root token and S3 identity. Keep .env private; never use real medical data.")

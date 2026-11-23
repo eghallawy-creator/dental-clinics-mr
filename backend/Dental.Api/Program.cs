@@ -1,4 +1,5 @@
 using System.Data;
+using System.Net;
 using System.Net.Mail;
 using System.Security.Claims;
 using System.Text;
@@ -10,6 +11,7 @@ using Finbuckle.MultiTenant.Extensions;
 using Finbuckle.MultiTenant.AspNetCore.Extensions;
 using Finbuckle.MultiTenant.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -50,6 +52,7 @@ builder.Services.AddOptions<MedicalFileScannerOptions>()
         "MedicalFileScanner host, port or timeout settings are invalid.")
     .ValidateOnStart();
 builder.Services.AddSingleton<IMedicalFileScanner, ClamAvMedicalFileScanner>();
+builder.Services.AddHostedService<MedicalTusStagingCleanupService>();
 builder.Services.AddSingleton<IPasswordHasher<StaffUser>,PasswordHasher<StaffUser>>();
 builder.Services.AddSingleton<IPasswordHasher<PlatformAdmin>,PasswordHasher<PlatformAdmin>>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o=>{
@@ -76,15 +79,52 @@ builder.Services.AddRateLimiter(o=>{
     o.AddPolicy("login",ctx=>RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString()??"unknown",
         _=>new FixedWindowRateLimiterOptions{PermitLimit=8,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));
+    o.AddPolicy("medical_upload",ctx=>{
+        var clinicId=ctx.User.FindFirst("clinic_id")?.Value??"unknown-clinic";
+        var subjectId=ctx.User.FindFirst("sub")?.Value??ctx.Connection.RemoteIpAddress?.ToString()??"unknown";
+        return RateLimitPartition.GetFixedWindowLimiter($"{clinicId}:{subjectId}",
+            _=>new FixedWindowRateLimiterOptions{PermitLimit=180,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true});
+    });
+    o.AddPolicy("medical_direct_upload",ctx=>{
+        var clinicId=ctx.User.FindFirst("clinic_id")?.Value??"unknown-clinic";
+        var subjectId=ctx.User.FindFirst("sub")?.Value??ctx.Connection.RemoteIpAddress?.ToString()??"unknown";
+        return RateLimitPartition.GetFixedWindowLimiter($"{clinicId}:{subjectId}",
+            _=>new FixedWindowRateLimiterOptions{PermitLimit=10,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true});
+    });
 });
 builder.Services.AddProblemDetails();
+// Trust forwarded scheme/client-IP headers only from explicitly configured proxy IPs.
+// An empty list means forwarded headers are ignored; never use wildcard proxy trust.
+var trustedProxyAddresses = config.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [];
+var parsedTrustedProxies = new List<IPAddress>();
+foreach (var proxyAddress in trustedProxyAddresses)
+{
+    if (!IPAddress.TryParse(proxyAddress, out var parsedAddress))
+        throw new InvalidOperationException("ForwardedHeaders:KnownProxies must contain IP literals only.");
+    parsedTrustedProxies.Add(parsedAddress);
+}
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = 1;
+    options.RequireHeaderSymmetry = true;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+    foreach (var trustedProxy in parsedTrustedProxies)
+        options.KnownProxies.Add(trustedProxy);
+});
 var app=builder.Build();
+// Must run before HSTS, authentication and endpoint execution so Request.IsHttps
+// reflects TLS termination only when the request came from an explicitly trusted proxy.
+app.UseForwardedHeaders();
+MedicalTusUploadEndpoints.ValidateStagingConfiguration(
+    app.Configuration, app.Services.GetRequiredService<IWebHostEnvironment>());
 if(!app.Environment.IsDevelopment())app.UseHsts();
 app.UseExceptionHandler();
-app.UseRateLimiter();
-// Resolve the clinic only from the signed JWT claim; never from a client-supplied header/path.
+// Resolve authentication before partitioning upload limits by the signed clinic/user claims.
 app.UseMultiTenant();
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 if(args.Contains("--ensure-demo-schema")){
     if(!app.Environment.IsDevelopment()||config["DENTAL_DEMO_SCHEMA"]!="true")
@@ -441,6 +481,7 @@ api.MapPost("/payments",async(CreatePayment input,ClaimsPrincipal user,DentalDb 
 api.MapStaffRoutes();
 api.MapSchedulingResources();
 api.MapMedicalFiles();
+app.MapMedicalTusUploads();
 api.MapAppointmentWorkflow();
 api.MapBillingDetails();
 api.MapLabCases();

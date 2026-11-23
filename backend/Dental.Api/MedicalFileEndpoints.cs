@@ -9,7 +9,7 @@ namespace Dental.Api;
 public static class MedicalFileEndpoints
 {
     public const int MaxFileBytes = 64 * 1024 * 1024;
-    // Each transfer buffers at most 64 MiB; two shared slots cap aggregate in-memory pressure.
+    // Direct upload owns one bounded 64 MiB buffer; two shared slots cap it at 128 MiB total.
     private static readonly SemaphoreSlim TransferSlots = new(2, 2);
 
     private sealed class SensitiveFileBufferLease(byte[] content) : IDisposable
@@ -66,6 +66,19 @@ public static class MedicalFileEndpoints
             return true;
         }
         return false;
+    }
+
+    public static bool IsCompatibleFileName(string fileName, string contentType)
+    {
+        var extension = Path.GetExtension(fileName).ToLowerInvariant();
+        return contentType switch
+        {
+            "image/png" => extension == ".png",
+            "image/jpeg" => extension is ".jpg" or ".jpeg",
+            "application/pdf" => extension == ".pdf",
+            "application/dicom" => extension is ".dcm" or ".dicom",
+            _ => false
+        };
     }
 
     public static string? NormalizeFileName(string? raw)
@@ -194,6 +207,8 @@ public static class MedicalFileEndpoints
 
             if (!TryDetectContentType(bytes, out var detectedType))
                 return Results.BadRequest(new { error = "unsupported_or_invalid_file_signature" });
+            if (!IsCompatibleFileName(fileName, detectedType))
+                return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
 
             var suppliedType = context.Request.ContentType?.Split(';', 2)[0].Trim().ToLowerInvariant();
             var dicomOctetStream = detectedType == "application/dicom" &&
@@ -285,7 +300,7 @@ public static class MedicalFileEndpoints
                     CryptographicOperations.ZeroMemory(sensitiveUploadBuffer);
                 TransferSlots.Release();
             }
-        }).RequireAuthorization("medical_write");
+        }).RequireAuthorization("medical_write").RequireRateLimiting("medical_direct_upload");
 
         api.MapGet("/patients/{patientId:guid}/medical-files/{fileId:guid}", async (
             Guid patientId, Guid fileId, ClaimsPrincipal user, DentalDb db,
