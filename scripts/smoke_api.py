@@ -301,41 +301,9 @@ assert medical_response_headers.get("X-Content-Type-Options") == "nosniff"
 assert "no-store" in medical_response_headers.get("Cache-Control", "")
 assert medical_response_headers.get("Pragma") == "no-cache"
 
-# Signature-level synthetic fixtures cover the supported JPEG, PDF and DICOM
-# paths. They verify API acceptance and byte identity, not deep format parsing.
+# Format fixtures are uploaded through TUS below so the direct-upload rate limit
+# remains representative of a clinic user's normal traffic.
 format_records = []
-format_fixtures = [
-    ("synthetic-photo.jpg", "image/jpeg", b"\xff\xd8\xff\xe0SYNTHETIC-JPEG\xff\xd9"),
-    ("synthetic-report.pdf", "application/pdf", b"%PDF-1.7\n% SYNTHETIC PDF TEST\n%%EOF\n"),
-    ("synthetic-radiograph.dcm", "application/dicom", bytes(128) + b"DICM" + b"SYNTHETIC DICOM TEST DATA"),
-]
-for fixture_name, fixture_type, fixture_bytes in format_fixtures:
-    fixture_operation = str(uuid.uuid4())
-    fixture_headers = {
-        "X-Operation-Id": fixture_operation,
-        "X-File-Name": fixture_name,
-    }
-    code, fixture_body, _ = call_bytes(
-        "POST", medical_path_a, a, fixture_bytes, fixture_type, fixture_headers)
-    expect(201, code, "upload synthetic " + fixture_type + " fixture")
-    fixture_record = json.loads(fixture_body)
-    code, retry_body, _ = call_bytes(
-        "POST", medical_path_a, a, fixture_bytes, fixture_type, fixture_headers)
-    expect(200, code, "idempotent retry for " + fixture_type + " fixture")
-    assert json.loads(retry_body)["id"] == fixture_record["id"]
-    code, downloaded_fixture, _ = call_bytes(
-        "GET", medical_path_a + "/" + fixture_record["id"], a)
-    expect(200, code, "download synthetic " + fixture_type + " fixture")
-    assert downloaded_fixture == fixture_bytes
-    expect(404, call_bytes(
-        "GET", medical_path_a + "/" + fixture_record["id"], b)[0],
-        "other clinic cannot download " + fixture_type + " fixture")
-    format_records.append({
-        "fileId": fixture_record["id"],
-        "fileName": fixture_name,
-        "payload": base64.b64encode(fixture_bytes).decode("ascii"),
-        "sha256": hashlib.sha256(fixture_bytes).hexdigest(),
-    })
 
 # Preserve a synthetic API-level restore fixture. The workflow restores SeaweedFS
 # while PostgreSQL/API stay online, then verifies this same medical-file record.
@@ -375,6 +343,76 @@ tus_values = {
     "filename": "resumable-synthetic-xray.png",
     "contentType": "image/png",
 }
+
+# Exercise the other supported signatures through the same authenticated,
+# resumable path without exhausting the stricter direct-upload rate limit.
+format_fixtures = [
+    ("synthetic-photo.jpg", "image/jpeg", b"\xff\xd8\xff\xe0SYNTHETIC-JPEG\xff\xd9"),
+    ("synthetic-report.pdf", "application/pdf", b"%PDF-1.7\n% SYNTHETIC PDF TEST\n%%EOF\n"),
+    ("synthetic-radiograph.dcm", "application/dicom", bytes(128) + b"DICM" + b"SYNTHETIC DICOM TEST DATA"),
+]
+for fixture_name, fixture_type, fixture_bytes in format_fixtures:
+    fixture_operation = str(uuid.uuid4())
+    fixture_values = {
+        "clinicId": clinic_a_id,
+        "patientId": patient_a,
+        "actorId": actor_a_id,
+        "operationId": fixture_operation,
+        "filename": fixture_name,
+        "contentType": fixture_type,
+    }
+    fixture_headers = {
+        "Tus-Resumable": "1.0.0",
+        "Upload-Length": str(len(fixture_bytes)),
+        "Upload-Metadata": tus_metadata(fixture_values),
+    }
+    code, _, fixture_response_headers = call_bytes(
+        "POST", tus_base, a, extra_headers=fixture_headers)
+    expect(201, code, "create TUS upload for " + fixture_type + " fixture")
+    fixture_location = next(
+        (value for key, value in fixture_response_headers.items() if key.lower() == "location"), None)
+    assert fixture_location, fixture_response_headers
+    fixture_path = urllib.parse.urlparse(fixture_location).path if "://" in fixture_location else fixture_location
+    if not fixture_path.startswith("/"):
+        fixture_path = "/" + fixture_path
+    fixture_upload_id = fixture_path.rstrip("/").split("/")[-1]
+    fixture_checksum = base64.b64encode(hashlib.sha1(fixture_bytes).digest()).decode("ascii")
+    code, _, _ = call_bytes(
+        "PATCH", fixture_path, a, fixture_bytes, "application/offset+octet-stream",
+        {"Tus-Resumable": "1.0.0", "Upload-Offset": "0", "Upload-Checksum": "sha1 " + fixture_checksum})
+    expect(204, code, "upload TUS " + fixture_type + " fixture bytes")
+    fixture_finalize_path = (
+        "/api/v1/patients/" + patient_a + "/medical-file-uploads/" +
+        fixture_upload_id + "/finalize")
+    code, fixture_record = call(
+        "POST", fixture_finalize_path, a, {"operationId": fixture_operation})
+    expect(201, code, "finalize TUS " + fixture_type + " fixture")
+    code, fixture_retry = call(
+        "POST", fixture_finalize_path, a, {"operationId": fixture_operation})
+    expect(200, code, "idempotent finalization for " + fixture_type + " fixture")
+    assert fixture_retry["id"] == fixture_record["id"] and fixture_retry["repeated"] is True
+    code, downloaded_fixture, _ = call_bytes(
+        "GET", medical_path_a + "/" + fixture_record["id"], a)
+    expect(200, code, "download TUS " + fixture_type + " fixture")
+    assert downloaded_fixture == fixture_bytes
+    expect(404, call_bytes(
+        "GET", medical_path_a + "/" + fixture_record["id"], b)[0],
+        "other clinic cannot download TUS " + fixture_type + " fixture")
+    format_records.append({
+        "fileId": fixture_record["id"],
+        "fileName": fixture_name,
+        "payload": base64.b64encode(fixture_bytes).decode("ascii"),
+        "sha256": hashlib.sha256(fixture_bytes).hexdigest(),
+    })
+
+if restore_manifest_path:
+    restore_manifest = Path(restore_manifest_path)
+    manifest_data = json.loads(restore_manifest.read_text(encoding="utf-8"))
+    manifest_data["formatFiles"] = format_records
+    restore_manifest.write_text(json.dumps(manifest_data), encoding="utf-8")
+    if os.name == "posix":
+        restore_manifest.chmod(0o600)
+
 # A padded synthetic PNG-signature payload forces three chunks at the
 # production client's 1 MiB chunk size without using patient data.
 tus_payload = synthetic_png_bytes + (b"\x00" * (2 * 1024 * 1024 + 123))
