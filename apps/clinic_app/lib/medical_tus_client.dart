@@ -140,6 +140,7 @@ class MedicalTusClient {
           'operationId': operationId,
           'filename': normalizedName,
           'contentType': normalizedType,
+          'sha256': sha256Hex,
         };
         final response = await _send(
           client,
