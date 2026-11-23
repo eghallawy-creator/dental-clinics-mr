@@ -31,3 +31,18 @@ artifacts/
 __pycache__/
 
 *.pyc
+
+# Native Flutter scaffolds are generated and tested by the platform CI jobs.
+apps/clinic_app/android/
+apps/clinic_app/ios/
+apps/clinic_app/windows/
+
+# Mobile signing material and local release credentials — never commit.
+**/key.properties
+**/*.jks
+**/*.keystore
+**/*.p12
+**/*.mobileprovision
+**/fastlane/report.xml
+**/fastlane/Preview.html
+gha-creds-*.json
