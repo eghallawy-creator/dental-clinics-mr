@@ -52,11 +52,6 @@ if (($uri.Scheme -ne 'https') -and -not ($uri.Scheme -eq 'http' -and $isLoopback
 
 $root = Split-Path -Parent $PSScriptRoot
 $app = Join-Path $root 'apps\clinic_app'
-$envPath = Join-Path $root '.env'
-if ([string]::IsNullOrWhiteSpace($PowerSyncEndpoint) -and (Test-Path -LiteralPath $envPath -PathType Leaf)) {
-  $endpointLine = Get-Content -LiteralPath $envPath | Where-Object { $_ -match '^DENTAL_POWERSYNC_ENDPOINT=' } | Select-Object -First 1
-  if ($endpointLine) { $PowerSyncEndpoint = $endpointLine.Substring('DENTAL_POWERSYNC_ENDPOINT='.Length).Trim() }
-}
 $offlineLeaseJwk = ''
 try {
   $jwkResponse = Invoke-RestMethod -Uri ($ApiBaseUrl.TrimEnd('/') + '/api/v1/devices/offline-lease/jwk') -TimeoutSec 5
