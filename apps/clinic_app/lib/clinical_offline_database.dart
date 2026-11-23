@@ -43,6 +43,7 @@ class ClinicalOfflineDatabase {
       ),
     ),
     ps.Table('visits', [
+      ps.Column.text('operation_id'),
       ps.Column.text('patient_id'),
       ps.Column.integer('tooth_fdi'),
       ps.Column.text('clinical_note'),
@@ -151,6 +152,13 @@ class ClinicalOfflineDatabase {
         columnFilter: ['version'],
       ),
     ),
+    ps.Table.localOnly('sync_operation_metadata', [
+      ps.Column.text('client_id'),
+      ps.Column.integer('transaction_id'),
+      ps.Column.integer('client_operation_id'),
+      ps.Column.text('operation_id'),
+      ps.Column.text('created_at'),
+    ]),
     ps.Table.localOnly('sync_conflicts', [
       ps.Column.text('table_name'),
       ps.Column.text('record_id'),
@@ -159,6 +167,9 @@ class ClinicalOfflineDatabase {
       ps.Column.text('server_payload_json'),
       ps.Column.text('created_at'),
       ps.Column.text('resolved_at'),
+    ]),
+    ps.Table.localOnly('sync_metadata', [
+      ps.Column.text('value'),
     ]),
   ]);
 
@@ -170,6 +181,13 @@ class ClinicalOfflineDatabase {
   ps.PowerSyncDatabase get database =>
       _database ?? (throw StateError('Clinical database is not open.'));
 
+  static Future<bool> hasDatabaseArtifacts(String databasePath) async {
+    return await File(databasePath).exists() ||
+        await File('$databasePath-wal').exists() ||
+        await File('$databasePath-shm').exists() ||
+        await File('$databasePath-journal').exists();
+  }
+
   Future<void> open() async {
     if (_database != null) {
       throw StateError('Clinical database is already open.');
@@ -178,10 +196,7 @@ class ClinicalOfflineDatabase {
     await authorizeOpen();
     final file = File(path);
     await file.parent.create(recursive: true);
-    final databaseArtifactsExist = await file.exists() ||
-        await File('$path-wal').exists() ||
-        await File('$path-shm').exists() ||
-        await File('$path-journal').exists();
+    final databaseArtifactsExist = await hasDatabaseArtifacts(path);
     final keys = await keyVault.loadOrCreate(
       databaseFileExists: databaseArtifactsExist,
     );
@@ -194,9 +209,15 @@ class ClinicalOfflineDatabase {
 
     try {
       await db.initialize();
-      // Force a read from a protected clinical table before publishing the handle.
+      await db.execute(
+        'CREATE UNIQUE INDEX IF NOT EXISTS ux_sync_operation_metadata '
+        'ON sync_operation_metadata (client_id, transaction_id, client_operation_id)',
+      );
+      // Force reads from protected clinical and local-only tables before publishing the handle.
       await db.getAll('SELECT id FROM patients LIMIT 0');
       await db.getAll('SELECT id FROM sync_conflicts LIMIT 0');
+      await db.getAll('SELECT id FROM sync_operation_metadata LIMIT 0');
+      await db.getAll('SELECT id FROM sync_metadata LIMIT 0');
       _deviceKeys = keys;
       _database = db;
     } catch (_) {
@@ -239,6 +260,20 @@ class ClinicalOfflineDatabase {
     await db.close();
     _database = null;
     _deviceKeys = null;
+  }
+
+  Future<bool> isOfflineReady() async {
+    final rows = await database.getAll(
+      "SELECT value FROM sync_metadata WHERE id = 'offline_ready' LIMIT 1",
+    );
+    return rows.isNotEmpty && rows.first['value'] == 'true';
+  }
+
+  Future<void> markOfflineReady() async {
+    await database.execute(
+      'INSERT OR REPLACE INTO sync_metadata (id, value) VALUES (?, ?)',
+      ['offline_ready', 'true'],
+    );
   }
 
   Future<int> pendingUploadCount() async =>
