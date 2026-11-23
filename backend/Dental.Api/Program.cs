@@ -307,14 +307,35 @@ api.MapGet("/patients/{id:guid}/visits",async(Guid id,ClaimsPrincipal user,Denta
 }).RequireAuthorization("medical");
 api.MapPost("/visits",async(CreateVisit input,ClaimsPrincipal user,DentalDb db)=>{
     var clinic=Security.Clinic(user);
-    if(string.IsNullOrWhiteSpace(input.Note)||input.Note.Length>4000||
-       (input.ToothFdi.HasValue&&!Validation.Tooth(input.ToothFdi.Value)))return Results.BadRequest();
-    if(!await db.Patients.AnyAsync(p=>p.TenantId==clinic.ToString("D")&&p.Id==input.PatientId))return Results.NotFound();
-    var v=new Visit{ClinicId=clinic,PatientId=input.PatientId,DentistId=Security.Actor(user),
-       ClinicalNote=input.Note.Trim(),ToothFdi=input.ToothFdi};
-    db.Visits.Add(v);Security.Audit(db,user,"visit.created","visit",v.Id);await db.SaveChangesAsync();
-    return Results.Created("/api/v1/patients/"+v.PatientId+"/visits",new{v.Id});
-}).RequireAuthorization("medical_write");
+    if(input.OperationId==Guid.Empty||string.IsNullOrWhiteSpace(input.Note)||input.Note.Length>4000||
+       (input.ToothFdi.HasValue&&!Validation.Tooth(input.ToothFdi.Value)))
+        return Results.BadRequest(new{error="invalid_visit"});
+    var clinicId=clinic.ToString("D");
+    var dentistId=Security.Actor(user);
+    var note=input.Note.Trim();
+
+    // Stable client UUID + clinic-scoped unique index makes a timed-out POST safe to retry.
+    var existing=await db.Visits.AsNoTracking().FirstOrDefaultAsync(v=>
+        v.TenantId==clinicId&&v.OperationId==input.OperationId);
+    if(existing!=null){
+        if(!VisitIdempotency.Matches(existing,input.PatientId,dentistId,input.ToothFdi,note))
+            return Results.Conflict(new{error="operation_payload_mismatch"});
+        return Results.Ok(new{existing.Id,repeated=true});
+    }
+
+    if(!await db.Patients.AnyAsync(p=>p.TenantId==clinicId&&p.Id==input.PatientId))
+        return Results.NotFound();
+    var visit=new Visit{
+        ClinicId=clinic,OperationId=input.OperationId,PatientId=input.PatientId,
+        DentistId=dentistId,ClinicalNote=note,ToothFdi=input.ToothFdi
+    };
+    db.Visits.Add(visit);
+    Security.Audit(db,user,"visit.created","visit",visit.Id);
+    await db.SaveChangesAsync();
+    return Results.Created("/api/v1/patients/"+visit.PatientId+"/visits",
+        new{visit.Id,repeated=false});
+}).RequireAuthorization("medical_write")
+  .WithMetadata(new TenantTransactionMetadata(IsolationLevel.Serializable));
 api.MapGet("/appointments",async(ClaimsPrincipal user,DentalDb db)=>{
     var clinic=Security.Clinic(user);
     return Results.Ok(await db.Appointments.AsNoTracking().Where(a=>a.TenantId==clinic.ToString("D"))
@@ -442,7 +463,7 @@ app.Run();
 public sealed record Login(string Email,string Password);
 public sealed record CreatePatient(Guid OperationId,string Name,string? Phone);
 public sealed record UpdatePatient(int Version,string Name,string? Phone);
-public sealed record CreateVisit(Guid PatientId,int? ToothFdi,string Note);
+public sealed record CreateVisit(Guid OperationId,Guid PatientId,int? ToothFdi,string Note);
 public sealed record CreateAppointment(Guid OperationId,Guid PatientId,DateTimeOffset StartsAt,
     DateTimeOffset EndsAt,string? Reason,Guid? DentistId=null,Guid? ChairId=null);
 public sealed record CreateInvoice(Guid OperationId,Guid PatientId,decimal TotalMru,string? Description);
