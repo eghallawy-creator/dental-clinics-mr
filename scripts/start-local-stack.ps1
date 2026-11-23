@@ -1,6 +1,6 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([switch]$Rebuild)
+param([switch]$Rebuild, [switch]$WithPowerSync)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -21,11 +21,26 @@ if (-not (Test-Path -LiteralPath $envPath -PathType Leaf)) {
 
 Push-Location $root
 try {
-  $arguments = @('compose', '--env-file', '.env', '-f', 'infra/compose.yaml', 'up', '-d')
+  $composePrefix = @('compose', '--env-file', '.env', '-f', 'infra/compose.yaml')
+  if ($WithPowerSync) {
+    if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+      throw 'Python 3 is required only for the optional PowerSync profile config generation.'
+    }
+    $configBase64 = & python (Join-Path $PSScriptRoot 'build_powersync_config.py')
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace(($configBase64 -join ''))) {
+      throw 'Could not build the PowerSync clinical service configuration.'
+    }
+    $env:POWERSYNC_CONFIG_B64 = ($configBase64 -join '').Trim()
+    $composePrefix += @('-f', 'infra/compose.powersync.yaml', '--profile', 'clinical-powersync')
+  }
+  $arguments = $composePrefix + @('up', '-d')
   if ($Rebuild) { $arguments += '--build' }
-  Write-Host 'Starting PostgreSQL, applying migrations, provisioning the local RLS key, and bootstrapping one synthetic clinic.'
+  Write-Host 'Starting PostgreSQL, migrations, local signing keys, and one synthetic clinic.'
+  if ($WithPowerSync) {
+    Write-Host 'The opt-in PowerSync profile grants a local replication role access to the synthetic database only.'
+  }
   & docker @arguments
-  if ($LASTEXITCODE -ne 0) { throw 'Docker Compose failed. Review migration/bootstrap logs before retrying.' }
+  if ($LASTEXITCODE -ne 0) { throw 'Docker Compose failed. Review migration/bootstrap/PowerSync logs before retrying.' }
 
   $ready = $false
   for ($i = 0; $i -lt 60; $i++) {
@@ -36,12 +51,20 @@ try {
   }
   if (-not $ready) {
     Write-Host 'The API did not become ready. Recent service logs follow:'
-    & docker compose --env-file .env -f infra/compose.yaml logs --tail 100 postgres migrate-initial provision-rls-secret migrate-security bootstrap-demo api
+    & docker @($composePrefix + @('logs', '--tail', '100', 'postgres', 'migrate-initial', 'provision-rls-secret', 'migrate-security', 'bootstrap-demo', 'api', 'provision-powersync', 'powersync'))
     throw 'Local API readiness check failed. Do not enter patient data.'
   }
 
   Write-Host 'Local API is ready at http://127.0.0.1:5000/health/ready.'
   Write-Host 'Database port 5432 and API port 5000 are bound to loopback only.'
+  if ($WithPowerSync) {
+    $services = & docker @($composePrefix + @('ps', '--status', 'running', '--services'))
+    if ($LASTEXITCODE -ne 0 -or $services -notcontains 'powersync') {
+      & docker @($composePrefix + @('logs', '--tail', '120', 'provision-powersync', 'powersync'))
+      throw 'The PowerSync service did not stay running. Do not enable offline clinical workflows.'
+    }
+    Write-Host 'Local PowerSync service is listening on http://127.0.0.1:8088.'
+  }
   Write-Host 'Demo bootstrap is Development-only. Use only synthetic test records.'
 } finally {
   Pop-Location
