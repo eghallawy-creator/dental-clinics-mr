@@ -274,8 +274,11 @@ public static class MedicalTusUploadEndpoints
         {
             throw;
         }
-        catch (Exception) when (!await tusStore.FileExistAsync(uploadId, CancellationToken.None))
+        catch (Exception)
         {
+            if (await tusStore.FileExistAsync(uploadId, CancellationToken.None))
+                throw;
+
             existing = await FindExistingAsync(
                 db, configuration, clinicId, role, patientId,
                 uploadId, input.OperationId, CancellationToken.None);
