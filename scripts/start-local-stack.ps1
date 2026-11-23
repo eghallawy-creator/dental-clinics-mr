@@ -51,7 +51,9 @@ try {
   }
   if (-not $ready) {
     Write-Host 'The API did not become ready. Recent service logs follow:'
-    $logArguments = $composePrefix + @('logs', '--tail', '100', 'postgres', 'migrate-initial', 'provision-rls-secret', 'migrate-security', 'bootstrap-demo', 'api', 'provision-powersync', 'powersync')
+    $logServices = @('postgres', 'migrate-initial', 'provision-rls-secret', 'migrate-security', 'bootstrap-demo', 'api')
+    if ($WithPowerSync) { $logServices += @('provision-powersync', 'powersync') }
+    $logArguments = $composePrefix + @('logs', '--tail', '100') + $logServices
     & docker @logArguments
     throw 'Local API readiness check failed. Do not enter patient data.'
   }
