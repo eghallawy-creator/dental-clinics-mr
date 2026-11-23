@@ -25,3 +25,13 @@ coverage/
 .idea/
 *.iml
 .DS_Store
+
+# Mobile release signing material — never commit
+**/key.properties
+**/*.jks
+**/*.keystore
+**/fastlane/report.xml
+**/fastlane/Preview.html
+
+# Google Workload Identity Federation temporary credentials
+gha-creds-*.json

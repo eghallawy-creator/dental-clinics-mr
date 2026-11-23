@@ -144,8 +144,8 @@ class _OfflineDemoPageState extends State<OfflineDemoPage> {
   Widget build(BuildContext context) => Directionality(
     textDirection: TextDirection.rtl,
     child: Scaffold(
-      appBar: AppBar(title: const Text('مختبر التخزين دون إنترنت')),
-      body: ListView(padding: const EdgeInsets.all(20), children: [
+      appBar: AppBar(title: Semantics(container: true, label: 'مختبر التخزين دون إنترنت', child: const Text('مختبر التخزين دون إنترنت'))),
+      body: Semantics(container: true, explicitChildNodes: true, child: ListView(padding: const EdgeInsets.all(20), children: [
         const Card(child: Padding(padding: EdgeInsets.all(16), child: Text(
           '⚠️ تجربة SQLite باستخدام Drift، دون تشفير. '
           'يولد التطبيق سجلات FAKE تلقائيًا. لا يحتوي على بيانات مرضى ولا يتزامن مع الخادم.',
@@ -156,15 +156,16 @@ class _OfflineDemoPageState extends State<OfflineDemoPage> {
           icon: const Icon(Icons.add),
           label: const Text('إضافة سجل افتراضي محلي'),
         ),
-        Text('عدد السجلات المعروضة: ' + entries.length.toString()),
+        Semantics(container: true, label: 'عدد السجلات المعروضة: ' + entries.length.toString(), child: Text('عدد السجلات المعروضة: ' + entries.length.toString())),
+        Semantics(container: true, label: busy ? 'التخزين المحلي جارٍ التحميل' : 'التخزين المحلي جاهز', child: Text(busy ? 'التخزين المحلي جارٍ التحميل' : 'التخزين المحلي جاهز')),
         if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
         for (final item in entries)
           ListTile(leading: const Icon(Icons.storage), title: Text(item)),
 
         const SizedBox(height: 20),
         const Divider(),
-        const Text('PowerSync — مختبر البيانات المحلية الوهمية',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        Semantics(container: true, label: 'PowerSync — مختبر البيانات المحلية الوهمية', child: const Text('PowerSync — مختبر البيانات المحلية الوهمية',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
         const Text('محرك PowerSync مستخدم فعليًا؛ لا يوجد خادم مزامنة أو بيانات طبية في هذا المختبر. '
           'البيانات غير مشفرة ولا يجوز إدخال أي معلومات شخصية.'),
         const SizedBox(height: 8),
@@ -175,14 +176,15 @@ class _OfflineDemoPageState extends State<OfflineDemoPage> {
         ),
         if (syncLabError != null) Text(syncLabError!,
             style: const TextStyle(color: Colors.red)),
-        Text('أحداث PowerSync الوهمية: ' + syncLabEvents.length.toString()),
+        Semantics(container: true, label: 'أحداث PowerSync الوهمية: ' + syncLabEvents.length.toString(), child: Text('أحداث PowerSync الوهمية: ' + syncLabEvents.length.toString())),
+        Semantics(container: true, label: syncLabBusy ? 'PowerSync جارٍ التهيئة' : (syncLabError == null ? 'PowerSync جاهز' : 'PowerSync غير متاح'), child: Text(syncLabBusy ? 'PowerSync جارٍ التهيئة' : (syncLabError == null ? 'PowerSync جاهز' : 'PowerSync غير متاح'))),
         for (final item in syncLabEvents.take(10))
           ListTile(leading: const Icon(Icons.storage_outlined), title: Text(item)),
 
         const SizedBox(height: 20),
         const Divider(),
-        const Text('تجربة حماية مفتاح الجهاز — بدون معلومات طبية',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        Semantics(container: true, label: 'تجربة حماية مفتاح الجهاز — بدون معلومات طبية', child: const Text('تجربة حماية مفتاح الجهاز — بدون معلومات طبية',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
         const Text('يختبر هذا القسم flutter_secure_storage فقط. '
           'مفتاح الاختبار لا يُستخدم حاليًا لتشفير Drift أو PowerSync، '
           'ولا يُحفظ أي ملف مريض أو كلمة مرور.'),
@@ -198,8 +200,8 @@ class _OfflineDemoPageState extends State<OfflineDemoPage> {
           icon: const Icon(Icons.delete_outline),
           label: const Text('حذف مفتاح الاختبار'),
         ),
-        Text(secureKeyStatus),
-      ]),
+        Semantics(container: true, label: secureKeyStatus, child: Text(secureKeyStatus)),
+      ])),
     ),
   );
 }

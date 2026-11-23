@@ -1,0 +1,314 @@
+name: Flutter store release (manual and protected)
+
+run-name: Mobile store release — ${{ inputs.target }} — build ${{ inputs.build_number }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Destination for the signed build or private testing upload"
+        type: choice
+        required: true
+        default: android-internal
+        options:
+          - android-internal
+          - ios-testflight
+          - both
+          - windows-portable
+          - all
+      build_number:
+        description: "Unique positive build number for this app version"
+        type: string
+        required: true
+      confirm_upload:
+        description: "Explicitly authorize upload to the selected private testing destination"
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-store-release-${{ inputs.target }}-${{ inputs.build_number }}
+  cancel-in-progress: false
+
+jobs:
+  android-internal:
+    name: Sign Android AAB and upload draft to Play Internal
+    if: ${{ inputs.confirm_upload && (inputs.target == 'android-internal' || inputs.target == 'both' || inputs.target == 'all') }}
+    runs-on: ubuntu-latest
+    environment: android-release
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      BUILD_NUMBER: ${{ inputs.build_number }}
+      CONFIRM_PLAY_UPLOAD: "true"
+      API_BASE_URL: ${{ secrets.API_BASE_URL }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      PLAY_STORE_JSON_KEY: ${{ secrets.PLAY_STORE_JSON_KEY }}
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+      - name: Authenticate to Google Cloud with Workload Identity Federation
+        if: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && env.GCP_SERVICE_ACCOUNT != '' }}
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          create_credentials_file: true
+          export_environment_variables: true
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@4cab68ce0f1c7c924f688bff4792e044f1aeb30c
+        with:
+          channel: stable
+          flutter-version: "3.50.1"
+          cache: true
+          pub-cache: true
+      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18
+        with:
+          ruby-version: "3.3.14"
+          bundler-cache: false
+      - name: Verify release inputs and run Flutter checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          git ls-files --error-unmatch Gemfile.lock apps/clinic_app/pubspec.lock
+          test -f apps/clinic_app/pubspec.lock
+          test -f Gemfile.lock
+          bundle install --deployment --jobs 4 --retry 3
+          cd apps/clinic_app
+          flutter pub get --enforce-lockfile
+          flutter analyze --fatal-infos
+          flutter test --reporter expanded
+          test -n "$API_BASE_URL"
+          test -n "$ANDROID_KEYSTORE_BASE64"
+          test -n "$ANDROID_STORE_PASSWORD"
+          test -n "$ANDROID_KEY_PASSWORD"
+          test -n "$ANDROID_KEY_ALIAS"
+          if [ -n "$GCP_WORKLOAD_IDENTITY_PROVIDER" ] && [ -n "$GCP_SERVICE_ACCOUNT" ]; then
+            test -n "$GOOGLE_APPLICATION_CREDENTIALS"
+            test -f "$GOOGLE_APPLICATION_CREDENTIALS"
+          elif [ -n "$PLAY_STORE_JSON_KEY" ]; then
+            echo "::warning::Using a long-lived Play service-account JSON key; configure Workload Identity Federation when possible."
+          else
+            echo "::error::Configure GCP_WORKLOAD_IDENTITY_PROVIDER + GCP_SERVICE_ACCOUNT or PLAY_STORE_JSON_KEY."
+            exit 1
+          fi
+      - name: Build, sign, verify and upload draft to Play Internal
+        run: bundle exec fastlane android release
+      - name: Retain signed Android release artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dental-clinics-mr-android-aab-${{ inputs.build_number }}
+          path: apps/clinic_app/build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: ignore
+          retention-days: 30
+
+  ios-testflight:
+    name: Sign iOS IPA and upload to TestFlight
+    if: ${{ inputs.confirm_upload && (inputs.target == 'ios-testflight' || inputs.target == 'both' || inputs.target == 'all') }}
+    runs-on: macos-26
+    environment: ios-release
+    timeout-minutes: 75
+    env:
+      BUILD_NUMBER: ${{ inputs.build_number }}
+      CONFIRM_TESTFLIGHT_UPLOAD: "true"
+      API_BASE_URL: ${{ secrets.API_BASE_URL }}
+      APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
+      MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+      MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.MATCH_GIT_BASIC_AUTHORIZATION }}
+      IOS_BUNDLE_ID: "com.dentalclinics.mr"
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+      - name: Select Xcode 26.6 and verify iOS 26 SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo xcode-select --switch /Applications/Xcode_26.6.app
+          xcodebuild -version
+          IOS_SDK="$(xcrun --sdk iphoneos --show-sdk-version)"
+          case "$IOS_SDK" in
+            26.*|27.*) echo "Supported iOS SDK: $IOS_SDK" ;;
+            *) echo "::error::App Store uploads require Xcode 26+ and iOS 26 SDK; found $IOS_SDK"; exit 1 ;;
+          esac
+      - uses: subosito/flutter-action@4cab68ce0f1c7c924f688bff4792e044f1aeb30c
+        with:
+          channel: stable
+          flutter-version: "3.50.1"
+          cache: true
+          pub-cache: true
+      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18
+        with:
+          ruby-version: "3.3.14"
+          bundler-cache: false
+      - name: Verify release inputs and run Flutter checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          git ls-files --error-unmatch Gemfile.lock apps/clinic_app/pubspec.lock
+          test -f apps/clinic_app/pubspec.lock
+          test -f Gemfile.lock
+          bundle install --deployment --jobs 4 --retry 3
+          cd apps/clinic_app
+          flutter pub get --enforce-lockfile
+          flutter analyze --fatal-infos
+          flutter test --reporter expanded
+          test -n "$API_BASE_URL"
+          test -n "$APP_STORE_CONNECT_API_KEY_ID"
+          test -n "$APP_STORE_CONNECT_ISSUER_ID"
+          test -n "$APP_STORE_CONNECT_API_KEY_BASE64"
+          test -n "$APPLE_TEAM_ID"
+          test -n "$MATCH_GIT_URL"
+          test -n "$MATCH_PASSWORD"
+      - name: Build, sign and upload to TestFlight
+        run: bundle exec fastlane ios testflight
+      - name: Retain signed iOS release artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dental-clinics-mr-ios-ipa-${{ inputs.build_number }}
+          path: apps/clinic_app/build/ios/ipa/*.ipa
+          if-no-files-found: ignore
+          retention-days: 30
+
+  windows-portable:
+    name: Build, Authenticode-sign and package Windows x64
+    if: ${{ inputs.confirm_upload && (inputs.target == 'windows-portable' || inputs.target == 'all') }}
+    runs-on: windows-2022
+    environment: windows-release
+    timeout-minutes: 60
+    env:
+      BUILD_NUMBER: ${{ inputs.build_number }}
+      API_BASE_URL: ${{ secrets.API_BASE_URL }}
+      WINDOWS_SIGNING_CERT_BASE64: ${{ secrets.WINDOWS_SIGNING_CERT_BASE64 }}
+      WINDOWS_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERT_PASSWORD }}
+      WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+      - uses: subosito/flutter-action@4cab68ce0f1c7c924f688bff4792e044f1aeb30c
+        with:
+          channel: stable
+          flutter-version: "3.50.1"
+          cache: true
+          pub-cache: true
+      - name: Verify protected release inputs and dependency lockfiles
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ($env:BUILD_NUMBER -notmatch '^[1-9][0-9]*$') { throw "BUILD_NUMBER must be a positive integer." }
+          if ([string]::IsNullOrWhiteSpace($env:API_BASE_URL)) { throw "API_BASE_URL is required." }
+          $api = [Uri]$env:API_BASE_URL
+          $hostName = $api.DnsSafeHost.ToLowerInvariant()
+          $blockedHost = $hostName -eq "localhost" -or
+            $hostName.EndsWith(".localhost") -or $hostName.EndsWith(".local") -or
+            $hostName.EndsWith(".internal") -or $hostName.EndsWith(".test") -or
+            $hostName.EndsWith(".example") -or $hostName.EndsWith(".invalid")
+          $ipAddress = $null
+          if ([System.Net.IPAddress]::TryParse($hostName, [ref]$ipAddress)) {
+            $bytes = $ipAddress.GetAddressBytes()
+            if ($ipAddress.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork) {
+              $blockedHost = $blockedHost -or $ipAddress.IsLoopback -or
+                ($bytes[0] -eq 10) -or
+                ($bytes[0] -eq 172 -and $bytes[1] -ge 16 -and $bytes[1] -le 31) -or
+                ($bytes[0] -eq 192 -and $bytes[1] -eq 168) -or
+                ($bytes[0] -eq 169 -and $bytes[1] -eq 254)
+            } else {
+              $blockedHost = $blockedHost -or $ipAddress.IsLoopback -or
+                $ipAddress.IsIPv6LinkLocal -or (($bytes[0] -band 0xFE) -eq 0xFC)
+            }
+          }
+          if ($api.Scheme -ne "https" -or $api.UserInfo -or $api.Query -or $api.Fragment -or $blockedHost) {
+            throw "API_BASE_URL must be a public HTTPS URL without credentials, query, fragment or private/loopback host."
+          }
+          git ls-files --error-unmatch Gemfile.lock apps/clinic_app/pubspec.lock
+          if ($LASTEXITCODE -ne 0) { throw "Both reviewed dependency lockfiles must be committed." }
+      - name: Generate Windows native scaffold and configure product metadata
+        shell: pwsh
+        working-directory: apps/clinic_app
+        run: |
+          flutter create --platforms=windows --org=com.dentalclinics --project-name=mr --no-pub .
+          if ($LASTEXITCODE -ne 0) { throw "Flutter Windows scaffold generation failed." }
+          python ../../scripts/configure_windows_metadata.py
+          if ($LASTEXITCODE -ne 0) { throw "Windows product metadata configuration failed." }
+      - name: Resolve locked dependencies and run Flutter gates
+        shell: pwsh
+        working-directory: apps/clinic_app
+        run: |
+          flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE -ne 0) { throw "Locked Flutter dependency resolution failed." }
+          flutter analyze --fatal-infos
+          if ($LASTEXITCODE -ne 0) { throw "Flutter analysis failed." }
+          flutter test --reporter expanded
+          if ($LASTEXITCODE -ne 0) { throw "Flutter unit/widget tests failed." }
+      - name: Build Windows x64 release
+        shell: pwsh
+        working-directory: apps/clinic_app
+        run: |
+          flutter build windows --release "--build-number=$env:BUILD_NUMBER" "--dart-define=API_BASE_URL=$env:API_BASE_URL"
+          if ($LASTEXITCODE -ne 0) { throw "Windows release build failed." }
+      - name: Authenticode-sign and verify all Windows PE binaries
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $releaseDir = "apps/clinic_app/build/windows/x64/runner/Release"
+          if (!(Test-Path $releaseDir)) { throw "Windows release output not found: $releaseDir" }
+          $kits = Join-Path ${env:ProgramFiles(x86)} "Windows Kits/10/bin"
+          $signtool = Get-ChildItem -Path $kits -Filter signtool.exe -Recurse -ErrorAction Stop |
+            Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
+            Sort-Object { [version]$_.Directory.Parent.Name } -Descending |
+            Select-Object -First 1
+          if ($null -eq $signtool) { throw "Windows SDK SignTool x64 was not found." }
+          $certPath = Join-Path $env:RUNNER_TEMP "dental-clinics-mr-signing.pfx"
+          $zipPath = Join-Path $env:RUNNER_TEMP "dental-clinics-mr-windows-x64-signed.zip"
+          $checksumPath = "$zipPath.sha256"
+          try {
+            $certBytes = [Convert]::FromBase64String($env:WINDOWS_SIGNING_CERT_BASE64)
+            [IO.File]::WriteAllBytes($certPath, $certBytes)
+            $timestampUrl = if ([string]::IsNullOrWhiteSpace($env:WINDOWS_TIMESTAMP_URL)) {
+              "http://timestamp.digicert.com"
+            } else {
+              $env:WINDOWS_TIMESTAMP_URL
+            }
+            $binaries = @(Get-ChildItem -Path $releaseDir -Recurse -File |
+              Where-Object { $_.Extension -in @(".exe", ".dll") })
+            if ($binaries.Count -eq 0) { throw "No Windows EXE/DLL files were found to sign." }
+            foreach ($binary in $binaries) {
+              & $signtool.FullName sign /fd SHA256 /tr $timestampUrl /td SHA256 /f $certPath /p $env:WINDOWS_SIGNING_CERT_PASSWORD $binary.FullName
+              if ($LASTEXITCODE -ne 0) { throw "Authenticode signing failed: $($binary.FullName)" }
+              & $signtool.FullName verify /pa /all /v $binary.FullName
+              if ($LASTEXITCODE -ne 0) { throw "Authenticode verification failed: $($binary.FullName)" }
+            }
+            Compress-Archive -Path (Join-Path $releaseDir "*") -DestinationPath $zipPath -Force
+            if (!(Test-Path $zipPath)) { throw "Signed Windows ZIP was not created." }
+            $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $(Split-Path $zipPath -Leaf)" | Set-Content -Path $checksumPath -Encoding ascii
+            Write-Host "Signed $($binaries.Count) Windows PE binaries; ZIP SHA-256: $hash"
+          }
+          finally {
+            if (Test-Path $certPath) { Remove-Item -Force $certPath }
+          }
+      - name: Upload signed Windows portable release artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dental-clinics-mr-windows-x64-signed-${{ inputs.build_number }}
+          path: |
+            ${{ runner.temp }}/dental-clinics-mr-windows-x64-signed.zip
+            ${{ runner.temp }}/dental-clinics-mr-windows-x64-signed.zip.sha256
+          if-no-files-found: ignore
+          retention-days: 30

@@ -234,13 +234,38 @@ app.MapGet("/api/v1/patients/{id:guid}/visits",async(Guid id,ClaimsPrincipal use
 }).RequireAuthorization("medical");
 app.MapPost("/api/v1/visits",async(CreateVisit input,ClaimsPrincipal user,DentalDb db)=>{
     var clinic=Security.Clinic(user);
-    if(string.IsNullOrWhiteSpace(input.Note)||input.Note.Length>4000||
+    if(input.OperationId==Guid.Empty||string.IsNullOrWhiteSpace(input.Note)||input.Note.Length>4000||
        (input.ToothFdi.HasValue&&!Validation.Tooth(input.ToothFdi.Value)))return Results.BadRequest();
-    if(!await db.Patients.AnyAsync(p=>p.TenantId==clinic.ToString("D")&&p.Id==input.PatientId))return Results.NotFound();
-    var v=new Visit{ClinicId=clinic,PatientId=input.PatientId,DentistId=Security.Actor(user),
-       ClinicalNote=input.Note.Trim(),ToothFdi=input.ToothFdi};
-    db.Visits.Add(v);Security.Audit(db,user,"visit.created","visit",v.Id);await db.SaveChangesAsync();
-    return Results.Created("/api/v1/patients/"+v.PatientId+"/visits",new{v.Id});
+    var clinicId=clinic.ToString("D");
+    var dentistId=Security.Actor(user);
+    var note=input.Note.Trim();
+
+    // The client reuses one operation UUID after an ambiguous timeout. Persist it
+    // under a clinic-scoped unique index so a retry cannot create a second visit.
+    await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+    var previous=await db.Visits.AsNoTracking().FirstOrDefaultAsync(v=>
+        v.TenantId==clinicId&&v.OperationId==input.OperationId);
+    if(previous!=null){
+        if(!VisitIdempotency.Matches(previous,input.PatientId,dentistId,input.ToothFdi,note))
+            return Results.Conflict(new{error="operation_payload_mismatch"});
+        await tx.CommitAsync();
+        return Results.Ok(new{previous.Id,repeated=true});
+    }
+    if(!await db.Patients.AnyAsync(p=>p.TenantId==clinicId&&p.Id==input.PatientId))
+        return Results.NotFound();
+
+    var v=new Visit{ClinicId=clinic,OperationId=input.OperationId,PatientId=input.PatientId,
+       DentistId=dentistId,ClinicalNote=note,ToothFdi=input.ToothFdi};
+    db.Visits.Add(v);
+    Security.Audit(db,user,"visit.created","visit",v.Id);
+    try{
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+        return Results.Created("/api/v1/patients/"+v.PatientId+"/visits",new{v.Id,repeated=false});
+    }catch(Exception exception) when(BookingConcurrency.IsRetryable(exception)){
+        // Retry with the SAME operation UUID; never acknowledge an uncertain write.
+        return Results.Conflict(new{error="concurrent_visit_retry"});
+    }
 }).RequireAuthorization("medical_write");
 app.MapGet("/api/v1/appointments",async(ClaimsPrincipal user,DentalDb db)=>{
     var clinic=Security.Clinic(user);
@@ -424,7 +449,7 @@ app.Run();
 public sealed record Login(string Email,string Password);
 public sealed record CreatePatient(Guid OperationId,string Name,string? Phone);
 public sealed record UpdatePatient(int Version,string Name,string? Phone);
-public sealed record CreateVisit(Guid PatientId,int? ToothFdi,string Note);
+public sealed record CreateVisit(Guid OperationId,Guid PatientId,int? ToothFdi,string Note);
 public sealed record CreateAppointment(Guid OperationId,Guid PatientId,DateTimeOffset StartsAt,
     DateTimeOffset EndsAt,string? Reason,Guid? DentistId=null,Guid? ChairId=null);
 public sealed record CreateInvoice(Guid OperationId,Guid PatientId,decimal TotalMru,string? Description);

@@ -1,0 +1,233 @@
+# Reproducible QA and explicitly gated store-release lanes.
+# Store uploads require owner-controlled signing credentials and an explicit
+# confirmation flag. No credentials are stored in this repository.
+
+require "base64"
+require "fileutils"
+require "ipaddr"
+require "tmpdir"
+require "uri"
+
+APP_ROOT = File.expand_path("../apps/clinic_app", __dir__)
+APP_ID = "com.dentalclinics.mr"
+
+def required_env!(name)
+  value = ENV[name]
+  UI.user_error!("Missing required environment secret: #{name}") if value.nil? || value.empty?
+  value
+end
+
+def release_build_number!
+  value = ENV["BUILD_NUMBER"] || ENV["GITHUB_RUN_NUMBER"]
+  UI.user_error!("Set BUILD_NUMBER or run in GitHub Actions so GITHUB_RUN_NUMBER is available.") if value.nil? || value.empty?
+  UI.user_error!("BUILD_NUMBER must be a positive integer.") unless value.match?(/\A[1-9][0-9]*\z/)
+  value
+end
+
+def production_api_url!
+  value = required_env!("API_BASE_URL")
+  uri = URI.parse(value)
+  host = uri.host.to_s.downcase
+  loopback = host == "localhost" || host.end_with?(".localhost", ".local", ".internal", ".test", ".example", ".invalid")
+  begin
+    ip = IPAddr.new(host)
+    loopback ||= ip.loopback? || ip.private?
+  rescue IPAddr::InvalidAddressError
+    # Host is a DNS name rather than an IP address.
+  end
+
+  unless uri.is_a?(URI::HTTPS) && !loopback && uri.userinfo.nil? &&
+         uri.query.nil? && uri.fragment.nil?
+    UI.user_error!("API_BASE_URL must be a public HTTPS origin/path without credentials, query or fragment.")
+  end
+  value
+rescue URI::InvalidURIError
+  UI.user_error!("API_BASE_URL is not a valid URL.")
+end
+
+def ensure_flutter_lockfile!
+  lockfile = File.join(APP_ROOT, "pubspec.lock")
+  UI.user_error!("apps/clinic_app/pubspec.lock is required for release builds; generate, review and commit it first.") unless File.file?(lockfile)
+  ruby_lockfile = File.expand_path("../Gemfile.lock", __dir__)
+  UI.user_error!("Gemfile.lock is required for reproducible release tooling; generate, review and commit it first.") unless File.file?(ruby_lockfile)
+  begin
+    sh("git", "ls-files", "--error-unmatch", "Gemfile.lock", "apps/clinic_app/pubspec.lock", log: false)
+  rescue FastlaneCore::Interface::FastlaneError
+    UI.user_error!("Both dependency lockfiles must be tracked in Git; an ephemeral lockfile generated during CI is not accepted for release.")
+  end
+end
+
+def ensure_native_scaffold!(platform)
+  platform_dir = File.join(APP_ROOT, platform)
+  return if Dir.exist?(platform_dir)
+
+  Dir.chdir(APP_ROOT) do
+    sh(
+      "flutter", "create", "--platforms=#{platform}",
+      "--org=com.dentalclinics", "--project-name=mr", "--no-pub", "."
+    )
+  end
+end
+
+platform :android do
+  desc "Build a debug APK for Android emulator/device installation tests"
+  lane :qa do
+    build_number = ENV.fetch("GITHUB_RUN_NUMBER", "1")
+
+    Dir.chdir(APP_ROOT) do
+      sh("flutter", "pub", "get")
+      sh("flutter", "build", "apk", "--debug", "--build-number=#{build_number}")
+    end
+  end
+
+  desc "Sign an Android App Bundle and upload it to the Play internal testing track as a draft"
+  lane :release do
+    UI.user_error!("Set CONFIRM_PLAY_UPLOAD=true to authorize the Play internal-track upload.") unless ENV["CONFIRM_PLAY_UPLOAD"] == "true"
+    required_env!("ANDROID_KEYSTORE_BASE64")
+    required_env!("ANDROID_STORE_PASSWORD")
+    required_env!("ANDROID_KEY_PASSWORD")
+    required_env!("ANDROID_KEY_ALIAS")
+    api_url = production_api_url!
+    ensure_flutter_lockfile!
+    build_number = release_build_number!
+
+    ensure_native_scaffold!("android")
+    sh("python3", "scripts/configure_android_manifest.py")
+
+    keystore_path = File.join(Dir.tmpdir, "dental-clinics-mr-upload-#{Process.pid}-#{build_number}.jks")
+    previous_keystore_path = ENV["ANDROID_KEYSTORE_PATH"]
+    ENV["ANDROID_KEYSTORE_PATH"] = keystore_path
+
+    begin
+      sh("python3", "scripts/configure_android_release_signing.py")
+      FileUtils.rm_f(File.join(APP_ROOT, "build/app/outputs/bundle/release/app-release.aab"))
+      Dir.chdir(APP_ROOT) do
+        sh("flutter", "pub", "get", "--enforce-lockfile")
+        sh(
+          "flutter", "build", "appbundle", "--release",
+          "--build-number=#{build_number}",
+          "--dart-define=API_BASE_URL=#{api_url}"
+        )
+      end
+
+      aab = File.join(APP_ROOT, "build/app/outputs/bundle/release/app-release.aab")
+      UI.user_error!("Release AAB was not produced: #{aab}") unless File.file?(aab)
+      verification = sh("jarsigner", "-verify", "-verbose", "-certs", aab)
+      UI.user_error!("Android AAB is not signed or its signature cannot be verified.") unless verification.match?(/jar verified\./i)
+
+      play_store_auth = if ENV["GOOGLE_APPLICATION_CREDENTIALS"].to_s != "" && File.file?(ENV["GOOGLE_APPLICATION_CREDENTIALS"])
+        { json_key: ENV["GOOGLE_APPLICATION_CREDENTIALS"] }
+      else
+        { json_key_data: required_env!("PLAY_STORE_JSON_KEY") }
+      end
+
+      upload_to_play_store(
+        **play_store_auth,
+        aab: aab,
+        package_name: APP_ID,
+        track: "internal",
+        release_status: "draft",
+        skip_upload_metadata: true,
+        skip_upload_images: true,
+        skip_upload_screenshots: true,
+        skip_upload_changelogs: true
+      )
+    ensure
+      FileUtils.rm_f(keystore_path)
+      FileUtils.rm_f(File.join(APP_ROOT, "android/key.properties"))
+      if previous_keystore_path.nil?
+        ENV.delete("ANDROID_KEYSTORE_PATH")
+      else
+        ENV["ANDROID_KEYSTORE_PATH"] = previous_keystore_path
+      end
+    end
+  end
+end
+
+platform :ios do
+  desc "Build an iOS Simulator app for Maestro acceptance tests"
+  lane :simulator do
+    build_number = ENV.fetch("GITHUB_RUN_NUMBER", "1")
+
+    Dir.chdir(APP_ROOT) do
+      sh("flutter", "pub", "get")
+      sh("flutter", "build", "ios", "--simulator", "--debug", "--build-number=#{build_number}")
+    end
+  end
+
+  desc "Sign an iOS IPA and upload it to TestFlight (not public App Store release)"
+  lane :testflight do
+    UI.user_error!("Set CONFIRM_TESTFLIGHT_UPLOAD=true to authorize the TestFlight upload.") unless ENV["CONFIRM_TESTFLIGHT_UPLOAD"] == "true"
+    required_env!("APP_STORE_CONNECT_API_KEY_ID")
+    required_env!("APP_STORE_CONNECT_ISSUER_ID")
+    required_env!("APP_STORE_CONNECT_API_KEY_BASE64")
+    required_env!("APPLE_TEAM_ID")
+    required_env!("MATCH_GIT_URL")
+    required_env!("MATCH_PASSWORD")
+    api_url = production_api_url!
+    ios_sdk = sh("xcrun", "--sdk", "iphoneos", "--show-sdk-version").strip
+    UI.user_error!("App Store uploads require the iOS 26 SDK or later; found #{ios_sdk}.") unless ios_sdk.split(".").first.to_i >= 26
+    ensure_flutter_lockfile!
+    build_number = release_build_number!
+    bundle_id = ENV.fetch("IOS_BUNDLE_ID", APP_ID)
+    UI.user_error!("IOS_BUNDLE_ID must match the registered app identifier #{APP_ID}.") unless bundle_id == APP_ID
+
+    api_key = app_store_connect_api_key(
+      key_id: ENV.fetch("APP_STORE_CONNECT_API_KEY_ID"),
+      issuer_id: ENV.fetch("APP_STORE_CONNECT_ISSUER_ID"),
+      key_content: ENV.fetch("APP_STORE_CONNECT_API_KEY_BASE64"),
+      is_key_content_base64: true,
+      duration: 1200
+    )
+
+    ensure_native_scaffold!("ios")
+    sh("python3", "scripts/configure_ios_keychain_entitlements.py")
+    setup_ci
+
+    match(
+      type: "appstore",
+      app_identifier: bundle_id,
+      team_id: ENV.fetch("APPLE_TEAM_ID"),
+      git_url: ENV.fetch("MATCH_GIT_URL"),
+      readonly: true,
+      api_key: api_key
+    )
+
+    profile_mapping = lane_context[SharedValues::MATCH_PROVISIONING_PROFILE_MAPPING] || {}
+    profile_name = profile_mapping[bundle_id]
+    UI.user_error!("Fastlane match did not install an App Store provisioning profile.") if profile_name.to_s.empty?
+
+    update_code_signing_settings(
+      use_automatic_signing: false,
+      path: File.join(APP_ROOT, "ios/Runner.xcodeproj"),
+      targets: ["Runner"],
+      team_id: ENV.fetch("APPLE_TEAM_ID"),
+      bundle_identifier: bundle_id,
+      code_sign_identity: "Apple Distribution",
+      profile_name: profile_name
+    )
+
+    Dir.glob(File.join(APP_ROOT, "build/ios/ipa/*.ipa")).each { |path| FileUtils.rm_f(path) }
+
+    Dir.chdir(APP_ROOT) do
+      sh("flutter", "pub", "get", "--enforce-lockfile")
+      sh(
+        "flutter", "build", "ipa", "--release",
+        "--build-number=#{build_number}",
+        "--dart-define=API_BASE_URL=#{api_url}",
+        "--export-method=app-store"
+      )
+    end
+
+    ipa_files = Dir.glob(File.join(APP_ROOT, "build/ios/ipa/*.ipa"))
+    ipa = ipa_files.max_by { |path| File.mtime(path) }
+    UI.user_error!("Signed App Store IPA was not produced.") if ipa.nil?
+
+    upload_to_testflight(
+      ipa: ipa,
+      api_key: api_key,
+      app_identifier: bundle_id,
+      skip_waiting_for_build_processing: true
+    )
+  end
+end

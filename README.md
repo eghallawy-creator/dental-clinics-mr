@@ -86,3 +86,12 @@ All of these components remain research/development modules, NOT a clinical depl
 
 ## Platform control plane — review branch
 A separate platform-admin role can list clinic metadata, inspect aggregate active-account counts, suspend/reactivate clinics with a reason, and review platform audit events. It cannot access patient, visit, diagnosis, radiograph or invoice records. The current Flutter prototype includes a separate platform-admin login mode and clinic-control screen. Provisioning is Development-only; the schema SQL is a draft and production migrations/security review remain required. See `docs/KULVAR_PLATFORM_ADMIN_ADAPTATION.md`.
+
+
+## Mobile build and installation QA
+
+The mobile QA workflow at `.github/workflows/mobile-app-qa.yml` generates Android/iOS native scaffolds, configures platform display names and secure-storage policies, builds an Android debug APK and an iOS Simulator app, installs them on an Android emulator and iPhone simulator, and runs the same Maestro smoke flow. Fastlane lanes are in `fastlane/Fastfile`; the project-owned UI test is in `.maestro/flows/clinic-app-smoke.yaml`. See [docs/MOBILE_APP_BUILD_TEST.md](docs/MOBILE_APP_BUILD_TEST.md) for local commands and release prerequisites.
+
+**Important:** the Android artifact is a QA debug APK. The iOS artifact is simulator-only and is not installable on a physical iPhone. Physical iPhone/TestFlight distribution requires Apple signing credentials; Android Play distribution requires a protected release keystore. No store upload or real-patient use is authorized by this QA workflow.
+
+The generated iOS project also receives the required `flutter_secure_storage` Keychain entitlements through `scripts/configure_ios_keychain_entitlements.py` before the simulator build.

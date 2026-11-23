@@ -87,7 +87,13 @@ class _DentalAppState extends State<DentalApp> {
   Future<void> login() async {
     setState(() { loading = true; error = null; });
     try {
-      final client = DentalApi(address.text.trim().replaceAll(RegExp(r'/$'), ''));
+      final baseUrl = address.text.trim().replaceAll(RegExp(r'/+$'), '');
+      if (!DentalSessionStore.isAllowedApiBaseUrl(baseUrl)) {
+        throw const FormatException(
+          'عنوان الخادم غير آمن. استخدم HTTPS؛ HTTP مسموح فقط لعناوين localhost أثناء التطوير.',
+        );
+      }
+      final client = DentalApi(baseUrl);
       final result = await client.call('POST', platformLogin
           ? '/api/v1/platform/auth/login' : '/api/v1/auth/login', {
         'email': email.text.trim(), 'password': password.text,
@@ -163,39 +169,91 @@ class _DentalAppState extends State<DentalApp> {
   Future<void> addPatient() async {
     final name = TextEditingController();
     final phone = TextEditingController();
-    final result = await showDialog<Map<String, String>>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('تسجيل مريض'),
-        content: SizedBox(width: 390, child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: name, decoration: const InputDecoration(labelText: 'اسم المريض')),
-            const SizedBox(height: 12),
-            TextField(controller: phone, decoration: const InputDecoration(labelText: 'رقم الهاتف')),
-          ],
-        )),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(context, {'name': name.text, 'phone': phone.text}), child: const Text('حفظ')),
-        ],
-      ),
-    );
-    if (result == null) return;
-    if (result['name']!.trim().isEmpty) {
-      message('اسم المريض مطلوب');
-      return;
-    }
+    final operationId = newOperationId();
+    String? saveError;
+    bool sending = false;
+    bool attempted = false;
+
     try {
-      await api!.call('POST', '/api/v1/patients', {
-        'operationId': newOperationId(),
-        'name': result['name'],
-        'phone': result['phone'],
-      });
-      message('تم تسجيل المريض التجريبي');
-      await refresh();
-    } catch (exception) {
-      message('لم يتم الحفظ: ' + exception.toString());
+      final saved = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, redraw) => AlertDialog(
+            title: const Text('تسجيل مريض'),
+            content: SizedBox(
+              width: 390,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: name,
+                    enabled: !attempted,
+                    decoration: const InputDecoration(labelText: 'اسم المريض'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: phone,
+                    enabled: !attempted,
+                    decoration: const InputDecoration(labelText: 'رقم الهاتف'),
+                  ),
+                  if (saveError != null) ...[
+                    const SizedBox(height: 8),
+                    Text(saveError!, style: const TextStyle(color: Colors.red)),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: sending
+                    ? null
+                    : () => Navigator.pop(dialogContext, false),
+                child: const Text('إلغاء'),
+              ),
+              FilledButton(
+                onPressed: sending
+                    ? null
+                    : () async {
+                        if (name.text.trim().isEmpty) {
+                          redraw(() => saveError = 'اسم المريض مطلوب');
+                          return;
+                        }
+                        redraw(() {
+                          sending = true;
+                          attempted = true;
+                          saveError = null;
+                        });
+                        try {
+                          await api!.call('POST', '/api/v1/patients', {
+                            'operationId': operationId,
+                            'name': name.text.trim(),
+                            'phone': phone.text.trim(),
+                          });
+                          if (dialogContext.mounted) {
+                            Navigator.pop(dialogContext, true);
+                          }
+                        } catch (exception) {
+                          if (dialogContext.mounted) {
+                            redraw(() => saveError =
+                                'لم يتم تأكيد الحفظ. أعد المحاولة دون تغيير البيانات: ' +
+                                exception.toString());
+                          }
+                        } finally {
+                          if (dialogContext.mounted) {
+                            redraw(() => sending = false);
+                          }
+                        }
+                      },
+                child: Text(sending ? 'جارٍ الحفظ' : 'حفظ'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (saved == true && mounted) {
+        message('تم تسجيل المريض التجريبي');
+        await refresh();
+      }
     } finally {
       name.dispose();
       phone.dispose();
@@ -303,45 +361,109 @@ class _DentalAppState extends State<DentalApp> {
   Future<void> addVisit(Map<String, dynamic> patient) async {
     final tooth = TextEditingController();
     final note = TextEditingController();
-    final result = await showDialog<Map<String, String>>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('تسجيل جلسة أسنان'),
-        content: SizedBox(width: 390, child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: tooth, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'رقم السن FDI (مثل 36)')),
-            const SizedBox(height: 12),
-            TextField(controller: note, maxLines: 4, decoration: const InputDecoration(labelText: 'ملاحظة طبية تجريبية')),
-          ],
-        )),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(context, {'tooth': tooth.text, 'note': note.text}), child: const Text('حفظ')),
-        ],
-      ),
-    );
-    if (result == null) return;
-    final number = int.tryParse(result['tooth']!);
-    if (result['note']!.trim().isEmpty || (result['tooth']!.isNotEmpty && (number == null || !validFdiTooth(number)))) {
-      message('الملاحظة أو رقم السن غير صالح');
-      return;
-    }
+    // One stable id per dialog: retry the exact same payload after an
+    // ambiguous network response; changing the payload requires a new dialog.
+    final operationId = newOperationId();
+    String? saveError;
+    bool sending = false;
+    bool attempted = false;
+
     try {
-      await api!.call('POST', '/api/v1/visits', {
-        'patientId': patient['id'],
-        'toothFdi': number,
-        'note': result['note'],
-      });
-      message('حُفظت الجلسة التجريبية');
-    } catch (exception) {
-      message('تعذر حفظ الجلسة: ' + exception.toString());
+      final saved = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, redraw) => AlertDialog(
+            title: const Text('تسجيل جلسة أسنان'),
+            content: SizedBox(
+              width: 390,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: tooth,
+                    enabled: !attempted,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'رقم السن FDI (مثل 36)',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: note,
+                    enabled: !attempted,
+                    maxLines: 4,
+                    decoration: const InputDecoration(
+                      labelText: 'ملاحظة طبية تجريبية',
+                    ),
+                  ),
+                  if (saveError != null) ...[
+                    const SizedBox(height: 8),
+                    Text(saveError!, style: const TextStyle(color: Colors.red)),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: sending
+                    ? null
+                    : () => Navigator.pop(dialogContext, false),
+                child: const Text('إلغاء'),
+              ),
+              FilledButton(
+                onPressed: sending
+                    ? null
+                    : () async {
+                        final rawTooth = tooth.text.trim();
+                        final number = int.tryParse(rawTooth);
+                        if (note.text.trim().isEmpty ||
+                            (rawTooth.isNotEmpty &&
+                                (number == null || !validFdiTooth(number)))) {
+                          redraw(() => saveError = 'الملاحظة أو رقم السن غير صالح');
+                          return;
+                        }
+
+                        redraw(() {
+                          sending = true;
+                          attempted = true;
+                          saveError = null;
+                        });
+                        try {
+                          await api!.call('POST', '/api/v1/visits', {
+                            'operationId': operationId,
+                            'patientId': patient['id'],
+                            'toothFdi': number,
+                            'note': note.text.trim(),
+                          });
+                          if (dialogContext.mounted) {
+                            Navigator.pop(dialogContext, true);
+                          }
+                        } catch (exception) {
+                          if (dialogContext.mounted) {
+                            redraw(() => saveError =
+                                'لم يتم تأكيد حفظ الجلسة. أعد المحاولة دون تغيير البيانات: ' +
+                                exception.toString());
+                          }
+                        } finally {
+                          if (dialogContext.mounted) {
+                            redraw(() => sending = false);
+                          }
+                        }
+                      },
+                child: Text(sending ? 'جارٍ الحفظ' : 'حفظ'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (saved == true && mounted) {
+        message('حُفظت الجلسة التجريبية');
+      }
     } finally {
       tooth.dispose();
       note.dispose();
     }
   }
-
 
   Future<void> newAppointment() async {
     if (api == null) return;
@@ -421,18 +543,21 @@ class _DentalAppState extends State<DentalApp> {
       padding: const EdgeInsets.all(20),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 440),
-        child: Card(child: Padding(padding: const EdgeInsets.all(28), child: Column(
+        child: Card(child: Padding(padding: const EdgeInsets.all(28), child: Semantics(container: true, explicitChildNodes: true, child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const CircleAvatar(radius: 34, child: Icon(Icons.medical_services_outlined, size: 34)),
             const SizedBox(height: 16),
-            Text('منصة عيادات الأسنان', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
+            Semantics(container: true, label: 'منصة عيادات الأسنان', child: Text('منصة عيادات الأسنان', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall)),
             const SizedBox(height: 8),
             const Text('موريتانيا • تطبيق تجريبي للكمبيوتر والهاتف'),
             const SizedBox(height: 16),
-            const Text('⚠️ يمنع إدخال بيانات مرضى حقيقية في هذه النسخة.', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF9A4A00))),
+            Semantics(container: true, label: '⚠️ يمنع إدخال بيانات مرضى حقيقية في هذه النسخة.', child: const Text('⚠️ يمنع إدخال بيانات مرضى حقيقية في هذه النسخة.', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF9A4A00)))),
             const SizedBox(height: 22),
-            TextField(controller: address, decoration: const InputDecoration(labelText: 'عنوان الخادم')),
+            TextField(controller: address, decoration: const InputDecoration(
+              labelText: 'عنوان الخادم',
+              helperText: 'HTTPS للإنتاج؛ HTTP مسموح فقط لـ localhost أثناء التطوير',
+            )),
             const SizedBox(height: 12),
             TextField(controller: email, decoration: const InputDecoration(labelText: 'البريد الإلكتروني')),
             const SizedBox(height: 12),
@@ -446,7 +571,7 @@ class _DentalAppState extends State<DentalApp> {
               subtitle: const Text('إدارة العيادات فقط — دون الوصول إلى ملفات المرضى'),
             ),
             const SizedBox(height: 8),
-            if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
+            if (error != null) Semantics(container: true, label: error!.startsWith('تعذر استعادة الجلسة المحفوظة') ? 'تعذر استعادة الجلسة المحفوظة' : error!, child: Text(error!, style: const TextStyle(color: Colors.red))),
             SizedBox(width: double.infinity, child: FilledButton.icon(
               onPressed: loading ? null : login,
               icon: const Icon(Icons.login),
@@ -461,7 +586,7 @@ class _DentalAppState extends State<DentalApp> {
               label: const Text('تجربة التخزين دون إنترنت — بيانات FAKE'),
             )),
           ],
-        ))),
+        )))),
       ),
     )),
   );
