@@ -97,9 +97,13 @@ public sealed class ClamAvClinicalFileScanner(IOptions<ClamAvOptions> options)
             throw new IOException("ClamAV returned an empty or oversized scan response.");
 
         var verdict = System.Text.Encoding.UTF8.GetString(response.ToArray());
-        if (verdict.EndsWith(": OK", StringComparison.Ordinal))
+        // clamd's INSTREAM response must identify the expected stream target.
+        // A suffix-only match could mistakenly accept unrelated text as CLEAN.
+        if (verdict == "stream: OK")
             return ClinicalFileScanResult.Clean;
-        if (verdict.EndsWith(" FOUND", StringComparison.Ordinal))
+        if (verdict.StartsWith("stream: ", StringComparison.Ordinal) &&
+            verdict.EndsWith(" FOUND", StringComparison.Ordinal) &&
+            verdict.Length > "stream:  FOUND".Length)
             return ClinicalFileScanResult.Infected;
 
         throw new IOException("ClamAV returned an unrecognized scan verdict.");
