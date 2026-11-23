@@ -132,6 +132,7 @@ expect(200, call("POST", "/api/v1/patients", a, data)[0], "patient idempotent re
 expect(200, call("GET", "/api/v1/patients/" + patient_a, a)[0], "clinic A reads own patient")
 expect(404, call("GET", "/api/v1/patients/" + patient_a, b)[0], "clinic B cannot read patient A")
 expect(404, call("POST", "/api/v1/visits", b, {
+    "operationId": str(uuid.uuid4()),
     "patientId": patient_a, "toothFdi": 36, "note": "Should not be accepted",
 })[0], "clinic B cannot create visit on patient A")
 expect(404, call("POST", "/api/v1/invoices", b, {
@@ -201,9 +202,19 @@ assert any(e["action"] == "synthetic_image.read" and
 assert all("base64Data" not in event and "pngBytes" not in event
            for event in image_audit), "audit must exclude image bytes"
 
-expect(201, call("POST", "/api/v1/visits", a, {
+visit_input = {
+    "operationId": str(uuid.uuid4()),
     "patientId": patient_a, "toothFdi": 36, "note": "Synthetic note",
-})[0], "new clinical visit")
+}
+visit_status, visit = call("POST", "/api/v1/visits", a, visit_input)
+expect(201, visit_status, "new clinical visit")
+visit_id = visit["id"]
+retry_status, retry_visit = call("POST", "/api/v1/visits", a, visit_input)
+expect(200, retry_status, "clinical visit idempotent retry")
+assert retry_visit["id"] == visit_id and retry_visit["repeated"] is True
+expect(409, call("POST", "/api/v1/visits", a,
+    dict(visit_input, note="Changed synthetic note"))[0],
+    "clinical visit retry rejects changed payload")
 expect(200, call("GET", "/api/v1/patients/" + patient_a + "/visits", a)[0], "read own visits")
 expect(404, call("GET", "/api/v1/patients/" + patient_a + "/visits", b)[0], "cross-tenant visit isolation")
 
