@@ -53,11 +53,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows-local-demo
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows-local-demo.ps1 -Mode package
 ```
 
-يعالج السكربت: `flutter analyze --fatal-infos`، اختبار Flutter، اختبار secure storage على Windows، بناء `flutter build windows --release`، ثم يحزم **كل** مجلد `Release` بما فيه `.exe` و`.dll` ومجلد `data`، ويحفظ checksum `SHA-256`.
+يعالج السكربت: `flutter analyze --fatal-infos`، اختبار Flutter، اختبار secure storage على Windows، بناء `flutter build windows --release`، ثم يتحقق من وجود محرّك Flutter وملفات البيانات، ويحزم **كل** مجلد `Release` بما فيه `.exe` و`.dll` ومجلد `data`، ويفحص محتويات ZIP ويحفظ checksum `SHA-256`. يحافظ على الحزم السابقة ولا يستبدلها بصمت.
 
 إذا نجحت كل المراحل، تكون الحزمة في:
 
-`apps\clinic_app\build\windows-qa\DentalClinicsMR-Windows-x64-UNSIGNED-FAKE-ONLY.zip`
+`apps\clinic_app\build\windows-qa\DentalClinicsMR-Windows-x64-UNSIGNED-FAKE-ONLY-<التاريخ-والوقت>.zip`
 
 **مهم:** هذا المسار هو ناتج *مشروط بنجاح البناء*، وليس رابط تنزيل جاهز الآن. الحزمة غير موقعة وغير معتمدة كمنتج طبي أو Installer، ويجب اختبارها على جهاز Windows نظيف قبل مشاركتها.
 
