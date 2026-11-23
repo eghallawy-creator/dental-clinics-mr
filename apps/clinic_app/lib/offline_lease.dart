@@ -27,7 +27,8 @@ final class OfflineLeaseClaims {
   final DateTime expiresAt;
   final String offlineWriteScope;
 
-  bool get canWritePatients => offlineWriteScope == 'patients';
+  bool get canWritePatients => offlineWriteScope == 'patients' || offlineWriteScope == 'patients_visits';
+  bool get canWriteVisits => offlineWriteScope == 'patients_visits';
 }
 
 /// Verifies server-signed offline leases against an independently provisioned
@@ -187,7 +188,7 @@ class OfflineLeaseVerifier {
     if (issuedAtSeconds is! int ||
         expiresAtSeconds is! int ||
         offlineWriteScope is! String ||
-        !{'patients', 'none'}.contains(offlineWriteScope)) {
+        !{'patients', 'patients_visits', 'none'}.contains(offlineWriteScope)) {
       throw const FormatException('Offline lease claims are incomplete.');
     }
 
@@ -202,10 +203,12 @@ class OfflineLeaseVerifier {
       );
     }
 
-    if ((expectedRole == 'owner' ||
-            expectedRole == 'dentist' ||
-            expectedRole == 'reception') !=
-        (offlineWriteScope == 'patients')) {
+    final expectedOfflineWriteScope = switch (expectedRole) {
+      'owner' || 'dentist' => 'patients_visits',
+      'reception' => 'patients',
+      _ => 'none',
+    };
+    if (offlineWriteScope != expectedOfflineWriteScope) {
       throw const FormatException(
         'Offline write scope is inconsistent with the user role.',
       );
