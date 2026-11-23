@@ -84,6 +84,10 @@ builder.Services.AddRateLimiter(o=>{
     o.AddPolicy("sync-token",ctx=>RateLimitPartition.GetFixedWindowLimiter(
         ctx.User.FindFirst("sub")?.Value??ctx.Connection.RemoteIpAddress?.ToString()??"unknown",
         _=>new FixedWindowRateLimiterOptions{PermitLimit=20,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));
+    o.AddPolicy("sync-upload",ctx=>RateLimitPartition.GetFixedWindowLimiter(
+        (ctx.User.FindFirst("clinic_id")?.Value??"unknown")+":"+
+        (ctx.User.FindFirst("sub")?.Value??ctx.Connection.RemoteIpAddress?.ToString()??"unknown"),
+        _=>new FixedWindowRateLimiterOptions{PermitLimit=30,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));
     o.AddPolicy("login",ctx=>RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString()??"unknown",
         _=>new FixedWindowRateLimiterOptions{PermitLimit=8,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));
