@@ -86,6 +86,7 @@ void main() {
         now: now,
       );
       expect(claims.canWritePatients, isTrue);
+    expect(claims.canWriteVisits, isTrue);
       expect(claims.expiresAt.difference(claims.issuedAt).inHours, 12);
 
       await expectLater(
