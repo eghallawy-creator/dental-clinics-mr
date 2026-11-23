@@ -305,8 +305,8 @@ assert medical_response_headers.get("Pragma") == "no-cache"
 # paths. They verify API acceptance and byte identity, not deep format parsing.
 format_records = []
 format_fixtures = [
-    ("synthetic-photo.jpg", "image/jpeg", b"\\xff\\xd8\\xff\\xe0SYNTHETIC-JPEG\\xff\\xd9"),
-    ("synthetic-report.pdf", "application/pdf", b"%PDF-1.7\\n% SYNTHETIC PDF TEST\\n%%EOF\\n"),
+    ("synthetic-photo.jpg", "image/jpeg", b"\xff\xd8\xff\xe0SYNTHETIC-JPEG\xff\xd9"),
+    ("synthetic-report.pdf", "application/pdf", b"%PDF-1.7\n% SYNTHETIC PDF TEST\n%%EOF\n"),
     ("synthetic-radiograph.dcm", "application/dicom", bytes(128) + b"DICM" + b"SYNTHETIC DICOM TEST DATA"),
 ]
 for fixture_name, fixture_type, fixture_bytes in format_fixtures:
@@ -377,7 +377,7 @@ tus_values = {
 }
 # A padded synthetic PNG-signature payload forces three chunks at the
 # production client's 1 MiB chunk size without using patient data.
-tus_payload = synthetic_png_bytes + (b"\\x00" * (2 * 1024 * 1024 + 123))
+tus_payload = synthetic_png_bytes + (b"\x00" * (2 * 1024 * 1024 + 123))
 tus_headers = {
     "Tus-Resumable": "1.0.0",
     "Upload-Length": str(len(tus_payload)),
