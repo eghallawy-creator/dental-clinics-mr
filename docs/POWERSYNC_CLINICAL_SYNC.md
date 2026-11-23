@@ -62,6 +62,33 @@ allow an attacker to make an HTTP request appear secure to these endpoints.
 Keep the API listener private so only the configured proxy can reach it.
 For direct TLS termination at Kestrel, leave `DENTAL_TRUSTED_PROXY_IPS` empty.
 
+## PowerSync migration order and RLS-safe legacy backfill
+
+The clinical sync migration is a dependent migration, not a standalone table
+bootstrap. Apply the reviewed core tenant RLS, platform RLS, trusted-device
+security and append-only receipt migrations first (the security stack currently
+tracked by PR #59 → PR #43 → PR #31). The migration fails closed unless
+`TrustedDevices`, `SyncOperationReceipts`, `Visits`, `Patients` and
+`Staff` already exist with ENABLE and FORCE ROW LEVEL SECURITY, and the
+signed tenant-context helper and the two device/receipt tenant policies exist.
+It does not create fallback device or receipt tables without RLS.
+
+The migration locks the receipt and visit tables, adds the operation UUID
+columns, and backfills legacy rows deterministically from their immutable row
+IDs (`OperationId = Id`). Because FORCE RLS also applies to the migration
+owner, it uses a no-argument, one-transaction SECURITY DEFINER helper owned by
+the restricted NOLOGIN `dental_auth_definer` role. That helper receives only
+temporary column-level SELECT/UPDATE privileges, is executed and dropped
+inside the same transaction, and the schema/column privileges are revoked
+before COMMIT. RLS is never disabled, the mobile/runtime role receives no
+extra privilege, and a retry produces the same legacy identifiers.
+
+The migration then validates non-empty operation UUID constraints, unique
+clinic-scoped idempotency indexes, and composite same-clinic foreign keys from
+visits to patients and dentists. This is source-reviewed draft SQL only:
+clean-database and populated-database PostgreSQL execution, rollback and
+re-application evidence are still required before production approval.
+
 ## Read replication boundaries
 
 infra/powersync-clinical/sync-config.yaml.example contains role-filtered
