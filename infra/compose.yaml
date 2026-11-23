@@ -80,6 +80,23 @@ services:
       migrate-security:
         condition: service_completed_successfully
 
+  generate-offline-lease-key:
+    image: alpine:3.20
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        apk add --no-cache openssl
+        mkdir -p /run/dental-secrets
+        if [ ! -s /run/dental-secrets/offline-lease-private.pem ]; then
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out /run/dental-secrets/offline-lease-private.pem
+        fi
+        chmod 600 /run/dental-secrets/offline-lease-private.pem
+        chown 1654:1654 /run/dental-secrets/offline-lease-private.pem
+    volumes:
+      - dental_signing_keys:/run/dental-secrets
+
   api:
     image: dental-clinics-mr-api:local
     build:
@@ -94,8 +111,13 @@ services:
       DENTAL_JWT_AUDIENCE: ${DENTAL_JWT_AUDIENCE:-dental-app}
       DENTAL_JWT_SECRET: ${DENTAL_JWT_SECRET:?Set DENTAL_JWT_SECRET in .env}
       DENTAL_RLS_HMAC_KEY: ${DENTAL_RLS_HMAC_KEY:?Set DENTAL_RLS_HMAC_KEY in .env}
+      DENTAL_DEVICE_SECRET_ENCRYPTION_KEY: ${DENTAL_DEVICE_SECRET_ENCRYPTION_KEY:?Set DENTAL_DEVICE_SECRET_ENCRYPTION_KEY in .env}
+      DENTAL_OFFLINE_LEASE_RSA_PRIVATE_KEY_PATH: /run/dental-secrets/offline-lease-private.pem
+      DENTAL_OFFLINE_LEASE_KEY_ID: ${DENTAL_OFFLINE_LEASE_KEY_ID:-local-offline-lease-v1}
       ConnectionStrings__Default: "Host=postgres;Port=5432;Database=dental_demo;Username=dental_app;Password=${DENTAL_DB_APP_PASSWORD:?Set DENTAL_DB_APP_PASSWORD in .env}"
       MedicalStorage__Enabled: "false"
+    volumes:
+      - dental_signing_keys:/run/dental-secrets:ro
     ports:
       - "127.0.0.1:${DENTAL_API_PORT:-5000}:8080"
     healthcheck:
@@ -107,8 +129,11 @@ services:
     depends_on:
       bootstrap-demo:
         condition: service_completed_successfully
+      generate-offline-lease-key:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
 
 volumes:
   dental_pgdata:
+  dental_signing_keys:
