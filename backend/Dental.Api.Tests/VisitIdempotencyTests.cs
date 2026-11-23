@@ -1,4 +1,5 @@
 using Dental.Api;
+using Xunit;
 
 namespace Dental.Api.Tests;
 
