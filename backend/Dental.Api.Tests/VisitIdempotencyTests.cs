@@ -28,6 +28,7 @@ public sealed class VisitIdempotencyTests
     [InlineData("dentist")]
     [InlineData("tooth")]
     [InlineData("note")]
+    [InlineData("id")]
     public void Changed_payload_or_actor_is_rejected(string changedField)
     {
         var visit = Existing();
@@ -42,8 +43,9 @@ public sealed class VisitIdempotencyTests
             case "dentist": dentistId = Guid.NewGuid(); break;
             case "tooth": tooth = 37; break;
             case "note": note = "Different clinical note"; break;
+            case "id": expectedId = Guid.NewGuid(); break;
         }
 
-        Assert.False(VisitIdempotency.Matches(visit, patientId, dentistId, tooth, note));
+        Assert.False(VisitIdempotency.Matches(visit, patientId, dentistId, tooth, note, expectedId));
     }
 }
