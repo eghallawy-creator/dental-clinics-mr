@@ -65,7 +65,9 @@ public sealed class OfflineLeaseSigningService
             new Claim("device_id", deviceId.ToString("D")),
             new Claim("role", role),
             new Claim("scope", "clinical_offline:read"),
-            new Claim("offline_write", role is Roles.Owner or Roles.Dentist or Roles.Reception ? "patients" : "none"),
+            new Claim("offline_write", role is Roles.Owner or Roles.Dentist
+                ? "patients_visits"
+                : role == Roles.Reception ? "patients" : "none"),
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("D"))
         };
         var payload = new JwtPayload(Issuer, Audience, claims, now.UtcDateTime,
