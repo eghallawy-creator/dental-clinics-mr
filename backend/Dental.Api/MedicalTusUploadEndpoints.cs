@@ -241,18 +241,64 @@ public static class MedicalTusUploadEndpoints
             return ExistingResult(existing, uploadId, input.OperationId, actorId, patientId);
 
         if (!await tusStore.FileExistAsync(uploadId, cancellationToken))
-            return Results.NotFound();
+        {
+            // A concurrent finalizer may have committed the file and removed its
+            // staging resource after our first idempotency lookup. Re-read the
+            // durable record before reporting a false 404.
+            existing = await FindExistingAsync(
+                db, configuration, clinicId, role, patientId,
+                uploadId, input.OperationId, cancellationToken);
+            return existing is null
+                ? Results.NotFound()
+                : ExistingResult(existing, uploadId, input.OperationId, actorId, patientId);
+        }
 
-        var length = await tusStore.GetUploadLengthAsync(uploadId, cancellationToken);
-        var offset = await tusStore.GetUploadOffsetAsync(uploadId, cancellationToken);
-        if (!length.HasValue || length.Value is < 1 or > MedicalFileEndpoints.MaxFileBytes)
+        long? length;
+        long offset;
+        try
+        {
+            length = await tusStore.GetUploadLengthAsync(uploadId, cancellationToken);
+            if (!length.HasValue)
+            {
+                existing = await FindExistingAsync(
+                    db, configuration, clinicId, role, patientId,
+                    uploadId, input.OperationId, cancellationToken);
+                return existing is null
+                    ? Results.NotFound()
+                    : ExistingResult(existing, uploadId, input.OperationId, actorId, patientId);
+            }
+
+            offset = await tusStore.GetUploadOffsetAsync(uploadId, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception) when (!await tusStore.FileExistAsync(uploadId, CancellationToken.None))
+        {
+            existing = await FindExistingAsync(
+                db, configuration, clinicId, role, patientId,
+                uploadId, input.OperationId, CancellationToken.None);
+            return existing is null
+                ? Results.NotFound()
+                : ExistingResult(existing, uploadId, input.OperationId, actorId, patientId);
+        }
+
+        if (length.Value is < 1 or > MedicalFileEndpoints.MaxFileBytes)
             return Results.BadRequest(new { error = "medical_upload_length_invalid" });
         if (offset != length.Value)
             return Results.Conflict(new { error = "medical_upload_incomplete", uploadOffset = offset, uploadLength = length.Value });
 
         var tusFile = await tusStore.GetFileAsync(uploadId, cancellationToken);
         if (tusFile is null)
-            return Results.NotFound();
+        {
+            existing = await FindExistingAsync(
+                db, configuration, clinicId, role, patientId,
+                uploadId, input.OperationId, cancellationToken);
+            return existing is null
+                ? Results.NotFound()
+                : ExistingResult(existing, uploadId, input.OperationId, actorId, patientId);
+        }
 
         var metadataValues = await tusFile.GetMetadataAsync(cancellationToken);
         if (!TryReadMetadata(metadataValues, out var metadata) ||
