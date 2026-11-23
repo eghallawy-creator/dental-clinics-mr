@@ -66,8 +66,6 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
   }
 
   @override
-
-  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(_resumeClinicalSession());
@@ -167,8 +165,14 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
       powerSyncEndpoint: _powerSyncEndpoint.trim(),
     );
     clinicalSession = session;
-    await session.resumeOnlineSync();
-    return session;
+    try {
+      await session.resumeOnlineSync();
+      return session;
+    } catch (_) {
+      if (identical(clinicalSession, session)) clinicalSession = null;
+      await session.close();
+      rethrow;
+    }
   }
 
   Future<ClinicalSyncSession?> _startOfflineClinicalSession(
@@ -482,9 +486,15 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
       clinicalSession = null;
       if (previousSession != null) await previousSession.logout();
 
-      final client = DentalApi(address.text.trim().replaceAll(RegExp(r'/          ? '/api/v1/platform/auth/login' : '/api/v1/auth/login', {
-        'email': email.text.trim(), 'password': password.text,
-      });
+      final client = DentalApi(address.text.trim());
+      final result = await client.call(
+        'POST',
+        platformLogin ? '/api/v1/platform/auth/login' : '/api/v1/auth/login',
+        {
+          'email': email.text.trim(),
+          'password': password.text,
+        },
+      ) as Map<String, dynamic>;
       final token = result['accessToken'] as String;
       client.accessToken = token;
       final me = await client.call('GET', '/api/v1/me') as Map<String, dynamic>;
