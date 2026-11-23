@@ -14,7 +14,8 @@
 param(
   [ValidateSet('doctor', 'run', 'test', 'package')]
   [string]$Mode = 'run',
-  [string]$ApiBaseUrl = 'http://127.0.0.1:5000'
+  [string]$ApiBaseUrl = 'http://127.0.0.1:5000',
+  [string]$PowerSyncEndpoint = ''
 )
 
 Set-StrictMode -Version Latest
@@ -51,6 +52,25 @@ if (($uri.Scheme -ne 'https') -and -not ($uri.Scheme -eq 'http' -and $isLoopback
 
 $root = Split-Path -Parent $PSScriptRoot
 $app = Join-Path $root 'apps\clinic_app'
+$envPath = Join-Path $root '.env'
+if ([string]::IsNullOrWhiteSpace($PowerSyncEndpoint) -and (Test-Path -LiteralPath $envPath -PathType Leaf)) {
+  $endpointLine = Get-Content -LiteralPath $envPath | Where-Object { $_ -match '^DENTAL_POWERSYNC_ENDPOINT=' } | Select-Object -First 1
+  if ($endpointLine) { $PowerSyncEndpoint = $endpointLine.Substring('DENTAL_POWERSYNC_ENDPOINT='.Length).Trim() }
+}
+$offlineLeaseJwk = ''
+try {
+  $jwkResponse = Invoke-RestMethod -Uri ($ApiBaseUrl.TrimEnd('/') + '/api/v1/devices/offline-lease/jwk') -TimeoutSec 5
+  $offlineLeaseJwk = ConvertTo-Json -InputObject $jwkResponse -Compress -Depth 8
+} catch {
+  Write-Warning 'Offline lease public JWK was not fetched. The app can run online, but cannot verify a new offline lease until it is provisioned.'
+}
+$dartDefines = @("--dart-define=API_BASE_URL=$ApiBaseUrl")
+if (-not [string]::IsNullOrWhiteSpace($offlineLeaseJwk)) {
+  $dartDefines += "--dart-define=OFFLINE_LEASE_PUBLIC_JWK=$offlineLeaseJwk"
+}
+if (-not [string]::IsNullOrWhiteSpace($PowerSyncEndpoint)) {
+  $dartDefines += "--dart-define=POWER_SYNC_ENDPOINT=$PowerSyncEndpoint"
+}
 if (-not (Test-Path (Join-Path $app 'pubspec.yaml') -PathType Leaf)) {
   throw 'Run the script from a full dental-clinics-mr Git checkout. Missing apps\clinic_app\pubspec.yaml.'
 }
@@ -101,9 +121,8 @@ try {
 
   if ($Mode -eq 'run') {
     Write-Host 'The app login screen has an offline FAKE-data button; no API is needed to test it.'
-    Invoke-Checked -Program 'flutter' -Arguments @(
-      'run', '-d', 'windows', "--dart-define=API_BASE_URL=$ApiBaseUrl"
-    )
+    $runArguments = @('run', '-d', 'windows') + $dartDefines
+    Invoke-Checked -Program 'flutter' -Arguments $runArguments
     return
   }
 
@@ -112,9 +131,8 @@ try {
     return
   }
 
-  Invoke-Checked -Program 'flutter' -Arguments @(
-    'build', 'windows', '--release', "--dart-define=API_BASE_URL=$ApiBaseUrl"
-  )
+  $buildArguments = @('build', 'windows', '--release') + $dartDefines
+  Invoke-Checked -Program 'flutter' -Arguments $buildArguments
   $releaseDir = Join-Path $app 'build\windows\x64\runner\Release'
   if (-not (Test-Path $releaseDir -PathType Container)) {
     throw "Windows release folder not found: $releaseDir"
