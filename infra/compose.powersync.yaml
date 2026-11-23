@@ -1,0 +1,51 @@
+# Opt-in local synthetic PowerSync runtime. Do not use this profile with real patient data.
+services:
+  postgres:
+    command:
+      - postgres
+      - -c
+      - wal_level=logical
+      - -c
+      - max_replication_slots=8
+      - -c
+      - max_wal_senders=8
+      - -c
+      - max_slot_wal_keep_size=1024MB
+
+  provision-powersync:
+    image: postgres:17
+    profiles: ["clinical-powersync"]
+    restart: "no"
+    entrypoint: ["/bin/sh", "/scripts/provision-powersync.sh"]
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: dental_root
+      PGPASSWORD: ${DENTAL_DB_ADMIN_PASSWORD:?Set DENTAL_DB_ADMIN_PASSWORD in .env}
+      PGDATABASE: dental_demo
+      DENTAL_POWERSYNC_REPLICATION_PASSWORD: ${DENTAL_POWERSYNC_REPLICATION_PASSWORD:?Set PowerSync replication password in .env}
+      DENTAL_POWERSYNC_STORAGE_PASSWORD: ${DENTAL_POWERSYNC_STORAGE_PASSWORD:?Set PowerSync storage password in .env}
+    volumes:
+      - ./infra/postgres/provision-powersync.sh:/scripts/provision-powersync.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate-security:
+        condition: service_completed_successfully
+
+  powersync:
+    image: journeyapps/powersync-service:1.29.0
+    profiles: ["clinical-powersync"]
+    restart: unless-stopped
+    environment:
+      POWERSYNC_CONFIG_B64: ${POWERSYNC_CONFIG_B64:?Start with scripts/start-local-stack.ps1 -WithPowerSync}
+      PS_DENTAL_SOURCE_URI: postgresql://dental_powersync_repl:${DENTAL_POWERSYNC_REPLICATION_PASSWORD:?Missing replication password}@postgres:5432/dental_demo?sslmode=disable
+      PS_DENTAL_STORAGE_URI: postgresql://dental_powersync_storage:${DENTAL_POWERSYNC_STORAGE_PASSWORD:?Missing storage password}@postgres:5432/powersync_storage?sslmode=disable
+      PS_DENTAL_JWKS_URI: http://api:8080/api/v1/sync/jwks
+    ports:
+      - "127.0.0.1:8088:80"
+    depends_on:
+      provision-powersync:
+        condition: service_completed_successfully
+      api:
+        condition: service_healthy
