@@ -19,14 +19,11 @@ services:
       timeout: 3s
       retries: 15
 
-  x-dental-api-image: &dental-api-image
+  migrate-initial:
     image: dental-clinics-mr-api:local
     build:
       context: ../backend/Dental.Api
       dockerfile: Dockerfile
-
-  migrate-initial:
-    <<: *dental-api-image
     restart: "no"
     command: ["--migrate-db", "InitialSchema"]
     environment:
@@ -52,7 +49,10 @@ services:
         condition: service_completed_successfully
 
   migrate-security:
-    <<: *dental-api-image
+    image: dental-clinics-mr-api:local
+    build:
+      context: ../backend/Dental.Api
+      dockerfile: Dockerfile
     restart: "no"
     command: ["--migrate-db"]
     environment:
@@ -62,7 +62,10 @@ services:
         condition: service_completed_successfully
 
   bootstrap-demo:
-    <<: *dental-api-image
+    image: dental-clinics-mr-api:local
+    build:
+      context: ../backend/Dental.Api
+      dockerfile: Dockerfile
     restart: "no"
     command: ["--bootstrap-demo"]
     environment:
@@ -78,7 +81,10 @@ services:
         condition: service_completed_successfully
 
   api:
-    <<: *dental-api-image
+    image: dental-clinics-mr-api:local
+    build:
+      context: ../backend/Dental.Api
+      dockerfile: Dockerfile
     restart: unless-stopped
     environment:
       ASPNETCORE_ENVIRONMENT: Development
