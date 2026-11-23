@@ -23,7 +23,6 @@ on:
       - 'infra/powersync-clinical/sync-config.yaml.example'
       - 'scripts/check_powersync_sync_config.py'
       - 'scripts/check_powersync_migration.py'
-      - 'scripts/check_powersync_migration.py'
       - '.github/workflows/powersync-sandbox-guards.yml'
   pull_request:
     paths:
