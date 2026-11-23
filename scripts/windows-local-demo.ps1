@@ -164,10 +164,31 @@ try {
   $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
   $hashPath = "$zip.sha256.txt"
   Set-Content -LiteralPath $hashPath -Value "$hash  $(Split-Path -Leaf $zip)" -Encoding Ascii
+  $isccCommand = Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue
+  $isccPath = if ($isccCommand) { $isccCommand.Source } else {
+    Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+  }
+  if (-not (Test-Path -LiteralPath $isccPath -PathType Leaf)) {
+    throw 'Inno Setup 6 is required to create the installable Setup EXE. Install it from https://jrsoftware.org/isinfo.php and retry.'
+  }
+  $installerDir = Join-Path $app 'build\windows\installer'
+  New-Item -ItemType Directory -Path $installerDir -Force | Out-Null
+  $installerScript = Join-Path $root 'scripts\windows-installer.iss'
+  Invoke-Checked -Program $isccPath -Arguments @('/Qp', $installerScript)
+  $installer = Join-Path $installerDir 'DentalClinicsMR-Setup-x64-UNSIGNED.exe'
+  if (-not (Test-Path -LiteralPath $installer -PathType Leaf) -or
+      (Get-Item -LiteralPath $installer).Length -lt 1MB) {
+    throw 'Inno Setup did not produce a valid installer executable.'
+  }
+  $installerHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $installer).Hash.ToLowerInvariant()
+  Set-Content -LiteralPath "$installer.sha256.txt" -Value "$installerHash  $(Split-Path -Leaf $installer)" -Encoding Ascii
+
   Write-Host "Windows app executable: $($exes[0].Name)"
   Write-Host "Unsigned synthetic QA ZIP: $zip"
-  Write-Host "SHA-256: $hash"
-  Write-Warning 'Unsigned portable engineering build; not a signed installer or approved clinical release.'
+  Write-Host "ZIP SHA-256: $hash"
+  Write-Host "Unsigned installable Setup EXE: $installer"
+  Write-Host "Installer SHA-256: $installerHash"
+  Write-Warning 'Unsigned engineering installer; Windows SmartScreen may warn. Not approved for clinical use.'
 } finally {
   Pop-Location
 }
