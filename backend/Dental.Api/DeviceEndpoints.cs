@@ -54,6 +54,18 @@ public static class DeviceEndpoints
     public static IEndpointRouteBuilder MapDeviceEndpoints(
         this IEndpointRouteBuilder routes)
     {
+        // Public verification key only; the private RSA key remains API-side.
+        routes.MapGet("/devices/offline-lease/jwk", (
+            HttpContext context,
+            IServiceProvider services) =>
+        {
+            var signer = services.GetService<OfflineLeaseSigningService>();
+            if (signer is null)
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            context.Response.Headers.CacheControl = "public, max-age=60, must-revalidate";
+            return Results.Ok(signer.PublicJwk());
+        }).AllowAnonymous();
+
         routes.MapPost("/devices/register", async (
             DeviceRegistrationRequest input,
             HttpContext context,
