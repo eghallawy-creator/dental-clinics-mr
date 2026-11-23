@@ -90,6 +90,25 @@ SQLite key and is stored in OS secure storage. The server stores only its
 AES-256-GCM encrypted form; the client proves possession with a one-time
 timestamped HMAC request.
 
+## Migration prerequisite
+
+Apply the complete RLS/security migration stack before
+`infra/migrations/20261122_powersync_clinical_sync.sql`: core tenant RLS,
+platform RLS, `20261122_powersync_device_security.sql`, then
+`20261122_audit_append_only.sql`. The clinical sync migration is fail-closed:
+it requires existing ENABLE/FORCE RLS on trusted devices, sync receipts,
+visits, patients and staff, plus the signed tenant-context helper. It does not
+create a fallback device/receipt table without tenant policies.
+
+Legacy visit and receipt operation IDs are deterministically backfilled from
+their immutable row IDs. Since FORCE RLS applies to the migration owner, the
+backfill uses a temporary no-argument SECURITY DEFINER helper owned by the
+restricted `dental_auth_definer` role, with only column-level SELECT/UPDATE
+rights. The helper is dropped and all temporary grants are revoked before the
+transaction commits; RLS is never disabled. The migration also validates
+same-clinic visit-to-patient and visit-to-dentist foreign keys. This SQL has
+not yet passed a clean/populated PostgreSQL migration and re-application run.
+
 ## Data boundaries in the example
 
 - Every stream filters rows by the signed clinic_id parameter.
