@@ -196,6 +196,7 @@ class MedicalTusClient {
           var chunkComplete = false;
 
           while (!chunkComplete) {
+            var retryCounted = false;
             try {
               final response = await _send(
                 client,
@@ -229,7 +230,7 @@ class MedicalTusClient {
               }
             } on IOException {
               attempts++;
-              if (attempts > _maxChunkRetries) rethrow;
+              retryCounted = true;
               offset = await _recoverOffset(client, uploadUri, token, size);
               if (offset < chunkStart) {
                 throw StateError('الخادم أعاد موضع رفع أقدم من الجزء الحالي.');
@@ -237,7 +238,7 @@ class MedicalTusClient {
               chunkComplete = offset > chunkStart;
             } on TimeoutException {
               attempts++;
-              if (attempts > _maxChunkRetries) rethrow;
+              retryCounted = true;
               offset = await _recoverOffset(client, uploadUri, token, size);
               if (offset < chunkStart) {
                 throw StateError('الخادم أعاد موضع رفع أقدم من الجزء الحالي.');
@@ -246,10 +247,15 @@ class MedicalTusClient {
             }
 
             if (!chunkComplete && offset < expectedOffset) {
-              attempts++;
+              // Count each failed attempt once. The previous implementation
+              // incremented in the exception handler and again here, consuming
+              // two retry slots for one network interruption.
+              if (!retryCounted) attempts++;
               if (attempts > _maxChunkRetries) {
                 throw StateError('انقطع الاتصال؛ أعد اختيار الملف نفسه لاستئناف الرفع.');
               }
+              final delayMilliseconds = 250 * (1 << (attempts - 1));
+              await Future.delayed(Duration(milliseconds: delayMilliseconds));
             }
           }
 
