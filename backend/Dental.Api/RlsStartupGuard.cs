@@ -171,6 +171,35 @@ public static class RlsStartupGuard
                 "]; unsafe RLS/policy/ownership tables: [" + string.Join(", ", badTables) + "].");
         }
 
+        await using (var syncIdempotencyCommand = new NpgsqlCommand("""
+            SELECT
+                (SELECT count(*)
+                 FROM information_schema.columns
+                 WHERE table_schema = 'public'
+                   AND table_name IN ('Visits', 'SyncOperationReceipts')
+                   AND column_name = 'OperationId'
+                   AND is_nullable = 'NO') = 2
+                AND
+                (SELECT count(*)
+                 FROM pg_index i
+                 JOIN pg_class idx ON idx.oid = i.indexrelid
+                 JOIN pg_namespace n ON n.oid = idx.relnamespace
+                 WHERE n.nspname = 'public'
+                   AND idx.relname = ANY (@indexes)
+                   AND i.indisunique) = 2
+            """, connection))
+        {
+            syncIdempotencyCommand.Parameters.AddWithValue("indexes",
+                new[] {
+                    "IX_Visits_ClinicId_OperationId",
+                    "IX_SyncOperationReceipts_ClinicId_OperationId"
+                });
+            var safe = await syncIdempotencyCommand.ExecuteScalarAsync(cancellationToken);
+            if (safe is not true)
+                throw new InvalidOperationException(
+                    "RLS guard requires NOT NULL OperationId columns and unique clinic-scoped indexes on Visits and SyncOperationReceipts.");
+        }
+
         await using (var subscriptionForeignKeys = new NpgsqlCommand("""
             SELECT count(*)
             FROM pg_constraint
