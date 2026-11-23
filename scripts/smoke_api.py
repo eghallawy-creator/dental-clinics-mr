@@ -680,7 +680,8 @@ incomplete_location = next((value for key, value in incomplete_headers.items() i
 incomplete_path = urllib.parse.urlparse(incomplete_location).path if "://" in incomplete_location else incomplete_location
 if not incomplete_path.startswith("/"):
     incomplete_path = "/" + incomplete_path
-code, _, _ = call_bytes("PATCH", incomplete_path, a, tus_first, "application/offset+octet-stream", {
+incomplete_first = synthetic_png_bytes[:max(1, len(synthetic_png_bytes) // 2)]
+code, _, _ = call_bytes("PATCH", incomplete_path, a, incomplete_first, "application/offset+octet-stream", {
     "Tus-Resumable": "1.0.0", "Upload-Offset": "0",
 })
 expect(204, code, "tus persists an incomplete upload chunk")
