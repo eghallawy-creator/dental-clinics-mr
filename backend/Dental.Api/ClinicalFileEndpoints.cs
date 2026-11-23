@@ -141,6 +141,12 @@ public static class ClinicalFileEndpoints
                     // A failed attempt can be retried with the same idempotency key
                     // and identical bytes; the deterministic object key remains stable.
                     existing.State = "uploading";
+                    existing.VerifiedAt = null;
+                    existing.CiphertextByteLength = 0;
+                    existing.CiphertextSha256Hex = "";
+                    existing.EncryptionKeyId = "";
+                    existing.EncryptedDataKeyBase64 = "";
+                    existing.EncryptionAlgorithm = "";
                     existing.Version++;
                     file = existing;
                     Security.Audit(db, user, "clinical_file.upload_retried", "clinical_file", file.Id);
