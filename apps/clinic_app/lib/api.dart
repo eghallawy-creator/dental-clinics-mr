@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -70,6 +71,49 @@ class DentalApi {
     } finally {
       client.close(force: true);
     }
+  }
+
+  /// Retries only transient/ambiguous failures for operations protected by a
+  /// server-side idempotency UUID. The exact same payload and operationId are
+  /// reused on every attempt; validation and payload-mismatch errors are never retried.
+  Future<dynamic> callIdempotent(
+    String method,
+    String path,
+    Map<String, dynamic> input, {
+    int maxAttempts = 3,
+  }) async {
+    if (maxAttempts < 1 || maxAttempts > 5) {
+      throw ArgumentError.value(maxAttempts, 'maxAttempts', 'Must be 1..5');
+    }
+
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        return await call(method, path, input);
+      } on DentalApiException catch (error) {
+        final body = error.body;
+        final retryableConflict = error.statusCode == 409 &&
+            body is Map &&
+            body['error'] == 'concurrent_transaction_retry';
+        final retryableStatus = const {408, 425, 429, 500, 502, 503, 504}
+            .contains(error.statusCode);
+        if ((!retryableConflict && !retryableStatus) ||
+            attempt + 1 == maxAttempts) {
+          rethrow;
+        }
+      } on SocketException {
+        if (attempt + 1 == maxAttempts) rethrow;
+      } on TimeoutException {
+        if (attempt + 1 == maxAttempts) rethrow;
+      } on HttpException {
+        if (attempt + 1 == maxAttempts) rethrow;
+      }
+
+      await Future<void>.delayed(
+        Duration(milliseconds: 250 * (1 << attempt)),
+      );
+    }
+
+    throw StateError('Idempotent request exhausted its retry budget.');
   }
 
   Future<List<Map<String, dynamic>>> list(String path) async {
