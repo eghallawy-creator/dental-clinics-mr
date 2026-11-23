@@ -928,6 +928,9 @@ namespace Dental.Api.Migrations
                     b.Property<Guid>("DeviceId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("PayloadSha256")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -941,6 +944,10 @@ namespace Dental.Api.Migrations
 
                     b.HasIndex("TenantId", "DeviceId", "ClientId", "ClientOperationId")
                         .IsUnique();
+
+                    b.HasIndex("TenantId", "OperationId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_SyncOperationReceipts_ClinicId_OperationId");
 
                     b.ToTable("SyncOperationReceipts");
 
