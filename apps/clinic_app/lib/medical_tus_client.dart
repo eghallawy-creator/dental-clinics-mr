@@ -25,6 +25,16 @@ class MedicalTusClient {
   static const int chunkBytes = 1024 * 1024;
   static const int _maxChunkRetries = 4;
 
+  static String rejectionMessageForErrorCode(String? errorCode) {
+    if (errorCode == 'medical_upload_sha256_mismatch') {
+      return 'بصمة SHA-256 للملف المرفوع لا تطابق الملف الأصلي؛ أعد اختيار الملف الصحيح.';
+    }
+    if (errorCode == 'medical_file_rejected_by_antivirus') {
+      return 'رفض فحص مضاد الفيروسات الملف الطبي.';
+    }
+    return 'رفض الخادم الملف الطبي أثناء التحقق.';
+  }
+
   static const Map<String, String> _mimeTypes = {
     'png': 'image/png',
     'jpg': 'image/jpeg',
@@ -337,7 +347,16 @@ class MedicalTusClient {
     }
     if (response.statusCode == 404 || response.statusCode == 410) return null;
     if (response.statusCode == 422) {
-      throw MedicalFileRejectedException();
+      String? errorCode;
+      try {
+        final decoded = jsonDecode(utf8.decode(response.body));
+        if (decoded is Map) errorCode = decoded['error']?.toString();
+      } catch (_) {
+        // Preserve a safe generic rejection if the server response is malformed.
+      }
+      throw MedicalFileRejectedException(
+        rejectionMessageForErrorCode(errorCode),
+      );
     }
     _throwHttpFailure(response.statusCode, 'تعذر اعتماد الملف الطبي.');
   }
@@ -516,8 +535,12 @@ class _UploadState {
 }
 
 class MedicalFileRejectedException implements Exception {
+  const MedicalFileRejectedException(this.message);
+
+  final String message;
+
   @override
-  String toString() => 'The medical file was rejected by the antivirus scanner.';
+  String toString() => message;
 }
 
 class _DigestSink implements Sink<Digest> {
