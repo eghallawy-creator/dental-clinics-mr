@@ -278,14 +278,20 @@ expect(403, call("POST", "/api/v1/devices/offline-lease", b, lease_request)[0],
        "another clinic cannot renew a device offline lease")
 
 op_id = str(uuid.uuid4())
-data = {"operationId": op_id, "name": "Synthetic Patient A", "phone": "0000"}
+patient_id = str(uuid.uuid4())
+data = {"id": patient_id, "operationId": op_id, "name": "Synthetic Patient A", "phone": "0000"}
 status, result = call("POST", "/api/v1/patients", a, data)
-expect(201, status, "create patient in clinic A")
+expect(201, status, "create patient in clinic A with client-generated ID")
 patient_a = result["id"]
+assert patient_a == patient_id
 expect(200, call("POST", "/api/v1/patients", a, data)[0], "patient idempotent retry")
+expect(409, call("POST", "/api/v1/patients", a,
+    dict(data, id=str(uuid.uuid4())))[0],
+    "patient retry rejects changed client ID")
 expect(200, call("GET", "/api/v1/patients/" + patient_a, a)[0], "clinic A reads own patient")
 expect(404, call("GET", "/api/v1/patients/" + patient_a, b)[0], "clinic B cannot read patient A")
 expect(404, call("POST", "/api/v1/visits", b, {
+    "id": str(uuid.uuid4()), "operationId": str(uuid.uuid4()),
     "patientId": patient_a, "toothFdi": 36, "note": "Should not be accepted",
 })[0], "clinic B cannot create visit on patient A")
 expect(404, call("POST", "/api/v1/invoices", b, {
@@ -623,14 +629,23 @@ assert all("base64Data" not in event and "pngBytes" not in event
            for event in image_audit), "audit must exclude image bytes"
 
 visit_api_operation = str(uuid.uuid4())
-expect(201, call("POST", "/api/v1/visits", a, {
+visit_api_id = str(uuid.uuid4())
+visit_api_input = {
+    "id": visit_api_id,
     "operationId": visit_api_operation,
     "patientId": patient_a, "toothFdi": 36, "note": "Synthetic note",
-})[0], "new clinical visit")
-expect(200, call("POST", "/api/v1/visits", a, {
-    "operationId": visit_api_operation,
-    "patientId": patient_a, "toothFdi": 36, "note": "Synthetic note",
-})[0], "clinical visit API retry is idempotent")
+}
+visit_status, visit_result = call("POST", "/api/v1/visits", a, visit_api_input)
+expect(201, visit_status, "new clinical visit with client-generated ID")
+assert visit_result["id"] == visit_api_id
+expect(200, call("POST", "/api/v1/visits", a, visit_api_input)[0],
+       "clinical visit API retry is idempotent")
+expect(409, call("POST", "/api/v1/visits", a,
+    dict(visit_api_input, id=str(uuid.uuid4())))[0],
+    "visit retry rejects changed client ID")
+expect(409, call("POST", "/api/v1/visits", a,
+    dict(visit_api_input, note="Changed synthetic note"))[0],
+    "visit retry rejects changed clinical note")
 expect(200, call("GET", "/api/v1/patients/" + patient_a + "/visits", a)[0], "read own visits")
 expect(404, call("GET", "/api/v1/patients/" + patient_a + "/visits", b)[0], "cross-tenant visit isolation")
 
