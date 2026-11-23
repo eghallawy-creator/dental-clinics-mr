@@ -1,0 +1,108 @@
+name: CI Quality Gate
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-quality-gate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend
+    uses: ./.github/workflows/backend-ci.yml
+
+  postgres:
+    name: PostgreSQL
+    uses: ./.github/workflows/api-smoke.yml
+
+  flutter:
+    name: Flutter
+    uses: ./.github/workflows/flutter-ci.yml
+
+  odontogram:
+    name: Odontogram
+    uses: ./.github/workflows/odontogram-web-ci.yml
+
+  ci-gate:
+    name: ci-gate
+    if: always()
+    needs: [backend, postgres, flutter, odontogram]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Generate machine-readable and human-readable CI summary
+        env:
+          BACKEND_RESULT: ${{ needs.backend.result }}
+          POSTGRES_RESULT: ${{ needs.postgres.result }}
+          FLUTTER_RESULT: ${{ needs.flutter.result }}
+          ODONTOGRAM_RESULT: ${{ needs.odontogram.result }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/ci-gate
+          jq -n \
+            --arg repository "$GITHUB_REPOSITORY" \
+            --arg workflow "$GITHUB_WORKFLOW" \
+            --arg run_id "$GITHUB_RUN_ID" \
+            --arg run_attempt "$GITHUB_RUN_ATTEMPT" \
+            --arg commit "$GITHUB_SHA" \
+            --arg ref "$GITHUB_REF" \
+            --arg event "$GITHUB_EVENT_NAME" \
+            --arg backend "$BACKEND_RESULT" \
+            --arg postgresql "$POSTGRES_RESULT" \
+            --arg flutter "$FLUTTER_RESULT" \
+            --arg odontogram "$ODONTOGRAM_RESULT" \
+            '{repository: $repository, workflow: $workflow, run_id: $run_id, run_attempt: $run_attempt, commit: $commit, ref: $ref, event: $event, jobs: {backend: $backend, postgresql_api_smoke: $postgresql, flutter: $flutter, odontogram: $odontogram}}' \
+            > artifacts/ci-gate/summary.json
+          {
+            echo "# Dental Clinics MR - CI Quality Gate"
+            echo ""
+            echo "Commit: $GITHUB_SHA"
+            echo "Ref: $GITHUB_REF"
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "Run attempt: $GITHUB_RUN_ATTEMPT"
+            echo ""
+            echo "| Required suite | Result |"
+            echo "|---|---|"
+            echo "| Backend build and unit tests | $BACKEND_RESULT |"
+            echo "| PostgreSQL 17 API / tenant isolation | $POSTGRES_RESULT |"
+            echo "| Flutter analyze and unit/widget tests | $FLUTTER_RESULT |"
+            echo "| Odontogram production build and HTTP smoke | $ODONTOGRAM_RESULT |"
+            echo ""
+            echo "Only success for every suite satisfies this gate."
+          } > artifacts/ci-gate/summary.md
+      - name: Upload final CI summary
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-quality-gate-summary-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/ci-gate/**
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Fail the required gate if any suite did not succeed
+        if: always()
+        env:
+          BACKEND_RESULT: ${{ needs.backend.result }}
+          POSTGRES_RESULT: ${{ needs.postgres.result }}
+          FLUTTER_RESULT: ${{ needs.flutter.result }}
+          ODONTOGRAM_RESULT: ${{ needs.odontogram.result }}
+        shell: bash
+        run: |
+          failed=0
+          for pair in \
+            "backend:$BACKEND_RESULT" \
+            "postgresql:$POSTGRES_RESULT" \
+            "flutter:$FLUTTER_RESULT" \
+            "odontogram:$ODONTOGRAM_RESULT"; do
+            IFS=: read -r name result <<< "$pair"
+            if [ "$result" != "success" ]; then
+              echo "::error::$name suite did not succeed (result: $result)"
+              failed=1
+            fi
+          done
+          exit "$failed"
