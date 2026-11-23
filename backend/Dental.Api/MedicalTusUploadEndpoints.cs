@@ -19,7 +19,7 @@ public static class MedicalTusUploadEndpoints
 {
     private static readonly string[] RequiredMetadataKeys =
     [
-        "clinicId", "patientId", "actorId", "operationId", "filename", "contentType"
+        "clinicId", "patientId", "actorId", "operationId", "filename", "contentType", "sha256"
     ];
 
     private sealed record UploadMetadata(
@@ -28,7 +28,8 @@ public static class MedicalTusUploadEndpoints
         Guid ActorId,
         Guid OperationId,
         string FileName,
-        string ContentType);
+        string ContentType,
+        string Sha256Hex);
 
     public static void ValidateStagingConfiguration(IConfiguration configuration, IWebHostEnvironment environment)
     {
@@ -352,6 +353,20 @@ public static class MedicalTusUploadEndpoints
                 return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
             }
 
+            stream.Position = 0;
+            var hashBytes = await SHA256.HashDataAsync(stream, cancellationToken);
+            var expectedHash = Convert.FromHexString(metadata.Sha256Hex);
+            var hashMatches = CryptographicOperations.FixedTimeEquals(hashBytes, expectedHash);
+            var sha256 = Convert.ToHexString(hashBytes);
+            CryptographicOperations.ZeroMemory(hashBytes);
+            CryptographicOperations.ZeroMemory(expectedHash);
+            if (!hashMatches)
+            {
+                await stream.DisposeAsync();
+                await DeleteTusFileBestEffortAsync(tusStore, uploadId, logger);
+                return Results.UnprocessableEntity(new { error = "medical_upload_sha256_mismatch" });
+            }
+
             // The incomplete tus payload remains in the private encrypted staging
             // volume. It is not copied to SeaweedFS until ClamAV returns a clean verdict.
             bool clean;
@@ -377,10 +392,6 @@ public static class MedicalTusUploadEndpoints
                 return Results.UnprocessableEntity(new { error = "medical_file_rejected_by_antivirus" });
             }
 
-            stream.Position = 0;
-            var hashBytes = await SHA256.HashDataAsync(stream, cancellationToken);
-            var sha256 = Convert.ToHexString(hashBytes);
-            CryptographicOperations.ZeroMemory(hashBytes);
             stream.Position = 0;
 
             var file = new MedicalFile
@@ -630,6 +641,7 @@ public static class MedicalTusUploadEndpoints
         var operation = Value(values, "operationId");
         var fileName = Value(values, "filename");
         var contentType = Value(values, "contentType");
+        var sha256 = Value(values, "sha256");
         if (!Guid.TryParse(clinic, out var clinicId) ||
             !Guid.TryParse(patient, out var patientId) ||
             !Guid.TryParse(actor, out var actorId) ||
@@ -640,11 +652,12 @@ public static class MedicalTusUploadEndpoints
             fileName.Length > 512 ||
             contentType.Length > 80 ||
             fileName.Any(char.IsControl) ||
-            contentType.Any(char.IsControl))
+            contentType.Any(char.IsControl) ||
+            !IsValidSha256(sha256))
             return false;
 
         metadata = new UploadMetadata(
-            clinicId, patientId, actorId, operationId, fileName, contentType);
+            clinicId, patientId, actorId, operationId, fileName, contentType, sha256);
         return true;
     }
 
@@ -673,6 +686,9 @@ public static class MedicalTusUploadEndpoints
         value.Trim().ToLowerInvariant() is
             "image/png" or "image/jpeg" or "application/pdf" or
             "application/dicom" or "application/octet-stream";
+
+    private static bool IsValidSha256(string value) =>
+        value.Length == 64 && value.All(Uri.IsHexDigit);
 
     private static bool TryGetTusOptions(
         IConfiguration configuration, out MedicalObjectStorageOptions options)
