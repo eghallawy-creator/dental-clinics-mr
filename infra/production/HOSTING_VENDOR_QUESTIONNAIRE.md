@@ -68,3 +68,25 @@ Do not select a provider based only on a sales presentation. Obtain:
 - [ ] APD/legal review of the hosting country and cloud arrangement.
 
 **Selection rule:** prefer the provider that can prove data location, customer-controlled keys, least-privilege access, tested restoration, incident response and contractually enforceable data return/deletion—not simply the lowest monthly price.
+
+
+## Local hosting candidate identified — SDIN Nouakchott Data Hub
+
+The SDIN's current public infrastructure pages list the Nouakchott Data Hub as **in service** and offer a service-request path for hosting. SDIN describes it as a national Tier III-certified data centre inaugurated on 8 May 2025, with 100 server racks, sovereign in-country hosting, backup and business-continuity services. These are provider-published facility-level claims, not a negotiated Dental Clinics MR SLA or proof that a particular cloud/VM profile is currently available.
+
+Before selecting SDIN, request written confirmation of:
+- Availability of a dedicated VM/private-cloud service versus rack colocation, and whether the customer controls the Linux host and Docker network.
+- Current Uptime Institute certificate, scope and expiry; the actual service SLA, maintenance exclusions and support response times.
+- Exact location of PostgreSQL, SeaweedFS, OpenBao/KMS, backups, logs, telemetry and support access; whether all can remain in Mauritania.
+- Customer-controlled encryption keys, off-site/independent backup options, immutable retention and a witnessed clean-host restore.
+- Static IPs, private VLAN/VPN, DDoS protection, bandwidth, egress, incident notification, data export and certified deletion.
+- Pricing, setup fees, minimum term, scaling, backup/DR charges and exit/export costs.
+
+A local primary host does not automatically make the whole system domestic: foreign email/SMS, telemetry, remote support, object replicas or backup targets may still be international processing. Keep the APD 005/2025 and 004/2025 assessment for every such flow.
+
+Public SDIN information and service request:
+- Data Hub fact sheet: https://sdin-website.vercel.app/fr/projects/nouakchott-data-hub
+- Hosting service request: https://sdin-website.vercel.app/fr/request?service=hosting
+- SDIN contact: contact@sdin.mr, +222 45 25 22 15
+
+The links above are for contacting the local infrastructure provider; they are not a Vercel hosting recommendation. Dental Clinics MR remains independent of Vercel.
