@@ -580,79 +580,102 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
   }
 
   Future<void> addPatient() async {
+    if (api == null) return;
     final name = TextEditingController();
     final phone = TextEditingController();
-    final result = await showDialog<Map<String, String>>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('تسجيل مريض'),
-        content: SizedBox(width: 390, child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: name, decoration: const InputDecoration(labelText: 'اسم المريض')),
-            const SizedBox(height: 12),
-            TextField(controller: phone, decoration: const InputDecoration(labelText: 'رقم الهاتف')),
-          ],
-        )),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(context, {'name': name.text, 'phone': phone.text}), child: const Text('حفظ')),
-        ],
-      ),
-    );
-    if (result == null) return;
-    if (result['name']!.trim().isEmpty) {
-      message('اسم المريض مطلوب');
-      return;
-    }
     try {
-      await api!.call('POST', '/api/v1/patients', {
-        'operationId': newOperationId(),
-        'name': result['name'],
-        'phone': result['phone'],
-      });
-      message('تم تسجيل المريض التجريبي');
-      await refresh();
-    } catch (exception) {
-      final networkOrExpiredSession = _canFallbackOffline(exception);
-      final session = clinicalSession;
-      if (networkOrExpiredSession && session != null &&
-          session.isDatabaseOpen && await session.isOfflineReady) {
-        try {
-          final lease = await session.leaseManager.verifyStoredLease();
-          if (!lease.canWritePatients) {
-            throw StateError('التصريح المحلي لا يسمح بإنشاء المرضى.');
-          }
-          final patientName = result['name']!.trim();
-          final phoneValue = result['phone']!.trim();
-          if (patientName.length > 120 || phoneValue.length > 40) {
-            throw ArgumentError('اسم المريض أو رقم الهاتف أطول من الحد المسموح.');
-          }
-          await session.database.database.execute(
-            'INSERT INTO patients (id, operation_id, name, phone, version, updated_at) '
-            'VALUES (?, ?, ?, ?, ?, ?)',
-            [
-              newOperationId(),
-              newOperationId(),
-              patientName,
-              phoneValue.isEmpty ? null : phoneValue,
-              1,
-              DateTime.now().toUtc().toIso8601String(),
+      final result = await showDialog<Map<String, String>>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('تسجيل مريض'),
+          content: SizedBox(width: 390, child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: name, maxLength: 120,
+                decoration: const InputDecoration(labelText: 'اسم المريض')),
+              const SizedBox(height: 12),
+              TextField(controller: phone, maxLength: 40,
+                decoration: const InputDecoration(labelText: 'رقم الهاتف')),
             ],
-          );
-          message('تم حفظ المريض محلياً بصورة مشفرة؛ ستتم مزامنته عند عودة الاتصال.');
-          await _refreshLocal();
-        } catch (offlineException) {
-          try {
-            await session.leaseManager.verifyStoredLease();
-          } catch (_) {
-            await logout();
-          }
-          message('لم يتم الحفظ: ' + offlineException.toString());
-        }
-      } else {
-        message('لم يتم الحفظ: ' + exception.toString());
+          )),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, {
+              'name': name.text, 'phone': phone.text,
+            }), child: const Text('حفظ')),
+          ],
+        ),
+      );
+      if (result == null) return;
+      final patientName = result['name']!.trim();
+      final phoneValue = result['phone']!.trim();
+      if (patientName.isEmpty || patientName.length > 120 || phoneValue.length > 40) {
+        message('اسم المريض أو رقم الهاتف غير صالح.');
+        return;
       }
+
+      // One stable identity is shared by the online POST and offline outbox row.
+      final patientId = newOperationId();
+      final operationId = newOperationId();
+      Future<bool> saveLocally(ClinicalSyncSession session) async {
+        if (!session.isDatabaseOpen || !await session.isOfflineReady) return false;
+        final lease = await session.leaseManager.verifyStoredLease();
+        if (!lease.canWritePatients) return false;
+        final existing = await session.database.database.getAll(
+          'SELECT id, name, phone FROM patients WHERE operation_id = ? LIMIT 1',
+          [operationId],
+        );
+        if (existing.isNotEmpty) {
+          final row = existing.first;
+          if (row['id']?.toString() != patientId ||
+              row['name']?.toString() != patientName ||
+              (row['phone']?.toString() ?? '') != phoneValue) {
+            throw StateError('مفتاح العملية مستخدم لبيانات مريض مختلفة.');
+          }
+          return true;
+        }
+        await session.database.database.execute(
+          'INSERT INTO patients (id, operation_id, name, phone, version, updated_at) '
+          'VALUES (?, ?, ?, ?, ?, ?)',
+          [
+            patientId,
+            operationId,
+            patientName,
+            phoneValue.isEmpty ? null : phoneValue,
+            1,
+            DateTime.now().toUtc().toIso8601String(),
+          ],
+        );
+        message('تم حفظ المريض في قاعدة البيانات المشفّرة؛ ستتم مزامنته عند توفر الاتصال.');
+        await _refreshLocal();
+        return true;
+      }
+
+      final session = clinicalSession;
+      if (session != null && session.isDatabaseOpen &&
+          await session.isOfflineReady && session.isOnlineSyncEnabled) {
+        if (await saveLocally(session)) return;
+      }
+
+      try {
+        await api!.callIdempotent('POST', '/api/v1/patients', {
+          'id': patientId,
+          'operationId': operationId,
+          'name': patientName,
+          'phone': phoneValue.isEmpty ? null : phoneValue,
+        });
+        message('تم تسجيل المريض.');
+        await refresh();
+      } catch (exception) {
+        if (_canFallbackOffline(exception) && session != null &&
+            await saveLocally(session)) {
+          return;
+        }
+        rethrow;
+      }
+    } catch (exception) {
+      message('لم يتم حفظ المريض: ' + exception.toString());
     } finally {
       name.dispose();
       phone.dispose();
@@ -794,101 +817,112 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
   }
 
   Future<void> addVisit(Map<String, dynamic> patient) async {
+    if (api == null) return;
     final tooth = TextEditingController();
     final note = TextEditingController();
-    final result = await showDialog<Map<String, String>>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('تسجيل جلسة أسنان'),
-        content: SizedBox(width: 390, child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: tooth, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'رقم السن FDI (مثل 36)')),
-            const SizedBox(height: 12),
-            TextField(controller: note, maxLines: 4, decoration: const InputDecoration(labelText: 'ملاحظة طبية تجريبية')),
-          ],
-        )),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(context, {'tooth': tooth.text, 'note': note.text}), child: const Text('حفظ')),
-        ],
-      ),
-    );
-    if (result == null) {
-      tooth.dispose();
-      note.dispose();
-      return;
-    }
-
-    final number = int.tryParse(result['tooth']!);
-    final visitNote = result['note']!.trim();
-    if (visitNote.isEmpty || visitNote.length > 4000 ||
-        (result['tooth']!.isNotEmpty &&
-            (number == null || !validFdiTooth(number)))) {
-      message('الملاحظة أو رقم السن غير صالح');
-      tooth.dispose();
-      note.dispose();
-      return;
-    }
-
-    final operationId = newOperationId();
-    final patientId = patient['id'].toString();
-    Future<bool> saveLocally(ClinicalSyncSession session) async {
-      if (!session.isDatabaseOpen || !await session.isOfflineReady) return false;
-      final lease = await session.leaseManager.verifyStoredLease();
-      if (!lease.canWriteVisits) return false;
-      final cached = await session.database.database.getAll(
-        'SELECT id FROM patients WHERE id = ? LIMIT 1',
-        [patientId],
-      );
-      if (cached.isEmpty) return false;
-      await session.database.database.execute(
-        'INSERT INTO visits (id, operation_id, patient_id, tooth_fdi, clinical_note, occurred_at) '
-        'VALUES (?, ?, ?, ?, ?, ?)',
-        [
-          newOperationId(),
-          operationId,
-          patientId,
-          number,
-          visitNote,
-          DateTime.now().toUtc().toIso8601String(),
-        ],
-      );
-      message('حُفظت الجلسة في قاعدة البيانات المشفّرة؛ ستتم مزامنتها عند توفر الاتصال.');
-      await _refreshLocal();
-      return true;
-    }
-
     try {
+      final result = await showDialog<Map<String, String>>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('تسجيل جلسة أسنان'),
+          content: SizedBox(width: 390, child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: tooth, keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'رقم السن FDI (مثل 36)')),
+              const SizedBox(height: 12),
+              TextField(controller: note, maxLines: 4,
+                decoration: const InputDecoration(labelText: 'ملاحظة طبية تجريبية')),
+            ],
+          )),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, {
+              'tooth': tooth.text, 'note': note.text,
+            }), child: const Text('حفظ')),
+          ],
+        ),
+      );
+      if (result == null) return;
+      final number = int.tryParse(result['tooth']!);
+      final visitNote = result['note']!.trim();
+      if (visitNote.isEmpty || visitNote.length > 4000 ||
+          (result['tooth']!.isNotEmpty &&
+              (number == null || !validFdiTooth(number)))) {
+        message('الملاحظة أو رقم السن غير صالح.');
+        return;
+      }
+
+      // Stable IDs survive an ambiguous response and are reused by PowerSync.
+      final visitId = newOperationId();
+      final operationId = newOperationId();
+      final patientId = patient['id'].toString();
+      Future<bool> saveLocally(ClinicalSyncSession session) async {
+        if (!session.isDatabaseOpen || !await session.isOfflineReady) return false;
+        final lease = await session.leaseManager.verifyStoredLease();
+        if (!lease.canWriteVisits) return false;
+        final cached = await session.database.database.getAll(
+          'SELECT id FROM patients WHERE id = ? LIMIT 1',
+          [patientId],
+        );
+        if (cached.isEmpty) return false;
+        final existing = await session.database.database.getAll(
+          'SELECT id, patient_id, tooth_fdi, clinical_note FROM visits '
+          'WHERE operation_id = ? LIMIT 1',
+          [operationId],
+        );
+        if (existing.isNotEmpty) {
+          final row = existing.first;
+          if (row['id']?.toString() != visitId ||
+              row['patient_id']?.toString() != patientId ||
+              row['tooth_fdi'] != number ||
+              row['clinical_note']?.toString() != visitNote) {
+            throw StateError('مفتاح العملية مستخدم لجلسة مختلفة.');
+          }
+          return true;
+        }
+        await session.database.database.execute(
+          'INSERT INTO visits (id, operation_id, patient_id, tooth_fdi, clinical_note, occurred_at) '
+          'VALUES (?, ?, ?, ?, ?, ?)',
+          [
+            visitId,
+            operationId,
+            patientId,
+            number,
+            visitNote,
+            DateTime.now().toUtc().toIso8601String(),
+          ],
+        );
+        message('حُفظت الجلسة في قاعدة البيانات المشفّرة؛ ستتم مزامنتها عند توفر الاتصال.');
+        await _refreshLocal();
+        return true;
+      }
+
       final session = clinicalSession;
       if (session != null && session.isDatabaseOpen &&
-          await session.isOfflineReady) {
-        final lease = await session.leaseManager.verifyStoredLease();
-        if (lease.canWriteVisits && await saveLocally(session)) return;
-        if (!session.isOnlineSyncEnabled) {
-          message('التصريح المحلي لا يسمح بتسجيل الجلسات دون اتصال.');
-          return;
-        }
+          await session.isOfflineReady && session.isOnlineSyncEnabled) {
+        if (await saveLocally(session)) return;
       }
 
-      await api!.call('POST', '/api/v1/visits', {
-        'operationId': operationId,
-        'patientId': patientId,
-        'toothFdi': number,
-        'note': visitNote,
-      });
-      message('حُفظت الجلسة التجريبية');
-      await refresh();
-    } catch (exception) {
-      final session = clinicalSession;
-      if (_canFallbackOffline(exception) && session != null) {
-        try {
-          if (await saveLocally(session)) return;
-        } catch (offlineException) {
-          message('تعذر الحفظ المحلي: ' + offlineException.toString());
+      try {
+        await api!.callIdempotent('POST', '/api/v1/visits', {
+          'id': visitId,
+          'operationId': operationId,
+          'patientId': patientId,
+          'toothFdi': number,
+          'note': visitNote,
+        });
+        message('حُفظت الجلسة العلاجية.');
+        await refresh();
+      } catch (exception) {
+        if (_canFallbackOffline(exception) && session != null &&
+            await saveLocally(session)) {
           return;
         }
+        rethrow;
       }
+    } catch (exception) {
       message('تعذر حفظ الجلسة: ' + exception.toString());
     } finally {
       tooth.dispose();
