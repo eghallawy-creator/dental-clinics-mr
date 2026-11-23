@@ -23,6 +23,7 @@ on:
       - 'infra/powersync-clinical/sync-config.yaml.example'
       - 'scripts/check_powersync_sync_config.py'
       - 'scripts/check_powersync_migration.py'
+      - 'scripts/check_powersync_migration.py'
       - '.github/workflows/powersync-sandbox-guards.yml'
   pull_request:
     paths:
@@ -46,6 +47,7 @@ on:
       - 'scripts/smoke_api.py'
       - 'infra/powersync-clinical/sync-config.yaml.example'
       - 'scripts/check_powersync_sync_config.py'
+      - 'scripts/check_powersync_migration.py'
       - '.github/workflows/powersync-sandbox-guards.yml'
 jobs:
   verify-synthetic-boundary:
