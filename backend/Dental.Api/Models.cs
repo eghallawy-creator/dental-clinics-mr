@@ -84,6 +84,7 @@ public sealed class Visit {
         get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
         set=>TenantId=value==Guid.Empty?string.Empty:value.ToString("D");
     }
+    public Guid OperationId {get;set;}
     public Guid PatientId {get;set;}
     public Guid DentistId {get;set;}
     public int? ToothFdi {get;set;}
@@ -151,6 +152,50 @@ public sealed class Payment {
     public decimal AmountMru {get;set;}
     public string Method {get;set;}="cash";
 }
+public sealed class TrustedDevice {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    [JsonIgnore]
+    public string? TenantId {get;set;}
+    [NotMapped]
+    public Guid ClinicId {
+        get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
+        set=>TenantId=value==Guid.Empty?string.Empty:value.ToString("D");
+    }
+    public Guid UserId {get;set;}
+    public Guid DeviceId {get;set;}
+    public string DeviceName {get;set;}="";
+    public string SecretKeyVersion {get;set;}="v1";
+    [JsonIgnore]
+    public byte[] SecretNonce {get;set;}=[];
+    [JsonIgnore]
+    public byte[] SecretCiphertext {get;set;}=[];
+    [JsonIgnore]
+    public byte[] SecretTag {get;set;}=[];
+    public bool Active {get;set;}=true;
+    public int Version {get;set;}=1;
+    public long LastLeaseIssuedAtUnixSeconds {get;set;}
+    public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
+    public DateTimeOffset LastSeenAt {get;set;}=DateTimeOffset.UtcNow;
+    public DateTimeOffset? RevokedAt {get;set;}
+}
+
+public sealed class SyncOperationReceipt {
+    public Guid Id {get;set;}=Guid.NewGuid();
+    [JsonIgnore]
+    public string? TenantId {get;set;}
+    [NotMapped]
+    public Guid ClinicId {
+        get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
+        set=>TenantId=value==Guid.Empty?string.Empty:value.ToString("D");
+    }
+    public Guid DeviceId {get;set;}
+    public Guid ClientId {get;set;}
+    public int ClientOperationId {get;set;}
+    public Guid OperationId {get;set;}
+    public string PayloadSha256 {get;set;}="";
+    public DateTimeOffset CreatedAt {get;set;}=DateTimeOffset.UtcNow;
+}
+
 public sealed class AuditEvent {
     public Guid Id {get;set;}=Guid.NewGuid();
     [JsonIgnore]
@@ -295,6 +340,8 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
     public DbSet<DentalChair> DentalChairs=>Set<DentalChair>();
     public DbSet<Invoice> Invoices=>Set<Invoice>();
     public DbSet<Payment> Payments=>Set<Payment>();
+    public DbSet<TrustedDevice> TrustedDevices=>Set<TrustedDevice>();
+    public DbSet<SyncOperationReceipt> SyncOperationReceipts=>Set<SyncOperationReceipt>();
     public DbSet<AuditEvent> Audit=>Set<AuditEvent>();
     public DbSet<MedicalAlert> MedicalAlerts=>Set<MedicalAlert>();
     public DbSet<ToothFinding> ToothFindings=>Set<ToothFinding>();
@@ -329,6 +376,7 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<Patient>().IsMultiTenant();
         b.Entity<Visit>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
         b.Entity<Visit>().IsMultiTenant();
+        b.Entity<Visit>().HasIndex(x=>new{x.TenantId,x.OperationId}).HasDatabaseName("UX_Visits_Clinic_Operation").IsUnique();
         b.Entity<DentalChair>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
         b.Entity<DentalChair>().IsMultiTenant();
         b.Entity<Appointment>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
@@ -337,6 +385,10 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<Invoice>().IsMultiTenant();
         b.Entity<Payment>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
         b.Entity<Payment>().IsMultiTenant();
+        b.Entity<TrustedDevice>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
+        b.Entity<TrustedDevice>().IsMultiTenant();
+        b.Entity<SyncOperationReceipt>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
+        b.Entity<SyncOperationReceipt>().IsMultiTenant();
         b.Entity<AuditEvent>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
         b.Entity<AuditEvent>().IsMultiTenant();
         b.Entity<MedicalAlert>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
@@ -417,6 +469,20 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<SyntheticPatientImage>().Property(x=>x.Caption).HasMaxLength(120);
         b.Entity<SyntheticPatientImage>().Property(x=>x.MimeType).HasMaxLength(20);
         b.Entity<SyntheticPatientImage>().Property(x=>x.Sha256Hex).HasMaxLength(64).IsRequired();
+        b.Entity<TrustedDevice>().HasKey(x=>x.Id);
+        b.Entity<TrustedDevice>().HasIndex(x=>new{x.TenantId,x.DeviceId})
+            .HasDatabaseName("UX_TrustedDevices_ClinicId_DeviceId").IsUnique();
+        b.Entity<TrustedDevice>().HasIndex(x=>new{x.TenantId,x.UserId,x.Active})
+            .HasDatabaseName("IX_TrustedDevices_ClinicId_UserId_Active");
+        b.Entity<TrustedDevice>().Property(x=>x.DeviceName).HasMaxLength(100).IsRequired();
+        b.Entity<TrustedDevice>().Property(x=>x.SecretKeyVersion).HasMaxLength(16).IsRequired();
+        b.Entity<TrustedDevice>().Property(x=>x.Version).IsConcurrencyToken();
+        b.Entity<SyncOperationReceipt>().HasKey(x=>x.Id);
+        b.Entity<SyncOperationReceipt>().HasIndex(x=>new{x.TenantId,x.DeviceId,x.ClientId,x.ClientOperationId})
+            .HasDatabaseName("UX_SyncOperationReceipts_Clinic_Device_Client_Operation").IsUnique();
+        b.Entity<SyncOperationReceipt>().HasIndex(x=>new{x.TenantId,x.OperationId})
+            .HasDatabaseName("UX_SyncOperationReceipts_Clinic_Operation").IsUnique();
+        b.Entity<SyncOperationReceipt>().Property(x=>x.PayloadSha256).HasMaxLength(64).IsRequired();
         b.Entity<AuditEvent>().HasKey(x=>x.Id);
         b.Entity<AuditEvent>().HasIndex(x=>new{x.TenantId,x.Timestamp});
     }

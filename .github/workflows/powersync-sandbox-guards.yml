@@ -4,25 +4,68 @@ on:
     paths:
       - 'infra/powersync-lab/**'
       - 'scripts/check_powersync_lab.py'
+      - 'scripts/test_powersync_lab_auth.py'
+      - 'scripts/prepare_powersync_e2e.py'
       - 'apps/clinic_app/lib/powersync_lab.dart'
+      - 'apps/clinic_app/test/powersync_clinical_runtime_e2e_test.dart'
+      - 'backend/Dental.Api/PowerSyncTokenService.cs'
+      - 'backend/Dental.Api/PowerSyncTokenEndpoints.cs'
+      - 'backend/Dental.Api/DeviceEndpoints.cs'
+      - 'backend/Dental.Api/PowerSyncSyncUploadEndpoints.cs'
+      - 'backend/Dental.Api/DeviceSecretProtector.cs'
+      - 'infra/migrations/20261122_powersync_clinical_sync.sql'
+      - 'infra/powersync-clinical/**'
+      - 'apps/clinic_app/lib/dental_powersync_connector.dart'
+      - 'apps/clinic_app/lib/clinical_sync_session.dart'
+      - 'apps/clinic_app/lib/clinical_offline_database.dart'
+      - 'apps/clinic_app/test/dental_powersync_connector_test.dart'
+      - 'scripts/smoke_api.py'
+      - 'infra/powersync-clinical/sync-config.yaml.example'
+      - 'scripts/check_powersync_sync_config.py'
+      - 'scripts/check_powersync_migration.py'
       - '.github/workflows/powersync-sandbox-guards.yml'
   pull_request:
     paths:
       - 'infra/powersync-lab/**'
       - 'scripts/check_powersync_lab.py'
+      - 'scripts/test_powersync_lab_auth.py'
+      - 'scripts/prepare_powersync_e2e.py'
       - 'apps/clinic_app/lib/powersync_lab.dart'
+      - 'apps/clinic_app/test/powersync_clinical_runtime_e2e_test.dart'
+      - 'backend/Dental.Api/PowerSyncTokenService.cs'
+      - 'backend/Dental.Api/PowerSyncTokenEndpoints.cs'
+      - 'backend/Dental.Api/DeviceEndpoints.cs'
+      - 'backend/Dental.Api/PowerSyncSyncUploadEndpoints.cs'
+      - 'backend/Dental.Api/DeviceSecretProtector.cs'
+      - 'infra/migrations/20261122_powersync_clinical_sync.sql'
+      - 'infra/powersync-clinical/**'
+      - 'apps/clinic_app/lib/dental_powersync_connector.dart'
+      - 'apps/clinic_app/lib/clinical_sync_session.dart'
+      - 'apps/clinic_app/lib/clinical_offline_database.dart'
+      - 'apps/clinic_app/test/dental_powersync_connector_test.dart'
+      - 'scripts/smoke_api.py'
+      - 'infra/powersync-clinical/sync-config.yaml.example'
+      - 'scripts/check_powersync_sync_config.py'
+      - 'scripts/check_powersync_migration.py'
       - '.github/workflows/powersync-sandbox-guards.yml'
 jobs:
   verify-synthetic-boundary:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Validate isolated lab configuration
-        run: python3 scripts/check_powersync_lab.py
+      - name: Validate device-bound RS256/JWKS lab contract
+        run: |
+          python3 scripts/check_powersync_lab.py
+          python3 scripts/test_powersync_lab_auth.py
+          python3 scripts/check_powersync_sync_config.py
+          python3 scripts/check_powersync_migration.py
+          python3 -m py_compile scripts/prepare_powersync_e2e.py scripts/smoke_api.py scripts/check_powersync_migration.py
       - name: Check example container compose syntax
         run: |
           cp infra/powersync-lab/.env.example infra/powersync-lab/.env
+          cp infra/powersync-lab/jwks.json.example infra/powersync-lab/jwks.json
           POWERSYNC_CONFIG_B64="$(base64 < infra/powersync-lab/powersync.yaml | tr -d '\n')" \
             docker compose --env-file infra/powersync-lab/.env \
             -f infra/powersync-lab/compose.yaml \
             --profile powersync-lab config --quiet
+          rm -f infra/powersync-lab/.env infra/powersync-lab/jwks.json
