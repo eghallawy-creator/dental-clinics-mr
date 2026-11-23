@@ -688,7 +688,7 @@ public static class MedicalTusUploadEndpoints
             "application/dicom" or "application/octet-stream";
 
     private static bool IsValidSha256(string value) =>
-        value.Length == 64 && value.All(Uri.IsHexDigit);
+        value.Length == 64 && value.All(character => Uri.IsHexDigit(character));
 
     private static bool TryGetTusOptions(
         IConfiguration configuration, out MedicalObjectStorageOptions options)
