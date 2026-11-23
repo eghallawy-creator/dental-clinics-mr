@@ -334,6 +334,7 @@ expect(404, call_bytes("POST", medical_path_a, b, synthetic_png_bytes, "image/pn
 clinic_a_id = jwt_claims(a)["clinic_id"]
 actor_a_id = jwt_claims(a)["sub"]
 tus_base = "/api/v1/patients/" + patient_a + "/medical-file-uploads"
+tus_payload = synthetic_png_bytes + (b"\x00" * (2 * 1024 * 1024 + 123))
 tus_operation = str(uuid.uuid4())
 tus_values = {
     "clinicId": clinic_a_id,
@@ -342,6 +343,7 @@ tus_values = {
     "operationId": tus_operation,
     "filename": "resumable-synthetic-xray.png",
     "contentType": "image/png",
+    "sha256": hashlib.sha256(tus_payload).hexdigest(),
 }
 
 # Exercise the other supported signatures through the same authenticated,
@@ -360,6 +362,7 @@ for fixture_name, fixture_type, fixture_bytes in format_fixtures:
         "operationId": fixture_operation,
         "filename": fixture_name,
         "contentType": fixture_type,
+        "sha256": hashlib.sha256(fixture_bytes).hexdigest(),
     }
     fixture_headers = {
         "Tus-Resumable": "1.0.0",
@@ -413,9 +416,65 @@ if restore_manifest_path:
     if os.name == "posix":
         restore_manifest.chmod(0o600)
 
+# The server must reject missing/malformed expected hashes before accepting
+# a resumable resource, and reject valid-but-wrong hashes before object storage.
+invalid_sha_values = dict(tus_values)
+invalid_sha_values.update({
+    "operationId": str(uuid.uuid4()),
+    "filename": "invalid-sha-synthetic.png",
+    "sha256": "not-a-sha256",
+})
+invalid_sha_headers = {
+    "Tus-Resumable": "1.0.0",
+    "Upload-Length": str(len(synthetic_png_bytes)),
+    "Upload-Metadata": tus_metadata(invalid_sha_values),
+}
+expect(400, call_bytes("POST", tus_base, a, extra_headers=invalid_sha_headers)[0],
+       "tus rejects malformed expected SHA-256 metadata")
+
+hash_mismatch_operation = str(uuid.uuid4())
+hash_mismatch_values = dict(tus_values)
+hash_mismatch_values.update({
+    "operationId": hash_mismatch_operation,
+    "filename": "sha-mismatch-synthetic.png",
+    "sha256": "0" * 64,
+})
+hash_mismatch_headers = {
+    "Tus-Resumable": "1.0.0",
+    "Upload-Length": str(len(synthetic_png_bytes)),
+    "Upload-Metadata": tus_metadata(hash_mismatch_values),
+}
+code, _, hash_mismatch_response_headers = call_bytes(
+    "POST", tus_base, a, extra_headers=hash_mismatch_headers)
+expect(201, code, "tus creates a valid-format but wrong-hash fixture")
+hash_mismatch_location = next(
+    (value for key, value in hash_mismatch_response_headers.items() if key.lower() == "location"), None)
+assert hash_mismatch_location, hash_mismatch_response_headers
+hash_mismatch_path = urllib.parse.urlparse(hash_mismatch_location).path if "://" in hash_mismatch_location else hash_mismatch_location
+if not hash_mismatch_path.startswith("/"):
+    hash_mismatch_path = "/" + hash_mismatch_path
+hash_mismatch_upload_id = hash_mismatch_path.rstrip("/").split("/")[-1]
+hash_mismatch_checksum = base64.b64encode(hashlib.sha1(synthetic_png_bytes).digest()).decode("ascii")
+code, _, _ = call_bytes(
+    "PATCH", hash_mismatch_path, a, synthetic_png_bytes, "application/offset+octet-stream",
+    {"Tus-Resumable": "1.0.0", "Upload-Offset": "0", "Upload-Checksum": "sha1 " + hash_mismatch_checksum})
+expect(204, code, "tus stores the hash-mismatch fixture in private staging")
+hash_mismatch_finalize = (
+    "/api/v1/patients/" + patient_a + "/medical-file-uploads/" +
+    hash_mismatch_upload_id + "/finalize")
+code, hash_mismatch_result = call(
+    "POST", hash_mismatch_finalize, a, {"operationId": hash_mismatch_operation})
+expect(422, code, "tus rejects a payload that differs from its declared SHA-256")
+assert hash_mismatch_result["error"] == "medical_upload_sha256_mismatch"
+expect(404, call_bytes(
+    "HEAD", hash_mismatch_path, a, extra_headers={"Tus-Resumable": "1.0.0"})[0],
+    "hash-mismatched TUS staging is deleted")
+code, hash_mismatch_list = call("GET", medical_path_a, a)
+expect(200, code, "read medical metadata after hash-mismatch rejection")
+assert all(item["originalFileName"] != "sha-mismatch-synthetic.png" for item in hash_mismatch_list)
+
 # A padded synthetic PNG-signature payload forces three chunks at the
 # production client's 1 MiB chunk size without using patient data.
-tus_payload = synthetic_png_bytes + (b"\x00" * (2 * 1024 * 1024 + 123))
 tus_headers = {
     "Tus-Resumable": "1.0.0",
     "Upload-Length": str(len(tus_payload)),
@@ -522,6 +581,7 @@ concurrent_values = dict(tus_values)
 concurrent_values.update({
     "operationId": concurrent_operation,
     "filename": "concurrent-finalize-synthetic.png",
+    "sha256": hashlib.sha256(synthetic_png_bytes).hexdigest(),
 })
 concurrent_headers = {
     "Tus-Resumable": "1.0.0",
@@ -573,6 +633,7 @@ tus_mismatch_values = dict(tus_values)
 tus_mismatch_values.update({
     "operationId": tus_mismatch_operation,
     "filename": "resumable-synthetic.exe",
+    "sha256": hashlib.sha256(synthetic_png_bytes).hexdigest(),
 })
 tus_mismatch_headers = dict(tus_headers)
 tus_mismatch_headers["Upload-Length"] = str(len(synthetic_png_bytes))
@@ -607,6 +668,7 @@ incomplete_values = dict(tus_values)
 incomplete_values.update({
     "operationId": incomplete_operation,
     "filename": "incomplete-synthetic.png",
+    "sha256": hashlib.sha256(synthetic_png_bytes).hexdigest(),
 })
 code, _, incomplete_headers = call_bytes("POST", tus_base, a, extra_headers={
     "Tus-Resumable": "1.0.0",
@@ -638,6 +700,7 @@ tus_eicar_values = dict(tus_values)
 tus_eicar_values.update({
     "operationId": tus_eicar_operation,
     "filename": "synthetic-eicar-tus.png",
+    "sha256": hashlib.sha256(eicar_test_bytes).hexdigest(),
 })
 code, _, eicar_headers = call_bytes("POST", tus_base, a, extra_headers={
     "Tus-Resumable": "1.0.0",
