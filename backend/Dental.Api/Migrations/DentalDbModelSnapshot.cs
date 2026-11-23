@@ -1205,6 +1205,9 @@ namespace Dental.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("ClinicalNote")
                         .IsRequired()
                         .HasMaxLength(4000)
@@ -1229,6 +1232,10 @@ namespace Dental.Api.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("TenantId", "DentistId");
+
+                    b.HasIndex("TenantId", "OperationId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Visits_ClinicId_OperationId");
 
                     b.HasIndex("TenantId", "PatientId");
 
