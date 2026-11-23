@@ -26,4 +26,19 @@
 - [ ] Production migrations, security audit, backup/restore, monitoring.
 - [ ] Pilot with a few clinics, then gradual onboarding toward 200 clinics.
 
+## Distributed object storage — new review work
+- [x] Add isolated SeaweedFS lab topology (master, three volume processes, filer, S3 gateway) with persistent volumes and loopback-only host exposure.
+- [x] Document byte-preserving object lifecycle, clinic-scoped metadata model, checksum verification and production security gates.
+- [ ] Pin and validate a SeaweedFS release; run Compose config and synthetic S3 put/get/checksum integration tests.
+- [ ] Obtain a passing Backend CI and API smoke run for the new S3 adapter and its configuration tests. Current jobs across all four workflows fail before runner assignment (runner_id=0; no steps); owner must verify private-repo Actions entitlement/billing budget and runner assignment.
+- [x] Add initial .NET S3-compatible object-store adapter with server-generated clinic/file keys, path-style addressing, cancellation support, and strict endpoint/bucket/size configuration validation.
+- [x] Add tenant-scoped ClinicalFile metadata and a Development-only synthetic streaming upload route; calculate SHA-256 and store only in quarantine.
+- [x] Restrict object reads to the clean prefix and make quarantine promotion retry-safe.
+- [ ] Implement production clinic-authorized upload/download API, scan-to-available promotion, streaming SHA-256 verification, and download audit.
+- [x] Add idempotent PostgreSQL ClinicalFiles schema script with clinic-aware patient/clinic foreign keys and tenant-filter isolation unit test.
+- [ ] Apply and validate the schema against PostgreSQL; add RLS/database-role enforcement and integration tests.
+- [ ] Add TUS resumable upload, quarantine, ClamAV scanning and KMS envelope encryption.
+- [ ] Deploy across independent hosts/failure domains; test replication, node loss, backup and full restore.
+- [ ] Benchmark real mixed files (JPEG, PNG, DICOM, PDF, video) and prove byte-for-byte recovery at increasing object counts, with a 100-million-object target.
+
 No public launch or real patient data until all clinical, security and legal requirements are met. No merge to main without explicit approval.

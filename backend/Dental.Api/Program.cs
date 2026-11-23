@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Threading.RateLimiting;
 using Dental.Api;
+using Dental.Api.Storage;
 using Finbuckle.MultiTenant;
 using Finbuckle.MultiTenant.Abstractions;
 using Finbuckle.MultiTenant.Extensions;
@@ -13,6 +14,9 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.Extensions.Options;
+using Amazon;
+using Amazon.KeyManagementService;
 
 var builder=WebApplication.CreateBuilder(args);
 var config=builder.Configuration;
@@ -53,6 +57,34 @@ builder.Services.AddRateLimiter(o=>{
         _=>new FixedWindowRateLimiterOptions{PermitLimit=8,Window=TimeSpan.FromMinutes(1),QueueLimit=0,AutoReplenishment=true}));
 });
 builder.Services.AddProblemDetails();
+// Object storage is opt-in. The API remains bootable without SeaweedFS in local development.
+if(config.GetValue<bool>("ObjectStorage:SeaweedS3:Enabled"))
+{
+    builder.Services.AddSeaweedS3ObjectStore(config, builder.Environment.IsDevelopment());
+    var clamAvSection = config.GetSection("ObjectStorage:ClamAv");
+    builder.Services.AddOptions<ClamAvOptions>()
+        .Bind(clamAvSection)
+        .Validate(x => x.Enabled && x.IsValid(out _),
+            "ClamAV must be enabled with valid host/port/timeout settings before clinical uploads are registered.")
+        .ValidateOnStart();
+    builder.Services.AddSingleton<IClinicalFileScanner, ClamAvClinicalFileScanner>();
+
+    var kmsSection = config.GetSection("ObjectStorage:KmsEnvelope");
+    builder.Services.AddOptions<KmsEnvelopeOptions>()
+        .Bind(kmsSection)
+        .Validate(x => x.IsValid(out _),
+            "KMS envelope encryption must be enabled with a valid key ID and region when clinical object storage is enabled.")
+        .ValidateOnStart();
+    builder.Services.AddSingleton<IAmazonKeyManagementService>(sp =>
+    {
+        var settings = sp.GetRequiredService<IOptions<KmsEnvelopeOptions>>().Value;
+        if (!settings.IsValid(out var error)) throw new InvalidOperationException(error);
+        // Use the AWS SDK default credential chain (prefer workload/instance roles).
+        // Never place AWS access keys in application configuration or source control.
+        return new AmazonKeyManagementServiceClient(RegionEndpoint.GetBySystemName(settings.Region));
+    });
+    builder.Services.AddSingleton<IEnvelopeEncryptionService, AwsKmsEnvelopeEncryptionService>();
+}
 var app=builder.Build();
 if(!app.Environment.IsDevelopment())app.UseHsts();
 app.UseExceptionHandler();
@@ -418,6 +450,12 @@ app.MapSyntheticImages();
 app.MapClinicalModules();
 app.MapAuditEvents();
 app.MapMedicalAlerts();
+// Clinical file upload is a synthetic-data development feature until scanning,
+ // envelope encryption, production migrations, and restore controls are independently verified.
+if(config.GetValue<bool>("ObjectStorage:SeaweedS3:Enabled") &&
+   config.GetValue<bool>("ObjectStorage:ClamAv:Enabled") &&
+   app.Environment.IsDevelopment() && config["DENTAL_DEMO_SCHEMA"] == "true")
+    app.MapClinicalFileEndpoints();
 app.MapPlatformAdminRoutes();
 app.MapFhirPreview();
 app.Run();

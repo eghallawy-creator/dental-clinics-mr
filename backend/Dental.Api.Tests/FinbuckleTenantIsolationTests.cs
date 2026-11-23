@@ -127,4 +127,35 @@ public sealed class FinbuckleTenantIsolationTests
         Assert.Null(missing);
         Assert.Null(await store.GetByIdentifierAsync("not-a-guid"));
     }
+
+    [Fact]
+    public void ClinicalFileMetadataIsFilteredByClinicTenant()
+    {
+        var options = NewOptions();
+        var clinicA = Guid.NewGuid();
+        var clinicB = Guid.NewGuid();
+
+        using (var a = OpenTenant(options, clinicA))
+        {
+            a.ClinicalFiles.Add(new ClinicalFile
+            {
+                ClinicId = clinicA,
+                PatientId = Guid.NewGuid(),
+                AuthorId = Guid.NewGuid(),
+                OperationId = Guid.NewGuid(),
+                MediaType = "application/pdf",
+                ByteLength = 128,
+                Sha256Hex = new string('a', 64),
+                State = "quarantined"
+            });
+            a.SaveChanges();
+        }
+
+        using (var aRead = OpenTenant(options, clinicA))
+            Assert.Single(aRead.ClinicalFiles.AsNoTracking().ToList());
+
+        using (var bRead = OpenTenant(options, clinicB))
+            Assert.Empty(bRead.ClinicalFiles.AsNoTracking().ToList());
+    }
+
 }

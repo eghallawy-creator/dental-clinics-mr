@@ -1,0 +1,24 @@
+{
+  "identities": [
+    {
+      "name": "bucket-bootstrap-only",
+      "credentials": [
+        {
+          "accessKey": "REPLACE_WITH_UNIQUE_BOOTSTRAP_ACCESS_KEY",
+          "secretKey": "REPLACE_WITH_LONG_RANDOM_BOOTSTRAP_SECRET"
+        }
+      ],
+      "actions": ["Admin:dental-clinic-files"]
+    },
+    {
+      "name": "dental-api-runtime",
+      "credentials": [
+        {
+          "accessKey": "REPLACE_WITH_UNIQUE_RUNTIME_ACCESS_KEY",
+          "secretKey": "REPLACE_WITH_LONG_RANDOM_RUNTIME_SECRET"
+        }
+      ],
+      "actions": ["Read:dental-clinic-files", "Write:dental-clinic-files", "List:dental-clinic-files"]
+    }
+  ]
+}
