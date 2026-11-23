@@ -196,6 +196,7 @@ public sealed class AwsKmsEnvelopeEncryptionService(
             var plaintext = new byte[cipher.Length];
             var aad = Encoding.UTF8.GetBytes(
                 $"dental-clinics-mr|DCL1|{clinicId:D}|{fileId:D}|{plaintextSha256.ToUpperInvariant()}");
+            var outputCreated = false;
             try
             {
                 using var aes = new AesGcm(dataKey, TagBytes);
@@ -204,11 +205,13 @@ public sealed class AwsKmsEnvelopeEncryptionService(
                 if (!CryptographicOperations.FixedTimeEquals(
                     Convert.FromHexString(actual), Convert.FromHexString(plaintextSha256)))
                     throw new CryptographicException("Decrypted clinical file SHA-256 mismatch.");
-                // Create with exclusive ownership and restrictive permissions *before*
-                // writing any plaintext bytes. Never overwrite an existing file.
+
+                // CreateNew ensures that an existing path cannot be overwritten.
+                // Track ownership so cleanup never deletes a pre-existing file.
                 await using var output = new FileStream(plaintextPath, FileMode.CreateNew,
                     FileAccess.Write, FileShare.None, 128 * 1024,
                     FileOptions.Asynchronous | FileOptions.SequentialScan);
+                outputCreated = true;
                 if (!OperatingSystem.IsWindows())
                     File.SetUnixFileMode(plaintextPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
                 await output.WriteAsync(plaintext, cancellationToken);
@@ -216,9 +219,12 @@ public sealed class AwsKmsEnvelopeEncryptionService(
             }
             catch
             {
-                // A failed write must not leave a partial plaintext artifact behind.
-                try { if (File.Exists(plaintextPath)) File.Delete(plaintextPath); }
-                catch { /* host-level secure temp cleanup is required if deletion fails */ }
+                if (outputCreated)
+                {
+                    // Only delete a partial artifact created by this invocation.
+                    try { File.Delete(plaintextPath); }
+                    catch { /* host-level secure temp cleanup is required if deletion fails */ }
+                }
                 throw;
             }
             finally
