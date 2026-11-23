@@ -69,13 +69,21 @@ try {
     '--project-name=mr', '--no-pub', '.'
   )
 
-  # Python is optional: without it, Flutter keeps the generated runner's default metadata.
+  # The metadata tool uses repository-relative paths, not paths relative to apps/clinic_app.
+  # Switch temporarily to the repo root so the generated Windows files are actually found.
   $python = Get-Command 'python' -ErrorAction SilentlyContinue
   $pyLauncher = Get-Command 'py' -ErrorAction SilentlyContinue
-  if ($pyLauncher) {
-    Invoke-Checked -Program 'py' -Arguments @('-3', (Join-Path $root 'scripts\configure_windows_metadata.py'))
-  } elseif ($python) {
-    Invoke-Checked -Program 'python' -Arguments @((Join-Path $root 'scripts\configure_windows_metadata.py'))
+  if ($pyLauncher -or $python) {
+    Push-Location $root
+    try {
+      if ($pyLauncher) {
+        Invoke-Checked -Program 'py' -Arguments @('-3', 'scripts/configure_windows_metadata.py')
+      } else {
+        Invoke-Checked -Program 'python' -Arguments @('scripts/configure_windows_metadata.py')
+      }
+    } finally {
+      Pop-Location
+    }
   } else {
     Write-Warning 'Python 3 not found; keeping generated default Windows EXE/window metadata.'
   }
