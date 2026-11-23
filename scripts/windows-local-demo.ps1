@@ -1,0 +1,135 @@
+#requires -Version 5.1
+<#
+.SYNOPSIS
+  Runs the real Dental Clinics MR Flutter Windows client locally, with synthetic data only.
+.DESCRIPTION
+  From the repository root, use:
+    powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows-local-demo.ps1 -Mode run
+    powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows-local-demo.ps1 -Mode test
+    powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows-local-demo.ps1 -Mode package
+  No GitHub-hosted runner, Vercel, Apple account, production server, or patient data is used.
+  Requires Flutter SDK and Visual Studio with the "Desktop development with C++" workload.
+#>
+[CmdletBinding()]
+param(
+  [ValidateSet('doctor', 'run', 'test', 'package')]
+  [string]$Mode = 'run',
+  [string]$ApiBaseUrl = 'http://127.0.0.1:5000'
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+function Invoke-Checked {
+  param(
+    [Parameter(Mandatory)][string]$Program,
+    [Parameter(Mandatory)][string[]]$Arguments
+  )
+  Write-Host ('> ' + $Program + ' ' + ($Arguments -join ' '))
+  & $Program @Arguments
+  if ($LASTEXITCODE -ne 0) {
+    throw "$Program failed with exit code $LASTEXITCODE"
+  }
+}
+
+if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
+  throw 'This script builds Windows desktop apps and must be run on Windows.'
+}
+
+if (-not (Get-Command flutter -ErrorAction SilentlyContinue)) {
+  throw 'Flutter is not installed or not on PATH. Follow https://docs.flutter.dev/platform-integration/windows/setup'
+}
+
+if (-not [Uri]::TryCreate($ApiBaseUrl, [UriKind]::Absolute, [ref]([Uri]$null))) {
+  throw 'API_BASE_URL must be an absolute URL.'
+}
+$uri = [Uri]$ApiBaseUrl
+$isLoopback = $uri.Host -in @('localhost', '127.0.0.1', '::1')
+if (($uri.Scheme -ne 'https') -and -not ($uri.Scheme -eq 'http' -and $isLoopback)) {
+  throw 'Only HTTPS API endpoints are accepted, except HTTP on local loopback for synthetic development.'
+}
+
+$root = Split-Path -Parent $PSScriptRoot
+$app = Join-Path $root 'apps\clinic_app'
+if (-not (Test-Path (Join-Path $app 'pubspec.yaml') -PathType Leaf)) {
+  throw 'Run the script from a full dental-clinics-mr Git checkout. Missing apps\clinic_app\pubspec.yaml.'
+}
+
+Push-Location $app
+try {
+  Write-Host 'Dental Clinics MR | local Windows / synthetic demo only'
+  Write-Host 'No actual patient records, production secrets or public backend.'
+  Invoke-Checked -Program 'flutter' -Arguments @('--version')
+  & flutter doctor -v
+  if ($Mode -eq 'doctor') { return }
+
+  Invoke-Checked -Program 'flutter' -Arguments @('config', '--enable-windows-desktop')
+  Invoke-Checked -Program 'flutter' -Arguments @(
+    'create', '--platforms=windows', '--org=com.dentalclinics',
+    '--project-name=mr', '--no-pub', '.'
+  )
+
+  # Python is optional: without it, Flutter keeps the generated runner's default metadata.
+  $python = Get-Command 'python' -ErrorAction SilentlyContinue
+  $pyLauncher = Get-Command 'py' -ErrorAction SilentlyContinue
+  if ($pyLauncher) {
+    Invoke-Checked -Program 'py' -Arguments @('-3', (Join-Path $root 'scripts\configure_windows_metadata.py'))
+  } elseif ($python) {
+    Invoke-Checked -Program 'python' -Arguments @((Join-Path $root 'scripts\configure_windows_metadata.py'))
+  } else {
+    Write-Warning 'Python 3 not found; keeping generated default Windows EXE/window metadata.'
+  }
+
+  Invoke-Checked -Program 'flutter' -Arguments @('pub', 'get')
+
+  if ($Mode -in @('test', 'package')) {
+    Invoke-Checked -Program 'flutter' -Arguments @('analyze', '--fatal-infos')
+    Invoke-Checked -Program 'flutter' -Arguments @('test', '--reporter', 'expanded')
+    Invoke-Checked -Program 'flutter' -Arguments @(
+      'test', 'integration_test/device_smoke_test.dart', '-d', 'windows',
+      '--reporter', 'expanded'
+    )
+  }
+
+  if ($Mode -eq 'run') {
+    Write-Host 'The app login screen has an offline FAKE-data button; no API is needed to test it.'
+    Invoke-Checked -Program 'flutter' -Arguments @(
+      'run', '-d', 'windows', "--dart-define=API_BASE_URL=$ApiBaseUrl"
+    )
+    return
+  }
+
+  if ($Mode -eq 'test') {
+    Write-Host 'Windows Flutter unit/widget/integration tests passed.'
+    return
+  }
+
+  Invoke-Checked -Program 'flutter' -Arguments @(
+    'build', 'windows', '--release', "--dart-define=API_BASE_URL=$ApiBaseUrl"
+  )
+  $releaseDir = Join-Path $app 'build\windows\x64\runner\Release'
+  if (-not (Test-Path $releaseDir -PathType Container)) {
+    throw "Windows release folder not found: $releaseDir"
+  }
+  $exes = @(Get-ChildItem -LiteralPath $releaseDir -Filter '*.exe' -File)
+  if ($exes.Count -ne 1) {
+    throw "Expected one Windows executable in release folder; found $($exes.Count)."
+  }
+  $output = Join-Path $app 'build\windows-qa'
+  New-Item -ItemType Directory -Path $output -Force | Out-Null
+  $zip = Join-Path $output 'DentalClinicsMR-Windows-x64-UNSIGNED-FAKE-ONLY.zip'
+  if (Test-Path $zip) { Remove-Item -LiteralPath $zip -Force }
+  Compress-Archive -Path (Join-Path $releaseDir '*') -DestinationPath $zip
+  if ((Get-Item -LiteralPath $zip).Length -eq 0) {
+    throw 'ZIP archive was created empty.'
+  }
+  $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
+  $hashPath = "$zip.sha256.txt"
+  Set-Content -LiteralPath $hashPath -Value "$hash  $(Split-Path -Leaf $zip)" -Encoding Ascii
+  Write-Host "Windows app executable: $($exes[0].Name)"
+  Write-Host "Unsigned synthetic QA ZIP: $zip"
+  Write-Host "SHA-256: $hash"
+  Write-Warning 'Unsigned portable engineering build; not a signed installer or approved clinical release.'
+} finally {
+  Pop-Location
+}
