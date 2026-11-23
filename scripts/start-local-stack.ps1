@@ -21,7 +21,8 @@ if (-not (Test-Path -LiteralPath $envPath -PathType Leaf)) {
 
 Push-Location $root
 try {
-  $arguments = @('compose', '--env-file', '.env', '-f', 'infra/compose.yaml', 'up', '-d', '--build')
+  $arguments = @('compose', '--env-file', '.env', '-f', 'infra/compose.yaml', 'up', '-d')
+  if ($Rebuild) { $arguments += '--build' }
   Write-Host 'Starting PostgreSQL, applying migrations, provisioning the local RLS key, and bootstrapping one synthetic clinic.'
   & docker @arguments
   if ($LASTEXITCODE -ne 0) { throw 'Docker Compose failed. Review migration/bootstrap logs before retrying.' }
