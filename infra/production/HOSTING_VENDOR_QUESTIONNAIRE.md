@@ -85,8 +85,7 @@ Before selecting SDIN, request written confirmation of:
 A local primary host does not automatically make the whole system domestic: foreign email/SMS, telemetry, remote support, object replicas or backup targets may still be international processing. Keep the APD 005/2025 and 004/2025 assessment for every such flow.
 
 Public SDIN information and service request:
-- Data Hub fact sheet: https://sdin-website.vercel.app/fr/projects/nouakchott-data-hub
-- Hosting service request: https://sdin-website.vercel.app/fr/request?service=hosting
-- SDIN contact: contact@sdin.mr, +222 45 25 22 15
+- Background on the centre's inauguration and Tier III certification: https://www.eib.org/fr/press/all/2025-202-inauguration-du-centre-d-hebergement-de-donnees-numeriques-de-nouakchott
+- Contact SDIN directly to request a hosting offer: contact@sdin.mr, +222 45 25 22 15.
 
-The links above are for contacting the local infrastructure provider; they are not a Vercel hosting recommendation. Dental Clinics MR remains independent of Vercel.
+Dental Clinics MR hosting remains independent of Vercel.
