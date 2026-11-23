@@ -92,8 +92,11 @@ services:
         if [ ! -s /run/dental-secrets/offline-lease-private.pem ]; then
           openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out /run/dental-secrets/offline-lease-private.pem
         fi
-        chmod 600 /run/dental-secrets/offline-lease-private.pem
-        chown 1654:1654 /run/dental-secrets/offline-lease-private.pem
+        if [ ! -s /run/dental-secrets/powersync-private.pem ]; then
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out /run/dental-secrets/powersync-private.pem
+        fi
+        chmod 600 /run/dental-secrets/offline-lease-private.pem /run/dental-secrets/powersync-private.pem
+        chown 1654:1654 /run/dental-secrets/offline-lease-private.pem /run/dental-secrets/powersync-private.pem
     volumes:
       - dental_signing_keys:/run/dental-secrets
 
@@ -114,6 +117,9 @@ services:
       DENTAL_DEVICE_SECRET_ENCRYPTION_KEY: ${DENTAL_DEVICE_SECRET_ENCRYPTION_KEY:?Set DENTAL_DEVICE_SECRET_ENCRYPTION_KEY in .env}
       DENTAL_OFFLINE_LEASE_RSA_PRIVATE_KEY_PATH: /run/dental-secrets/offline-lease-private.pem
       DENTAL_OFFLINE_LEASE_KEY_ID: ${DENTAL_OFFLINE_LEASE_KEY_ID:-local-offline-lease-v1}
+      DENTAL_SYNC_RSA_PRIVATE_KEY_PATH: /run/dental-secrets/powersync-private.pem
+      DENTAL_SYNC_KEY_ID: ${DENTAL_SYNC_KEY_ID:-local-powersync-v1}
+      DENTAL_POWERSYNC_ENDPOINT: ${DENTAL_POWERSYNC_ENDPOINT:-http://127.0.0.1:8088}
       ConnectionStrings__Default: "Host=postgres;Port=5432;Database=dental_demo;Username=dental_app;Password=${DENTAL_DB_APP_PASSWORD:?Set DENTAL_DB_APP_PASSWORD in .env}"
       MedicalStorage__Enabled: "false"
     volumes:
