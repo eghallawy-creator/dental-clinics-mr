@@ -513,8 +513,8 @@ def finalize_concurrently(_):
 with ThreadPoolExecutor(max_workers=2) as pool:
     concurrent_results = list(pool.map(finalize_concurrently, range(2)))
 concurrent_statuses = sorted(result[0] for result in concurrent_results)
-assert concurrent_statuses in ([200, 201], [201, 409]), (
-    "Concurrent finalization must produce one created record and only a replay/conflict: " +
+assert concurrent_statuses == [200, 201], (
+    "Concurrent finalization must converge to one created record and one idempotent replay: " +
     repr(concurrent_statuses))
 code, concurrent_retry = call(
     "POST", concurrent_finalize_path, a, {"operationId": concurrent_operation})
