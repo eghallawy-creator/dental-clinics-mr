@@ -7,8 +7,10 @@ public static class VisitIdempotency
         Guid patientId,
         Guid dentistId,
         int? toothFdi,
-        string normalizedClinicalNote)
-        => existing.PatientId == patientId
+        string normalizedClinicalNote,
+        Guid? expectedId = null)
+        => (!expectedId.HasValue || existing.Id == expectedId.Value)
+           && existing.PatientId == patientId
            && existing.DentistId == dentistId
            && existing.ToothFdi == toothFdi
            && existing.ClinicalNote == normalizedClinicalNote;
