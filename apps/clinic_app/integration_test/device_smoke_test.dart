@@ -17,7 +17,7 @@ class NoopSessionStore implements SecureKeyValueStore {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('iOS/Android device: app shell and OS secure storage',
+  testWidgets('Windows/Android/iOS: app shell and OS secure storage',
       (tester) async {
     await tester.pumpWidget(
       DentalApp(sessionStore: DentalSessionStore(storage: NoopSessionStore())),
