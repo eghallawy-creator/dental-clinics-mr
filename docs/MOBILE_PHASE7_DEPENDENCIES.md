@@ -18,14 +18,14 @@ The following dependencies were inspected on 2026-11-22. They remain open Draft 
 ## Source-level findings
 
 - PR #40 includes `clinical_offline_database.dart`, `clinical_sync_session.dart`, `dental_powersync_connector.dart`, device key/lease components and server upload endpoints. PR #47's current `main.dart` does not wire those components.
-- PR #40's latest inspected head is reported non-mergeable. Its `main.dart` also contains duplicate declarations of `addPatient` and `addVisit`; that branch needs source cleanup and a full diff review before it can be used as the mobile base.
+- PR #40's `main.dart` duplicate tail was removed in commit `99e34b980c1fd3a9cc3544a462af05e3389b61ad`; structural inspection now finds one state class and one each of `addPatient`, `addVisit` and `build`. GitHub still reports PR #40 as non-mergeable, and no Flutter workflow/test result is attached to the cleanup commit. A full diff/base reconciliation and runtime review are still required before it can be used.
 - PR #47's client currently calls REST endpoints for patients, visits, appointments and invoices, but its local offline demo is not the clinical sync path. The UI explicitly warns that clinical offline sync and medical-file transfer are not implemented.
 - PR #47's current `api.dart` is a simple HTTP client and is not the stricter API client/connector contract present in PR #40.
 
 ## Required merge/integration order
 
 1. Select and review one canonical clinical PowerSync implementation (prefer evaluating #40 against #35/#38/#48 rather than merging both designs).
-2. Reconcile its branch with current `main`, remove duplicate methods, and pass backend, PostgreSQL/two-clinic, encrypted database, device-revocation, conflict and restore tests.
+2. Reconcile its branch with current `main` (the duplicate-tail source cleanup is committed), then pass backend, PostgreSQL/two-clinic, encrypted database, device-revocation, conflict and restore tests.
 3. Reconcile #51 and #52 on the approved phase-6 base; verify the exact API contracts and role/tenant behavior.
 4. Reconcile #61/#65 into one medication-request implementation on the latest approved RLS base.
 5. Rebase/merge the mobile app onto the approved backend base and wire the screens to the real clinical session, encrypted database, sync queue and versioned domain APIs.
