@@ -218,3 +218,103 @@ jobs:
           if-no-files-found: ignore
           include-hidden-files: true
           retention-days: 7
+
+  windows-desktop-installer-test:
+    name: Windows x64 desktop integration, installer and install/uninstall smoke
+    runs-on: windows-2022
+    needs: flutter-static-tests
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: subosito/flutter-action@4cab68ce0f1c7c924f688bff4792e044f1aeb30c
+        with:
+          channel: stable
+          flutter-version: "3.50.1"
+          cache: true
+          pub-cache: true
+      - name: Generate Windows native scaffold
+        working-directory: apps/clinic_app
+        run: flutter create --platforms=windows --org=com.dentalclinics --project-name=mr --no-pub .
+      - name: Configure Windows product metadata
+        run: python scripts/configure_windows_metadata.py
+      - name: Resolve dependencies
+        working-directory: apps/clinic_app
+        run: flutter pub get
+      - name: Run Windows desktop secure-storage integration test
+        working-directory: apps/clinic_app
+        run: flutter test integration_test/device_smoke_test.dart -d windows --reporter expanded
+      - name: Build Windows x64 release
+        working-directory: apps/clinic_app
+        run: flutter build windows --release
+      - name: Validate native release directory
+        shell: pwsh
+        run: |
+          $releaseDir = "apps/clinic_app/build/windows/x64/runner/Release"
+          foreach ($required in @("DentalClinicsMR.exe", "flutter_windows.dll", "data\flutter_assets", "data\icudtl.dat")) {
+            if (!(Test-Path (Join-Path $releaseDir $required))) {
+              throw "Windows release is incomplete; missing $required"
+            }
+          }
+      - name: Install Inno Setup 6
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed." }
+      - name: Build unsigned installable Windows Setup EXE
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ([Environment]::GetFolderPath("ProgramFilesX86")) "Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { throw "ISCC.exe was not installed." }
+          $installerDir = "apps/clinic_app/build/windows/installer"
+          New-Item -ItemType Directory -Path $installerDir -Force | Out-Null
+          & $iscc /Qp "scripts/windows-installer.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed." }
+          $installer = Join-Path $installerDir "DentalClinicsMR-Setup-x64-UNSIGNED.exe"
+          if (!(Test-Path $installer) -or (Get-Item $installer).Length -lt 1MB) {
+            throw "The unsigned Setup EXE is missing or unexpectedly small."
+          }
+          $hash = (Get-FileHash -Algorithm SHA256 $installer).Hash.ToLowerInvariant()
+          Set-Content -Path "$installer.sha256.txt" -Value "$hash  $(Split-Path -Leaf $installer)" -Encoding Ascii
+      - name: Install and uninstall smoke test
+        shell: pwsh
+        run: |
+          $installer = "apps/clinic_app/build/windows/installer/DentalClinicsMR-Setup-x64-UNSIGNED.exe"
+          $installDir = Join-Path $env:RUNNER_TEMP "DentalClinicsMR-install-smoke"
+          if (Test-Path $installDir) { Remove-Item -LiteralPath $installDir -Recurse -Force }
+          $process = Start-Process -FilePath $installer -ArgumentList @(
+            "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$installDir"
+          ) -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Installer exited with $($process.ExitCode)." }
+          foreach ($required in @("DentalClinicsMR.exe", "flutter_windows.dll", "data\flutter_assets")) {
+            if (!(Test-Path (Join-Path $installDir $required))) {
+              throw "Installed app is incomplete; missing $required"
+            }
+          }
+          $uninstaller = Join-Path $installDir "unins000.exe"
+          if (!(Test-Path $uninstaller)) { throw "Uninstaller was not installed." }
+          $remove = Start-Process -FilePath $uninstaller -ArgumentList @(
+            "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
+          ) -Wait -PassThru
+          if ($remove.ExitCode -ne 0) { throw "Uninstaller exited with $($remove.ExitCode)." }
+          if (Test-Path $installDir) { throw "Install directory remains after uninstall." }
+      - name: Package portable Windows QA ZIP
+        shell: pwsh
+        run: |
+          $releaseDir = "apps/clinic_app/build/windows/x64/runner/Release"
+          $zip = Join-Path $env:RUNNER_TEMP "DentalClinicsMR-Windows-x64-UNSIGNED.zip"
+          Compress-Archive -Path (Join-Path $releaseDir "*") -DestinationPath $zip -Force
+          if (!(Test-Path $zip) -or (Get-Item $zip).Length -lt 1MB) { throw "Portable ZIP is missing or empty." }
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+          Set-Content -Path "$zip.sha256.txt" -Value "$hash  $(Split-Path -Leaf $zip)" -Encoding Ascii
+      - name: Upload unsigned Windows installer and portable QA artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dental-clinics-mr-windows-x64-unsigned-\${{ github.run_number }}
+          path: |
+            apps/clinic_app/build/windows/installer/DentalClinicsMR-Setup-x64-UNSIGNED.exe
+            apps/clinic_app/build/windows/installer/DentalClinicsMR-Setup-x64-UNSIGNED.exe.sha256.txt
+            \${{ runner.temp }}/DentalClinicsMR-Windows-x64-UNSIGNED.zip
+            \${{ runner.temp }}/DentalClinicsMR-Windows-x64-UNSIGNED.zip.sha256.txt
+          if-no-files-found: warn
+          retention-days: 7
