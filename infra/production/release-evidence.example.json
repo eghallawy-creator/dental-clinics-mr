@@ -1,0 +1,119 @@
+{
+  "environment": "synthetic-pilot",
+  "patient_data_enabled": false,
+  "release_sha": "REPLACE_WITH_40_HEX_COMMIT_SHA",
+  "gates": {
+    "ci-tests": {
+      "status": "pending",
+      "reviewer": "PLACEHOLDER",
+      "reviewed_at": "REPLACE_WITH_OFFSET_TIMESTAMP",
+      "evidence_file": "evidence/REPLACE_WITH_NON_SENSITIVE_FILE",
+      "sha256": "REPLACE_WITH_64_HEX_SHA256"
+    },
+    "migration-empty-and-upgrade": {
+      "status": "pending",
+      "reviewer": "PLACEHOLDER",
+      "reviewed_at": "REPLACE_WITH_OFFSET_TIMESTAMP",
+      "evidence_file": "evidence/REPLACE_WITH_NON_SENSITIVE_FILE",
+      "sha256": "REPLACE_WITH_64_HEX_SHA256"
+    },
+    "database-tenant-isolation": {
+      "status": "pending",
+      "reviewer": "PLACEHOLDER",
+      "reviewed_at": "REPLACE_WITH_OFFSET_TIMESTAMP",
+      "evidence_file": "evidence/REPLACE_WITH_NON_SENSITIVE_FILE",
+      "sha256": "REPLACE_WITH_64_HEX_SHA256"
+    },
+    "proxy-https-and-renewal": {
+      "status": "pending",
+      "reviewer": "PLACEHOLDER",
+      "reviewed_at": "REPLACE_WITH_OFFSET_TIMESTAMP",
+      "evidence_file": "evidence/REPLACE_WITH_NON_SENSITIVE_FILE",
+      "sha256": "REPLACE_WITH_64_HEX_SHA256"
+    },
+    "secrets-and-key-rotation": {
+      "status": "pending",
+      "reviewer": "PLACEHOLDER",
+      "reviewed_at": "REPLACE_WITH_OFFSET_TIMESTAMP",
+      "evidence_file": "evidence/REPLACE_WITH_NON_SENSITIVE_FILE",
+      "sha256": "REPLACE_WITH_64_HEX_SHA256"
+    },
+    "postgres-pitr-restore": {
+      "status": "pending",
+      "reviewer": "PLACEHOLDER",
+      "reviewed_at": "REPLACE_WITH_OFFSET_TIMESTAMP",
+      "evidence_file": "evidence/REPLACE_WITH_NON_SENSITIVE_FILE",
+      "sha256": "REPLACE_WITH_64_HEX_SHA256"
+    },
+    "medical-object-and-kms-restore": {
+      "status": "pending",
+      "reviewer": "PLACEHOLDER",
+      "reviewed_at": "REPLACE_WITH_OFFSET_TIMESTAMP",
+      "evidence_file": "evidence/REPLACE_WITH_NON_SENSITIVE_FILE",
+      "sha256": "REPLACE_WITH_64_HEX_SHA256"
+    },
+    "sync-and-offline-conflicts": {
+      "status": "pending",
+      "reviewer": "PLACEHOLDER",
+      "reviewed_at": "REPLACE_WITH_OFFSET_TIMESTAMP",
+      "evidence_file": "evidence/REPLACE_WITH_NON_SENSITIVE_FILE",
+      "sha256": "REPLACE_WITH_64_HEX_SHA256"
+    },
+    "monitoring-and-alerts": {
+      "status": "pending",
+      "reviewer": "PLACEHOLDER",
+      "reviewed_at": "REPLACE_WITH_OFFSET_TIMESTAMP",
+      "evidence_file": "evidence/REPLACE_WITH_NON_SENSITIVE_FILE",
+      "sha256": "REPLACE_WITH_64_HEX_SHA256"
+    },
+    "log-privacy": {
+      "status": "pending",
+      "reviewer": "PLACEHOLDER",
+      "reviewed_at": "REPLACE_WITH_OFFSET_TIMESTAMP",
+      "evidence_file": "evidence/REPLACE_WITH_NON_SENSITIVE_FILE",
+      "sha256": "REPLACE_WITH_64_HEX_SHA256"
+    },
+    "performance-and-capacity": {
+      "status": "pending",
+      "reviewer": "PLACEHOLDER",
+      "reviewed_at": "REPLACE_WITH_OFFSET_TIMESTAMP",
+      "evidence_file": "evidence/REPLACE_WITH_NON_SENSITIVE_FILE",
+      "sha256": "REPLACE_WITH_64_HEX_SHA256"
+    },
+    "failure-injection": {
+      "status": "pending",
+      "reviewer": "PLACEHOLDER",
+      "reviewed_at": "REPLACE_WITH_OFFSET_TIMESTAMP",
+      "evidence_file": "evidence/REPLACE_WITH_NON_SENSITIVE_FILE",
+      "sha256": "REPLACE_WITH_64_HEX_SHA256"
+    },
+    "upgrade-and-rollback": {
+      "status": "pending",
+      "reviewer": "PLACEHOLDER",
+      "reviewed_at": "REPLACE_WITH_OFFSET_TIMESTAMP",
+      "evidence_file": "evidence/REPLACE_WITH_NON_SENSITIVE_FILE",
+      "sha256": "REPLACE_WITH_64_HEX_SHA256"
+    },
+    "security-review": {
+      "status": "pending",
+      "reviewer": "PLACEHOLDER",
+      "reviewed_at": "REPLACE_WITH_OFFSET_TIMESTAMP",
+      "evidence_file": "evidence/REPLACE_WITH_NON_SENSITIVE_FILE",
+      "sha256": "REPLACE_WITH_64_HEX_SHA256"
+    },
+    "legal-and-apd-review": {
+      "status": "pending",
+      "reviewer": "PLACEHOLDER",
+      "reviewed_at": "REPLACE_WITH_OFFSET_TIMESTAMP",
+      "evidence_file": "evidence/REPLACE_WITH_NON_SENSITIVE_FILE",
+      "sha256": "REPLACE_WITH_64_HEX_SHA256"
+    },
+    "pilot-uat-and-clinical-signoff": {
+      "status": "pending",
+      "reviewer": "PLACEHOLDER",
+      "reviewed_at": "REPLACE_WITH_OFFSET_TIMESTAMP",
+      "evidence_file": "evidence/REPLACE_WITH_NON_SENSITIVE_FILE",
+      "sha256": "REPLACE_WITH_64_HEX_SHA256"
+    }
+  }
+}

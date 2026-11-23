@@ -1,0 +1,29 @@
+name: Production evidence guard (synthetic-only)
+on:
+  pull_request:
+    paths:
+      - 'scripts/verify_release_evidence.py'
+      - 'scripts/test_verify_release_evidence.py'
+      - 'infra/production/**'
+      - '.github/workflows/production-evidence-gate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  evidence-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Unit-test defensive evidence validation (fake fixtures only)
+        run: python -m unittest discover -s scripts -p 'test_verify_release_evidence.py' -v
+      - name: Confirm unapproved production template fails closed
+        shell: bash
+        run: |
+          if python scripts/verify_release_evidence.py --manifest infra/production/release-evidence.example.json; then
+            echo 'ERROR: pending release template was incorrectly accepted'
+            exit 1
+          fi
+          echo 'PASS: incomplete template is blocked'

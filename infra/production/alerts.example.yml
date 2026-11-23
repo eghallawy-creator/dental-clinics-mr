@@ -1,0 +1,51 @@
+# REFERENCE ONLY. Prometheus rules are not deployed or promtool-verified.
+# Instrument exporters and alert routing, then test with synthetic failure injection.
+# Labels/annotations must never contain clinic or patient identifiers.
+groups:
+  - name: dental-platform-reference
+    rules:
+      - alert: DentalApiUnavailable
+        expr: (up{job="dental-api"} == 0) or absent(up{job="dental-api"})
+        for: 2m
+        labels:
+          severity: critical
+          team: platform-oncall
+        annotations:
+          summary: "Dental API target missing or unavailable"
+          runbook: "infra/production/OPERATIONS_RUNBOOK.md"
+      - alert: DentalPostgresUnavailable
+        expr: (up{job="postgres-exporter"} == 0) or absent(up{job="postgres-exporter"})
+        for: 2m
+        labels:
+          severity: critical
+          team: database-oncall
+        annotations:
+          summary: "PostgreSQL monitoring target unavailable; verify database separately"
+          runbook: "infra/production/OPERATIONS_RUNBOOK.md"
+      - alert: DentalBackupTooOld
+        expr: (time() - dental_last_verified_backup_timestamp_seconds > 86400) or absent(dental_last_verified_backup_timestamp_seconds)
+        for: 10m
+        labels:
+          severity: critical
+          team: recovery-oncall
+        annotations:
+          summary: "Missing or stale verified off-host backup marker"
+          runbook: "infra/production/OPERATIONS_RUNBOOK.md"
+      - alert: DentalWalArchiveStale
+        expr: (time() - dental_last_wal_archive_success_timestamp_seconds > 900) or absent(dental_last_wal_archive_success_timestamp_seconds)
+        for: 5m
+        labels:
+          severity: critical
+          team: database-oncall
+        annotations:
+          summary: "Missing or stale PostgreSQL WAL archive success marker"
+          runbook: "infra/production/OPERATIONS_RUNBOOK.md"
+      - alert: DentalTlsCertificateExpiring
+        expr: (probe_ssl_earliest_cert_expiry - time()) < 1209600
+        for: 15m
+        labels:
+          severity: warning
+          team: platform-oncall
+        annotations:
+          summary: "An approved endpoint TLS certificate expires within 14 days"
+          runbook: "infra/production/OPERATIONS_RUNBOOK.md"

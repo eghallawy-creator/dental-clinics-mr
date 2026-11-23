@@ -1,0 +1,21 @@
+# REFERENCE ONLY — not production-approved until the API trusts only this
+# proxy's stable private IP via ASP.NET Core ForwardedHeaders middleware.
+# Set API_DOMAIN in the Caddy service environment to the approved hostname.
+# DNS A/AAAA must point to this host; TCP 80/443 must reach Caddy.
+# Caddy obtains and renews public certificates automatically for public domains.
+
+{$API_DOMAIN} {
+    encode zstd gzip
+
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        X-Frame-Options "DENY"
+        -Server
+    }
+
+    # Do not enable access logging until query-string and header redaction is
+    # proven: patient search terms or identifiers must never enter proxy logs.
+    reverse_proxy api:8080
+}
