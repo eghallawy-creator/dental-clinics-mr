@@ -19,6 +19,7 @@ class DentalApi {
   final String baseUrl;
   String? accessToken;
   void Function()? onUnauthorized;
+  void Function()? onAccessRevoked;
   DentalApi(String baseUrl) : baseUrl = normalizeApiBaseUrl(baseUrl);
 
   Future<dynamic> call(
