@@ -462,6 +462,21 @@ public static class MedicalTusUploadEndpoints
             {
                 logger.LogWarning(exception, "Medical tus finalization collided with an existing idempotency key.");
                 await DeleteObjectBestEffortAsync(objectStore, file.ObjectKey, logger);
+
+                // Resolve the race after the losing transaction has rolled back.
+                // A replay of the same upload/operation must converge on the winner
+                // instead of returning a permanent conflict to a retrying client.
+                var concurrent = await FindExistingAsync(
+                    db, configuration, clinicId, role, patientId,
+                    uploadId, input.OperationId, CancellationToken.None);
+                if (concurrent is not null)
+                {
+                    await stream.DisposeAsync();
+                    await DeleteTusFileBestEffortAsync(tusStore, uploadId, logger);
+                    return ExistingResult(
+                        concurrent, uploadId, input.OperationId, actorId, patientId);
+                }
+
                 return Results.Conflict(new { error = "medical_file_metadata_conflict" });
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
