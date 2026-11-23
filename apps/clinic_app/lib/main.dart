@@ -841,6 +841,14 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
     }
   }
 
+  bool isValidFdiTooth(int value) {
+    final quadrant = value ~/ 10;
+    final tooth = value % 10;
+    return (quadrant >= 1 && quadrant <= 4 ||
+            quadrant >= 5 && quadrant <= 8) &&
+        tooth >= 1 && tooth <= 8;
+  }
+
   Future<void> addVisit(Map<String, dynamic> patient) async {
     if (api == null) return;
     final tooth = TextEditingController();
@@ -874,7 +882,7 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
       final visitNote = result['note']!.trim();
       if (visitNote.isEmpty || visitNote.length > 4000 ||
           (result['tooth']!.isNotEmpty &&
-              (number == null || !validFdiTooth(number)))) {
+              (number == null || !isValidFdiTooth(number)))) {
         message('الملاحظة أو رقم السن غير صالح.');
         return;
       }
