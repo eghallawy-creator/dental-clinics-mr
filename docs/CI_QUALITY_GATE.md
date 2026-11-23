@@ -259,3 +259,21 @@ is still the owner-visible failed-job annotation plus account Actions
 usage/budget/payment controls and repository Actions policy. Keep this PR
 Draft and do not merge until a real runner is assigned and all four suites
 produce successful test evidence.
+
+
+## Latest live verification — November 23, 2026 (00:14 UTC)
+
+PR #54 current head: `8818c15af48ab00ade1cf5b52162156348fabfc0`.
+Latest associated CI Quality Gate run:
+https://github.com/eghallawy-creator/dental-clinics-mr/actions/runs/45085120682
+
+The GitHub Actions Jobs API returned five completed failures:
+- Backend: job 137401866845
+- Flutter: job 137401867158
+- Odontogram: job 137401867161
+- PostgreSQL: job 137401867211
+- ci-gate: job 137401881540
+
+All five jobs report `runner_id=0`, `logs_url=null`, and `steps=null`. Thus no test command, summary step, or artifact upload executed. This confirms the failure is still before runner assignment; it does not establish the precise account-side cause.
+
+No repository code change can repair an account-level hosted-runner eligibility/billing/policy restriction. The repository owner must inspect the run's job-level annotation, account Actions usage/budgets/payment status, and repository Actions settings. Do not change spending limits or publish this private medical repository without explicit owner review. Once the owner-side restriction is resolved, rerun one CI Quality Gate and require nonzero runner IDs plus actual successful suite logs before advancing PR #54 out of Draft.
