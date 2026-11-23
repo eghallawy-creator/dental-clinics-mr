@@ -477,6 +477,58 @@ assert tus_bytes == tus_payload
 expect(404, call_bytes("GET", medical_path_a + "/" + tus_record["id"], b)[0],
        "clinic B cannot download a finalized clinic A tus file")
 
+# Race two finalization requests for one completed upload. At most one metadata
+# row/object may become visible; a retry after either response must return it.
+concurrent_operation = str(uuid.uuid4())
+concurrent_values = dict(tus_values)
+concurrent_values.update({
+    "operationId": concurrent_operation,
+    "filename": "concurrent-finalize-synthetic.png",
+})
+concurrent_headers = {
+    "Tus-Resumable": "1.0.0",
+    "Upload-Length": str(len(synthetic_png_bytes)),
+    "Upload-Metadata": tus_metadata(concurrent_values),
+}
+code, _, concurrent_headers_out = call_bytes(
+    "POST", tus_base, a, extra_headers=concurrent_headers)
+expect(201, code, "tus creates concurrent-finalization fixture")
+concurrent_location = next(
+    (value for key, value in concurrent_headers_out.items() if key.lower() == "location"), None)
+assert concurrent_location, concurrent_headers_out
+concurrent_path = urllib.parse.urlparse(concurrent_location).path if "://" in concurrent_location else concurrent_location
+if not concurrent_path.startswith("/"):
+    concurrent_path = "/" + concurrent_path
+concurrent_upload_id = concurrent_path.rstrip("/").split("/")[-1]
+concurrent_checksum = base64.b64encode(hashlib.sha1(synthetic_png_bytes).digest()).decode("ascii")
+code, _, _ = call_bytes(
+    "PATCH", concurrent_path, a, synthetic_png_bytes, "application/offset+octet-stream",
+    {"Tus-Resumable": "1.0.0", "Upload-Offset": "0", "Upload-Checksum": "sha1 " + concurrent_checksum})
+expect(204, code, "tus stores concurrent-finalization fixture")
+concurrent_finalize_path = (
+    "/api/v1/patients/" + patient_a + "/medical-file-uploads/" +
+    concurrent_upload_id + "/finalize")
+def finalize_concurrently(_):
+    return call("POST", concurrent_finalize_path, a, {"operationId": concurrent_operation})
+with ThreadPoolExecutor(max_workers=2) as pool:
+    concurrent_results = list(pool.map(finalize_concurrently, range(2)))
+concurrent_statuses = sorted(result[0] for result in concurrent_results)
+assert concurrent_statuses in ([200, 201], [201, 409]), (
+    "Concurrent finalization must produce one created record and only a replay/conflict: " +
+    repr(concurrent_statuses))
+code, concurrent_retry = call(
+    "POST", concurrent_finalize_path, a, {"operationId": concurrent_operation})
+expect(200, code, "concurrent TUS finalization converges on the existing record")
+assert concurrent_retry["repeated"] is True
+concurrent_list_code, concurrent_list = call("GET", medical_path_a, a)
+expect(200, concurrent_list_code, "read metadata after concurrent TUS finalization")
+assert sum(1 for item in concurrent_list
+           if item["originalFileName"] == "concurrent-finalize-synthetic.png") == 1
+code, concurrent_bytes, _ = call_bytes(
+    "GET", medical_path_a + "/" + concurrent_retry["id"], a)
+expect(200, code, "download single concurrent-finalization result")
+assert concurrent_bytes == synthetic_png_bytes
+
 # The TUS metadata filename is untrusted too: reject a PNG payload named .exe.
 tus_mismatch_operation = str(uuid.uuid4())
 tus_mismatch_values = dict(tus_values)
