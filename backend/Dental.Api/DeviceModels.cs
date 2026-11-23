@@ -41,6 +41,8 @@ public sealed class SyncOperationReceipt
     public Guid DeviceId { get; set; }
     public Guid ClientId { get; set; }
     public int ClientOperationId { get; set; }
+    // Stable operation identity across device restores and queue replays.
+    public Guid OperationId { get; set; }
     public string PayloadSha256 { get; set; } = "";
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
@@ -74,6 +76,8 @@ public sealed partial class DentalDb
         receipts.IsMultiTenant();
         receipts.Property(x => x.PayloadSha256).HasMaxLength(64).IsRequired();
         receipts.HasIndex(x => new { x.TenantId, x.DeviceId, x.ClientId, x.ClientOperationId }).IsUnique();
+        receipts.HasIndex(x => new { x.TenantId, x.OperationId }).IsUnique()
+            .HasDatabaseName("IX_SyncOperationReceipts_ClinicId_OperationId");
         devices.HasAlternateKey(x => new { x.TenantId, x.DeviceId });
         receipts.HasOne<TrustedDevice>().WithMany()
             .HasForeignKey(x => new { x.TenantId, x.DeviceId })
