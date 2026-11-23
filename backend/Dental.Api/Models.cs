@@ -84,6 +84,8 @@ public sealed class Visit {
         get=>Guid.TryParse(TenantId,out var value)?value:Guid.Empty;
         set=>TenantId=value==Guid.Empty?string.Empty:value.ToString("D");
     }
+    // Client-generated idempotency key: retries must never create duplicate clinical visits.
+    public Guid OperationId {get;set;}
     public Guid PatientId {get;set;}
     public Guid DentistId {get;set;}
     public int? ToothFdi {get;set;}
@@ -329,6 +331,8 @@ public sealed class DentalDb(IMultiTenantContextAccessor multiTenantContextAcces
         b.Entity<Patient>().IsMultiTenant();
         b.Entity<Visit>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
         b.Entity<Visit>().IsMultiTenant();
+        b.Entity<Visit>().HasIndex(x=>new{x.TenantId,x.OperationId}).IsUnique()
+            .HasDatabaseName("IX_Visits_ClinicId_OperationId");
         b.Entity<DentalChair>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
         b.Entity<DentalChair>().IsMultiTenant();
         b.Entity<Appointment>().Property(x=>x.TenantId).HasConversion(ClinicIdValueConverter).HasColumnName("ClinicId").HasColumnType("uuid");
