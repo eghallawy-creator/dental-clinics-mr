@@ -826,7 +826,7 @@ class _DentalAppState extends State<DentalApp> with WidgetsBindingObserver {
                           title: Text(
                             item['toothFdi'] == null
                                 ? 'جلسة علاجية'
-                                : 'السن FDI: \${item['toothFdi']}',
+                                : 'السن FDI: ' + item['toothFdi'].toString(),
                           ),
                           subtitle: Text(item['clinicalNote']?.toString() ?? ''),
                         );
