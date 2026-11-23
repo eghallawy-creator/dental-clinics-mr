@@ -17,7 +17,92 @@ services:
       test: ["CMD-SHELL", "pg_isready -U dental_root -d dental_demo"]
       interval: 5s
       timeout: 3s
-      retries: 10
+      retries: 15
+
+  x-dental-api-image: &dental-api-image
+    image: dental-clinics-mr-api:local
+    build:
+      context: ../backend/Dental.Api
+      dockerfile: Dockerfile
+
+  migrate-initial:
+    <<: *dental-api-image
+    restart: "no"
+    command: ["--migrate-db", "InitialSchema"]
+    environment:
+      ConnectionStrings__Migrator: "Host=postgres;Port=5432;Database=dental_demo;Username=dental_migrator;Password=${DENTAL_DB_MIGRATOR_PASSWORD:?Set DENTAL_DB_MIGRATOR_PASSWORD in .env}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  provision-rls-secret:
+    image: postgres:17
+    restart: "no"
+    entrypoint: ["/bin/sh", "/scripts/provision-rls-secret.sh"]
+    environment:
+      POSTGRES_USER: dental_root
+      POSTGRES_DB: dental_demo
+      DENTAL_DB_ADMIN_PASSWORD: ${DENTAL_DB_ADMIN_PASSWORD:?Set DENTAL_DB_ADMIN_PASSWORD in .env}
+      DENTAL_RLS_HMAC_KEY: ${DENTAL_RLS_HMAC_KEY:?Set DENTAL_RLS_HMAC_KEY in .env}
+      PGPASSWORD: ${DENTAL_DB_ADMIN_PASSWORD:?Set DENTAL_DB_ADMIN_PASSWORD in .env}
+    volumes:
+      - ./postgres/provision-rls-secret.sh:/scripts/provision-rls-secret.sh:ro
+    depends_on:
+      migrate-initial:
+        condition: service_completed_successfully
+
+  migrate-security:
+    <<: *dental-api-image
+    restart: "no"
+    command: ["--migrate-db"]
+    environment:
+      ConnectionStrings__Migrator: "Host=postgres;Port=5432;Database=dental_demo;Username=dental_migrator;Password=${DENTAL_DB_MIGRATOR_PASSWORD:?Set DENTAL_DB_MIGRATOR_PASSWORD in .env}"
+    depends_on:
+      provision-rls-secret:
+        condition: service_completed_successfully
+
+  bootstrap-demo:
+    <<: *dental-api-image
+    restart: "no"
+    command: ["--bootstrap-demo"]
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      DENTAL_DEMO_SCHEMA: "true"
+      ConnectionStrings__Default: "Host=postgres;Port=5432;Database=dental_demo;Username=dental_app;Password=${DENTAL_DB_APP_PASSWORD:?Set DENTAL_DB_APP_PASSWORD in .env}"
+      DENTAL_JWT_SECRET: ${DENTAL_JWT_SECRET:?Set DENTAL_JWT_SECRET in .env}
+      DENTAL_RLS_HMAC_KEY: ${DENTAL_RLS_HMAC_KEY:?Set DENTAL_RLS_HMAC_KEY in .env}
+      DENTAL_BOOTSTRAP_EMAIL: ${DENTAL_BOOTSTRAP_EMAIL:-demo@example.invalid}
+      DENTAL_BOOTSTRAP_PASSWORD: ${DENTAL_BOOTSTRAP_PASSWORD:?Set DENTAL_BOOTSTRAP_PASSWORD in .env}
+    depends_on:
+      migrate-security:
+        condition: service_completed_successfully
+
+  api:
+    <<: *dental-api-image
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_HTTP_PORTS: "8080"
+      DENTAL_DEMO_SCHEMA: "true"
+      DENTAL_JWT_ISSUER: ${DENTAL_JWT_ISSUER:-dental-mr}
+      DENTAL_JWT_AUDIENCE: ${DENTAL_JWT_AUDIENCE:-dental-app}
+      DENTAL_JWT_SECRET: ${DENTAL_JWT_SECRET:?Set DENTAL_JWT_SECRET in .env}
+      DENTAL_RLS_HMAC_KEY: ${DENTAL_RLS_HMAC_KEY:?Set DENTAL_RLS_HMAC_KEY in .env}
+      ConnectionStrings__Default: "Host=postgres;Port=5432;Database=dental_demo;Username=dental_app;Password=${DENTAL_DB_APP_PASSWORD:?Set DENTAL_DB_APP_PASSWORD in .env}"
+      MedicalStorage__Enabled: "false"
+    ports:
+      - "127.0.0.1:${DENTAL_API_PORT:-5000}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8080/health/ready || exit 1"]
+      interval: 15s
+      timeout: 4s
+      start_period: 20s
+      retries: 5
+    depends_on:
+      bootstrap-demo:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
 
 volumes:
   dental_pgdata:
