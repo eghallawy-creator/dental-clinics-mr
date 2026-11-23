@@ -60,3 +60,14 @@ No real patient records, public deployment or merge to `main` until the relevant
 - [Mauritania privacy review packet](docs/MAURITANIA_PRIVACY_REVIEW.md): official APD references and unresolved legal/hosting decisions; not legal approval.
 - [Arabic/French pilot acceptance protocol](docs/PILOT_ACCEPTANCE_AR_FR.md): ready to execute with dentists; not signed acceptance.
 - [Third-party licenses and notices](THIRD_PARTY_NOTICES.md).
+
+## Native Windows local clinic stack (synthetic only)
+
+The repository now includes a loopback-only local Docker Compose stack and native Flutter Windows setup scripts. See [Arabic Windows setup guide](docs/WINDOWS_LOCAL_SETUP_AR.md).
+
+- Run `INIT-LOCAL-ENV.cmd` once to generate private local demo credentials in ignored `.env`.
+- Run `START-LOCAL-CLINIC.cmd` to apply the EF baseline, provision the protected RLS HMAC key, apply the isolation migration, bootstrap one synthetic clinic, wait for API readiness, and start the native Windows client.
+- Run `CHECK-LOCAL-CLINIC.cmd` for diagnostics and `STOP-LOCAL-CLINIC.cmd` to stop services without deleting the PostgreSQL volume.
+- Run `BUILD-WINDOWS-DEMO.cmd` with Flutter, Visual Studio C++ desktop workload, and Inno Setup 6 to create an unsigned native Windows installer and portable QA ZIP.
+
+The API and PostgreSQL ports bind to 127.0.0.1 only. This is a Development-only synthetic environment. The Setup EXE installs the desktop client only; it does not bundle the database or server. Medical object storage is disabled in the local Compose stack. Do not enter real patient data.
