@@ -46,6 +46,8 @@ $replacements = @{
   'REPLACE_WITH_12_PLUS_CHARACTER_PASSWORD' = (New-HexSecret -Bytes 24)
   'REPLACE_WITH_UNIQUE_16_PLUS_CHARACTER_PASSWORD' = (New-HexSecret -Bytes 32)
   'REPLACE_WITH_BASE64URL_32_BYTE_KEY' = (New-Base64UrlSecret -Bytes 32)
+  'REPLACE_WITH_POWERSYNC_REPLICATION_PASSWORD' = (New-HexSecret -Bytes 32)
+  'REPLACE_WITH_POWERSYNC_STORAGE_PASSWORD' = (New-HexSecret -Bytes 32)
 }
 foreach ($placeholder in $replacements.Keys) {
   if (-not $content.Contains($placeholder)) {
