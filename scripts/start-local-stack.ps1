@@ -51,16 +51,19 @@ try {
   }
   if (-not $ready) {
     Write-Host 'The API did not become ready. Recent service logs follow:'
-    & docker @($composePrefix + @('logs', '--tail', '100', 'postgres', 'migrate-initial', 'provision-rls-secret', 'migrate-security', 'bootstrap-demo', 'api', 'provision-powersync', 'powersync'))
+    $logArguments = $composePrefix + @('logs', '--tail', '100', 'postgres', 'migrate-initial', 'provision-rls-secret', 'migrate-security', 'bootstrap-demo', 'api', 'provision-powersync', 'powersync')
+    & docker @logArguments
     throw 'Local API readiness check failed. Do not enter patient data.'
   }
 
   Write-Host 'Local API is ready at http://127.0.0.1:5000/health/ready.'
   Write-Host 'Database port 5432 and API port 5000 are bound to loopback only.'
   if ($WithPowerSync) {
-    $services = & docker @($composePrefix + @('ps', '--status', 'running', '--services'))
+    $psArguments = $composePrefix + @('ps', '--status', 'running', '--services')
+    $services = & docker @psArguments
     if ($LASTEXITCODE -ne 0 -or $services -notcontains 'powersync') {
-      & docker @($composePrefix + @('logs', '--tail', '120', 'provision-powersync', 'powersync'))
+      $powerSyncLogArguments = $composePrefix + @('logs', '--tail', '120', 'provision-powersync', 'powersync')
+      & docker @powerSyncLogArguments
       throw 'The PowerSync service did not stay running. Do not enable offline clinical workflows.'
     }
     Write-Host 'Local PowerSync service is listening on http://127.0.0.1:8088.'
