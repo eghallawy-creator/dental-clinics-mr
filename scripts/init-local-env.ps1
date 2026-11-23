@@ -27,6 +27,15 @@ function New-HexSecret {
   return [BitConverter]::ToString($buffer).Replace('-', '').ToLowerInvariant()
 }
 
+function New-Base64UrlSecret {
+  param([ValidateRange(16, 128)][int]$Bytes = 32)
+  $buffer = New-Object byte[] $Bytes
+  $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+  try { $rng.GetBytes($buffer) } finally { $rng.Dispose() }
+  $encoded = [Convert]::ToBase64String($buffer).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+  return $encoded
+}
+
 $content = Get-Content -LiteralPath $templatePath -Raw
 $replacements = @{
   'REPLACE_RANDOM_ROOT_PASSWORD' = (New-HexSecret -Bytes 32)
@@ -36,6 +45,7 @@ $replacements = @{
   'REPLACE_WITH_A_UNIQUE_RANDOM_SECRET_AT_LEAST_32_BYTES' = (New-HexSecret -Bytes 48)
   'REPLACE_WITH_12_PLUS_CHARACTER_PASSWORD' = (New-HexSecret -Bytes 24)
   'REPLACE_WITH_UNIQUE_16_PLUS_CHARACTER_PASSWORD' = (New-HexSecret -Bytes 32)
+  'REPLACE_WITH_BASE64URL_32_BYTE_KEY' = (New-Base64UrlSecret -Bytes 32)
 }
 foreach ($placeholder in $replacements.Keys) {
   if (-not $content.Contains($placeholder)) {
