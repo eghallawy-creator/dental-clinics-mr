@@ -277,14 +277,23 @@ api.MapGet("/patients/{id:guid}",async(Guid id,ClaimsPrincipal user,DentalDb db)
 }).RequireAuthorization("patients");
 api.MapPost("/patients",async(CreatePatient input,ClaimsPrincipal user,DentalDb db)=>{
     var tenant=Security.Clinic(user);
-    if(input.OperationId==Guid.Empty||!Validation.Name(input.Name)||input.Phone?.Length>40)return Results.BadRequest();
-    var previous=await db.Patients.AsNoTracking().FirstOrDefaultAsync(p=>p.TenantId==tenant.ToString("D")&&p.OperationId==input.OperationId);
+    if(input.OperationId==Guid.Empty||(input.Id.HasValue&&input.Id.Value==Guid.Empty)||
+       !Validation.Name(input.Name)||input.Phone?.Length>40)return Results.BadRequest();
+    var clinicId=tenant.ToString("D");
+    var normalizedName=input.Name.Trim();
+    var normalizedPhone=input.Phone?.Trim()??"";
+    var previous=await db.Patients.AsNoTracking().FirstOrDefaultAsync(
+        p=>p.TenantId==clinicId&&p.OperationId==input.OperationId);
     if(previous!=null){
-        if(previous.Name!=input.Name.Trim() || (previous.Phone??"")!=(input.Phone?.Trim()??""))
+        if((input.Id.HasValue&&previous.Id!=input.Id.Value)||
+           previous.Name!=normalizedName||(previous.Phone??"")!=normalizedPhone)
             return Results.Conflict(new{error="operation_payload_mismatch"});
         return Results.Ok(new{previous.Id,previous.Version,repeated=true});
     }
-    var p=new Patient{ClinicId=tenant,OperationId=input.OperationId,Name=input.Name.Trim(),Phone=input.Phone?.Trim()};
+    var p=new Patient{
+        Id=input.Id??Guid.NewGuid(),ClinicId=tenant,OperationId=input.OperationId,
+        Name=normalizedName,Phone=string.IsNullOrEmpty(normalizedPhone)?null:normalizedPhone
+    };
     db.Patients.Add(p);Security.Audit(db,user,"patient.created","patient",p.Id);await db.SaveChangesAsync();
     return Results.Created("/api/v1/patients/"+p.Id,new{p.Id,p.Version,repeated=false});
 }).RequireAuthorization("patient_write");
@@ -311,7 +320,8 @@ api.MapGet("/patients/{id:guid}/visits",async(Guid id,ClaimsPrincipal user,Denta
 }).RequireAuthorization("medical");
 api.MapPost("/visits",async(CreateVisit input,ClaimsPrincipal user,DentalDb db)=>{
     var clinic=Security.Clinic(user);
-    if(input.OperationId==Guid.Empty||string.IsNullOrWhiteSpace(input.Note)||input.Note.Length>4000||
+    if(input.OperationId==Guid.Empty||(input.Id.HasValue&&input.Id.Value==Guid.Empty)||
+       string.IsNullOrWhiteSpace(input.Note)||input.Note.Length>4000||
        (input.ToothFdi.HasValue&&!Validation.Tooth(input.ToothFdi.Value)))
         return Results.BadRequest(new{error="invalid_visit"});
     var clinicId=clinic.ToString("D");
@@ -322,7 +332,7 @@ api.MapPost("/visits",async(CreateVisit input,ClaimsPrincipal user,DentalDb db)=
     var existing=await db.Visits.AsNoTracking().FirstOrDefaultAsync(v=>
         v.TenantId==clinicId&&v.OperationId==input.OperationId);
     if(existing!=null){
-        if(!VisitIdempotency.Matches(existing,input.PatientId,dentistId,input.ToothFdi,note))
+        if(!VisitIdempotency.Matches(existing,input.PatientId,dentistId,input.ToothFdi,note,input.Id))
             return Results.Conflict(new{error="operation_payload_mismatch"});
         return Results.Ok(new{existing.Id,repeated=true});
     }
@@ -330,8 +340,8 @@ api.MapPost("/visits",async(CreateVisit input,ClaimsPrincipal user,DentalDb db)=
     if(!await db.Patients.AnyAsync(p=>p.TenantId==clinicId&&p.Id==input.PatientId))
         return Results.NotFound();
     var visit=new Visit{
-        ClinicId=clinic,OperationId=input.OperationId,PatientId=input.PatientId,
-        DentistId=dentistId,ClinicalNote=note,ToothFdi=input.ToothFdi
+        Id=input.Id??Guid.NewGuid(),ClinicId=clinic,OperationId=input.OperationId,
+        PatientId=input.PatientId,DentistId=dentistId,ClinicalNote=note,ToothFdi=input.ToothFdi
     };
     db.Visits.Add(visit);
     Security.Audit(db,user,"visit.created","visit",visit.Id);
@@ -465,9 +475,9 @@ api.MapFhirPreview();
 await RlsStartupGuard.VerifyAsync(connection,app.Logger);
 app.Run();
 public sealed record Login(string Email,string Password);
-public sealed record CreatePatient(Guid OperationId,string Name,string? Phone);
+public sealed record CreatePatient(Guid OperationId,string Name,string? Phone,Guid? Id=null);
 public sealed record UpdatePatient(int Version,string Name,string? Phone);
-public sealed record CreateVisit(Guid OperationId,Guid PatientId,int? ToothFdi,string Note);
+public sealed record CreateVisit(Guid OperationId,Guid PatientId,int? ToothFdi,string Note,Guid? Id=null);
 public sealed record CreateAppointment(Guid OperationId,Guid PatientId,DateTimeOffset StartsAt,
     DateTimeOffset EndsAt,string? Reason,Guid? DentistId=null,Guid? ChairId=null);
 public sealed record CreateInvoice(Guid OperationId,Guid PatientId,decimal TotalMru,string? Description);
