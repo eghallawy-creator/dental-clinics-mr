@@ -165,8 +165,9 @@ try {
   $hashPath = "$zip.sha256.txt"
   Set-Content -LiteralPath $hashPath -Value "$hash  $(Split-Path -Leaf $zip)" -Encoding Ascii
   $isccCommand = Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue
+  $programFilesX86 = [Environment]::GetFolderPath('ProgramFilesX86')
   $isccPath = if ($isccCommand) { $isccCommand.Source } else {
-    Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+    Join-Path $programFilesX86 'Inno Setup 6\ISCC.exe'
   }
   if (-not (Test-Path -LiteralPath $isccPath -PathType Leaf)) {
     throw 'Inno Setup 6 is required to create the installable Setup EXE. Install it from https://jrsoftware.org/isinfo.php and retry.'
